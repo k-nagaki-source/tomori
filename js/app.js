@@ -2,13 +2,14 @@
 import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD } from './config.js';
 import * as db from './store.js';
 import { owlSVG, setMood, flyIn, peekDogs, playOpening } from './owl.js';
-import { mask, unmask, addEntry, detectCandidates, mergeBooks, remapAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
+import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
 import { splitChapters, mechanicalCheck, commentSystem, commentUser } from './check.js';
 import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak } from './voice.js';
 import { renderRooms, renderRoom, markTerms, photoTool } from './rooms.js';
+import { renderFactPane } from './factcheck.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -287,10 +288,10 @@ async function renderPaper(id) {
       </div>
     </section>
     <section class="pane right"><h3>調べ物の窓</h3>
+      <p class="note">裏取りの手がかりを、開いたときに端末の中で自動で集めています。確かめられないものは、必ず「未確認」と表示します。</p>
+      <div id="fact"></div>
       <p class="note">本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。</p>
-      <div class="row"><a class="small" href="#room/lookup">🔎 文献・数字を確かめる</a><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 この学生の成長ノート</a></div>
-      <p class="note">確かめられないものは、必ず「未確認」と表示します。</p>
-      ${owlSVG({ size: 64, mood: 'idea' })}
+      <div class="row"><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 成長ノート</a></div>
     </section>
   </div>`;
 
@@ -331,6 +332,7 @@ async function renderPaper(id) {
     d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') navigator.clipboard.writeText(cur); if (a === 'close') { d.close(); d.remove(); } };
   };
   markTerms($('.paper-text'));
+  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b) });
   $('#radio3').onclick = () => {
     const b2 = $('#radio3');
     if (b2.dataset.on) { stopSpeak(); b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; return; }

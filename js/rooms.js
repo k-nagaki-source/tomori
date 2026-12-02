@@ -41,21 +41,23 @@ export async function renderRoom(view, id) {
 
 // ---------- 調べ物の窓 ----------
 async function lookup(el) {
-  el.innerHTML = `${proto('いまは見本の結果を出します。本物は、文献データベース（CiNii・J-STAGE・PubMed など）に照らして確かめる形にします。')}
-    <div class="card"><label>確かめたい文献・数字（論文の引用をそのまま貼り付け）<textarea id="lk-q" rows="3" placeholder="例：山田（2020）によると、地域で暮らす人の約6割が…"></textarea></label>
-    <div class="row end"><button class="primary" id="lk-go" type="button">確かめる</button></div></div>
+  const { renderFactPane } = await import('./factcheck.js');
+  const { citationCheck } = await import('./check.js');
+  const { mask, guard } = await import('./anon.js');
+  const bk = await db.getKV('nameBook', { entries: [] });
+  el.innerHTML = `<p class="note">論文を入れなくても、ここに本文や文献リストを貼れば、同じ裏取りの手がかりが出ます。論文の部屋では、開いたときに自動で出ます。</p>
+    <div class="card"><label>本文（数字や引用のある段落）<textarea id="lk-body" rows="4" placeholder="例：わが国の精神障害者数は約600万人とされる。セルフマネジメント支援が重要である（山田, 2020）。"></textarea></label>
+    <label>文献リスト（1行に1つ）<textarea id="lk-refs" rows="4" placeholder="例：山田花子（2020）．地域で暮らす人のセルフマネジメント．○○看護学会誌，12(3)，1-10．"></textarea></label>
+    <div class="row end"><button class="primary" id="lk-go" type="button">手がかりを出す</button></div></div>
     <div id="lk-out"></div>
-    <div class="card"><h3>グラフで見る ${SAMPLE}</h3><p class="note">数字を表にすると、さわって動かせるグラフになります。下の値は見本です。</p>
-      <div class="bars" id="lk-bars"></div>
-      <label>見本の値を動かす<input type="range" id="lk-r" min="10" max="90" value="62"></label></div>`;
-  const draw = v => { $('#lk-bars', el).innerHTML = [['回答A', v], ['回答B', 100 - v], ['平均との差', Math.abs(v - 50)]].map(([k, n]) => `<div class="bar"><span>${k}</span><i style="width:${n}%"></i><b>${n}%</b></div>`).join(''); };
-  draw(62); $('#lk-r', el).oninput = e => draw(+e.target.value);
+    <p class="note">🔎 これから足したいこと：数字の元になる政府統計の表を直接ひらく、関連論文を3本だけ選んで日本語で一言そえる、図表の出どころを探す。</p>`;
   $('#lk-go', el).onclick = () => {
-    $('#lk-out', el).innerHTML = `<div class="card"><h3>結果 ${SAMPLE}</h3><ul class="checks">
-      <li class="ok">✓ <b>確認できた</b>：文献の題名と年が、データベースの記録と一致（出典リンク：本物ではここに表示）</li>
-      <li class="unk">？ <b>未確認</b>：「約6割」という数字の出どころが見つかりません。元の文献の何ページか、学生に聞いてみましょう。</li>
-      <li class="ng">！ <b>食い違い</b>：著者名の読みが記録と違う可能性。参考文献リストと照らしてください。</li></ul>
-      <p class="note">確かめられないものは、必ず「未確認」と表示します。AIの推測で埋めません。</p></div>`;
+    const body = mask($('#lk-body', el).value, bk), refs = mask($('#lk-refs', el).value, bk);
+    const p = { chapters: [{ no: 1, title: '本文', text: body }, { no: 2, title: '引用文献', text: refs }], mech: citationCheck(`${body}
+引用文献
+${refs}`) };
+    $('#lk-out', el).innerHTML = '<div class="card" id="lk-fc"></div>';
+    renderFactPane($('#lk-fc', el), p, t => unmask(t, bk), { guard: t => guard(t, bk) });
   };
 }
 

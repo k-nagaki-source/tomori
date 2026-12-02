@@ -35,6 +35,11 @@ export async function renderReview(root) {
   root.innerHTML = `
     <div class="review-room">
       <div class="lock-banner">🔒 査読の部屋：ここで書いたものはAIに一切渡しません。インターネットにも送りません。下の道具もすべて端末の中だけで動きます。</div>
+      <details class="card why-noai"><summary><b>なぜ査読ではAIを使わないの？（できること・できないこと）</b></summary>
+        <p>査読で預かった原稿は、著者の秘密です。論文誌の多くは、査読者が原稿やその一部を生成AIに入れることを禁じています。たとえば大手出版社のElsevierは、原稿をAIに入れると著者の秘密や権利を損なうおそれがあり、個人情報の決まりにもふれうる、としています。査読の判断そのものも、査読者が自分で行い、責任を持つものとされています（<a href="https://www.elsevier.com/about/policies-and-standards/the-use-of-generative-ai-and-ai-assisted-technologies-in-the-review-process" target="_blank" rel="noopener">Elsevierの方針</a>）。決まりは論文誌ごとにちがうので、依頼のたびに、その論文誌の案内も確かめてください。</p>
+        <p><b>この部屋でできること（AIを使わず、端末の中だけ）</b>：研究の型ごとの観点チェックリスト／日本語と英語の言い回し集／締め切りの一覧／メモを報告書の形に並べる。</p>
+        <p><b>しないこと</b>：原稿や査読メモをAIやインターネットに送ること。端末の中だけで動くAIも、いまは入れていません。</p>
+      </details>
       <details class="card rv-tool" open><summary><b>📅 預かっている査読と締め切り</b></summary><div id="rv-list"></div>
         <div class="row"><input id="rl-t" placeholder="呼び名（例：○○誌 1回目）"><input id="rl-d" type="date"><button id="rl-add" type="button" class="small">足す</button></div></details>
       <details class="card rv-tool"><summary><b>☑ 研究の型ごとの観点チェックリスト</b></summary>

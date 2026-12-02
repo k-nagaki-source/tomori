@@ -249,3 +249,12 @@ h2 .stage { vertical-align: middle; margin-left: .4em; }
 .rv-checks label.row, .rv-dl label.row, .steps label.row, .card > label.row { flex-wrap: nowrap; align-items: flex-start; }
 .rv-checks label.row input, .rv-dl label.row input, .steps label.row input, .card > label.row input { margin-top: .4em; flex: none; }
 .rv-checks button, .rv-dl button { white-space: nowrap; flex: none; }
+/* 裏取りの手がかり */
+.fc { border-top: 1px solid var(--edge); padding: .5em 0; } .fc summary { cursor: pointer; font-size: .92rem; }
+.fc-refs, .fc-list { padding-left: 1.2em; font-size: .86rem; display: grid; gap: .5em; margin: .5em 0; }
+.fc-links { display: flex; flex-wrap: wrap; gap: .2em .7em; font-size: .8rem; margin-top: .15em; }
+.fc-st { display: inline-block; font-size: .74rem; border-radius: 6px; padding: 0 .45em; background: var(--edge); color: var(--sumi); margin-right: .2em; }
+.fc-st.ok { background: var(--green-l); color: var(--green-d); } .fc-st.year { background: #FBF1D6; } .fc-st.unk { background: #F6DED8; color: #8a3a2a; }
+.fc-doi { font-size: .8rem; margin-top: .15em; }
+.why-noai p { font-size: .9rem; margin: .5em 0; }
+.pane.right { overflow-wrap: anywhere; }
