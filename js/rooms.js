@@ -200,7 +200,10 @@ async function kaken(el) {
   const mdLite = t => esc(t).replace(/〔[^〕]*未確認[^〕]*〕/g, m => `<mark>${m}</mark>`).replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
   el.innerHTML = `<p class="note">材料を少し書くと、クロちゃんが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。見出しは、令和9年度 基盤研究(C) の研究計画調書に合わせています（<a href="${KAKEN_FORM}" target="_blank" rel="noopener">日本学術振興会の様式</a>）。種目や年度が変わったら、公募要領で確かめてください。</p>
     <details class="card" ${d.ai.s1 ? '' : 'open'}><summary><b>① 材料（短くて大丈夫）</b></summary>
-      ${MAT.map(([k, l, ph]) => `<label>${l}<textarea data-mat="${k}" rows="2" placeholder="${ph}">${esc(d.mat[k] || '')}</textarea></label>`).join('')}
+      <div class="rm-box"><b>これまでの研究を researchmap から取り込む</b>
+        <div class="row"><input id="kk-rm" placeholder="researchmap のページのアドレス（例：https://researchmap.jp/xxxx）" value="${esc(await db.getKV('researchmapId', ''))}"><button type="button" id="kk-rm-go" class="small">取り込む</button></div>
+        <small class="note">公開されている業績を読むだけです。送るのはアドレスの末尾（ID）だけで、AIも使いません。</small></div>
+      ${MAT.map(([k, l, ph]) => `<label>${l}<textarea data-mat="${k}" rows="${k === 'past' ? 5 : 2}" placeholder="${ph}">${esc(d.mat[k] || '')}</textarea></label>`).join('')}
       <div class="row end"><button class="primary" id="kk-go" type="button">クロちゃんにたたき台を頼む</button></div>
       <p class="note">送る前に、いつものように金額をお見せします。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
     <div id="kk-secs">${KAKEN_SECTIONS.map(([k, h]) => `<div class="card kk-sec"><h3>${h}</h3>
@@ -208,6 +211,21 @@ async function kaken(el) {
       <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
     <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;
   el.querySelectorAll('[data-mat]').forEach(t => t.oninput = () => { d.mat[t.dataset.mat] = t.value; save(); });
+  $('#kk-rm-go', el).onclick = async () => {
+    const id = ($('#kk-rm', el).value.trim().match(/researchmap\.jp\/([A-Za-z0-9_\-]+)/)?.[1]) || $('#kk-rm', el).value.trim();
+    if (!/^[A-Za-z0-9_\-]+$/.test(id)) { alert('researchmap のページのアドレスを貼ってください。'); return; }
+    const btn = $('#kk-rm-go', el); btn.disabled = true; btn.textContent = '読み込み中…';
+    try {
+      const r = await fetch(`https://api.researchmap.jp/${encodeURIComponent(id)}/published_papers?limit=100`);
+      if (!r.ok) throw new Error(r.status === 404 ? 'そのIDが見つかりません' : `つながりませんでした（${r.status}）`);
+      const items = (await r.json()).items || [];
+      const lines = items.sort((a, b) => (b.publication_date || '').localeCompare(a.publication_date || '')).slice(0, 40)
+        .map(it => `${(it.publication_date || '').slice(0, 4)} ${it.paper_title?.ja || it.paper_title?.en || ''}${(it.publication_name?.ja || it.publication_name?.en) ? `（${it.publication_name.ja || it.publication_name.en}）` : ''}`.trim());
+      if (!lines.length) throw new Error('論文の業績が見つかりませんでした');
+      d.mat.past = lines.join('\n'); await save(); await db.setKV('researchmapId', id);
+      kaken(el);
+    } catch (e) { alert('取り込めませんでした：' + e.message); btn.disabled = false; btn.textContent = '取り込む'; }
+  };
   el.querySelectorAll('[data-mine]').forEach(t => { const upd = () => t.nextElementSibling.textContent = `${t.value.length}文字`; upd(); t.oninput = () => { upd(); d.mine[t.dataset.mine] = t.value; save(); }; });
   $('#kk-copy', el).onclick = () => navigator.clipboard.writeText(KAKEN_SECTIONS.map(([k, h]) => `■ ${h}\n${d.mine[k] || ''}`).join('\n\n')).catch(() => {});
   $('#kk-go', el).onclick = async () => {

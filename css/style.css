@@ -271,3 +271,4 @@ input[type=date] { width: auto; min-width: 9.5em; cursor: pointer; caret-color: 
 .datepill .jp { color: var(--green-d); font-size: .9rem; min-width: 0; }
 .datepill input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .datepill:focus-within { outline: 2px solid var(--akari); outline-offset: 2px; }
+.rm-box { background: var(--green-l); border-radius: 10px; padding: .6em .8em; margin: .4em 0 .8em; font-size: .9rem; } .rm-box input { flex: 1; min-width: 12em; }
