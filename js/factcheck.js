@@ -45,6 +45,43 @@ export function keywords(s, n = 4) {
   return [...new Set(words)].sort((a, b) => b.length - a.length).slice(0, n).join(' ');
 }
 
+// 引用の書き方のそろい（端末の中だけ）。特定の学会の規定ではなく「同じ論文の中でそろっているか」を見る。
+export function styleCheck(refs, body) {
+  const out = [];
+  const add = (hint, list) => list.length && out.push({ hint, list: list.slice(0, 4) });
+  const count = (re) => refs.filter(r => re.test(r));
+  // 1) 年の書き方（日本語の文献どうし・英語の文献どうしで見る。日本語は全角、英語は半角、はよくある決まりなので）
+  const isJa = r => /[ぁ-んァ-ン一-鿿]/.test(r);
+  for (const [name, g] of [['日本語', refs.filter(isJa)], ['英語', refs.filter(r => !isJa(r))]]) {
+    const yz = g.filter(r => /（(19|20)\d{2}[a-z]?）/.test(r)), yh = g.filter(r => /\((19|20)\d{2}[a-z]?\)/.test(r)), yn = g.filter(r => !/[（(](19|20)\d{2}[a-z]?[）)]/.test(r));
+    if ([yz, yh, yn].filter(x => x.length).length > 1) add(`${name}の文献で、発行年の書き方がまざっています（全角かっこ${yz.length}件・半角かっこ${yh.length}件・かっこなし${yn.length}件）`, [...(yz.length <= yh.length ? yz : yh), ...yn]);
+  }
+  // 2) 日本語文献の区切り記号
+  const ja = refs.filter(r => /[ぁ-んァ-ン一-鿿]/.test(r));
+  const p1 = ja.filter(r => /．/.test(r)), p2 = ja.filter(r => /[^0-9A-Za-z]\.\s?/.test(r) && !/．/.test(r));
+  if (p1.length && p2.length) add(`日本語の文献で、区切りの「．」と「.」がまざっています`, p1.length <= p2.length ? p1 : p2);
+  const c1 = ja.filter(r => /，/.test(r)), c2 = ja.filter(r => /、/.test(r) && !/，/.test(r));
+  if (c1.length && c2.length) add(`日本語の文献で、「，」と「、」がまざっています`, c1.length <= c2.length ? c1 : c2);
+  // 3) ページ・巻号の抜け
+  add('ページ（例：10-20）が見当たらない文献があります（本・ウェブ資料なら問題ないこともあります）', refs.filter(r => !/\d+\s*[-–—‐－~～]\s*\d+|pp?\.\s*\d+|\d+\s*頁|e\d{3,}/.test(r)));
+  // 4) DOIの書き方
+  const d1 = count(/doi:\s*10\./i), d2 = count(/https?:\/\/(dx\.)?doi\.org\//i);
+  if (d1.length && d2.length) add('DOIの書き方（doi: と https://doi.org/）がまざっています', d1.length <= d2.length ? d1 : d2);
+  // 5) 同じ著者・同じ年なのに a/b がない
+  const key = r => (r.match(/^\s*([^\s,，、.（(]+)/)?.[1] || '') + '|' + (r.match(/(19|20)\d{2}[a-z]?/)?.[0] || '');
+  const seen = {}; for (const r of refs) (seen[key(r)] ||= []).push(r);
+  add('同じ著者・同じ年の文献があるのに、2019a・2019b のような区別がありません', Object.values(seen).filter(g => g.length > 1 && !/(19|20)\d{2}[a-z]/.test(g[0])).flat());
+  // 6) 英語文献のならび（著者名のアルファベット順）
+  const en = refs.filter(r => /^[A-Z]/.test(r.trim()));
+  for (let i = 1; i < en.length; i++) if (en[i].trim().localeCompare(en[i - 1].trim(), 'en', { sensitivity: 'base' }) < 0) { add('英語の文献が、著者名のアルファベット順になっていないところがあります', [en[i - 1], en[i]]); break; }
+  // 7) 本文の書き方：「ら」と「他」、et al. と「ら」
+  const ra = (body.match(/[一-鿿ァ-ン]{1,6}ら[（(]/g) || []).length, hoka = (body.match(/[一-鿿ァ-ン]{1,6}他[（(]/g) || []).length;
+  if (ra && hoka) out.push({ hint: `本文の引用で「〇〇ら」（${ra}か所）と「〇〇他」（${hoka}か所）がまざっています`, list: [] });
+  const bz = (body.match(/[（][^）]{0,30}(19|20)\d{2}[a-z]?[）]/g) || []).length, bh = (body.match(/[(][^)]{0,30}(19|20)\d{2}[a-z]?[)]/g) || []).length;
+  if (bz && bh) out.push({ hint: `本文の引用のかっこに、全角（${bz}か所）と半角（${bh}か所）がまざっています（英語の文献だけ半角にする決まりなら問題ありません）`, list: [] });
+  return out;
+}
+
 // 文献の行から、題名らしいところを取る（調べ先リンク用）
 export function refQuery(line) {
   const t = line.match(/[「『](.+?)[」』]/)?.[1] || line.match(/\)\.?\s*([^.]{8,}?)\./)?.[1] || line.match(/[）)]\s*[．.]?\s*(.{8,60}?)[．.。]/)?.[1];
@@ -84,12 +121,16 @@ export function renderFactPane(el, p, show, opts = {}) {
   const refs = extractRefs(p.chapters);
   const nums = numberClaims(p.chapters);
   const cites = (p.mech || []).filter(m => m.kind === '引用');
+  const sty = styleCheck(refs, p.chapters.filter(c => !REF_HEAD.test(c.title)).map(c => c.text).join('\n'));
   el.innerHTML = `
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
       ${refs.length ? `<p class="note">「確かめる」を押すと、文献の行だけを公開の論文データベース（Crossref）に照らします。AIではなく、本文も送りません。日本語の文献は見つからないことが多いので、そのときは下のリンクから。</p>
       <button type="button" class="small" id="fc-run">文献をまとめて確かめる</button>
       <ol class="fc-refs">${refs.map((r, i) => `<li data-i="${i}"><span class="fc-st">—</span> ${esc(show(r))}<div class="fc-links">${linkRow(refQuery(show(r)), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div></li>`).join('')}</ol>`
       : '<p class="note">「引用文献」「参考文献」の見出しが見つかりませんでした。</p>'}
+    </details>
+    <details class="fc" ${sty.length ? 'open' : ''}><summary><b>✍ 引用の書き方のそろい ${sty.length}件</b></summary>
+      ${sty.length ? `<p class="note">学会ごとの規定ではなく、「この論文の中でそろっているか」を見ています。どの書式に合わせるかは、先生の指定に従ってください。</p><ul class="fc-list">${sty.map(x => `<li>${esc(x.hint)}${x.list.length ? `<br>${x.list.map(r => `<small>・${esc(show(r)).slice(0, 70)}</small>`).join('<br>')}` : ''}</li>`).join('')}</ul>` : '<p class="note">気になるずれは見つかりませんでした（端末の中で見ています）。</p>'}
     </details>
     <details class="fc" ${cites.length ? 'open' : ''}><summary><b>🔗 本文と文献リストの食い違い ${cites.length}件</b></summary>
       ${cites.length ? `<ul class="fc-list">${cites.map(c => `<li>${esc(c.hint)}<br><small>${esc(show(c.snippet || ''))}</small></li>`).join('')}</ul>` : '<p class="note">見つかりませんでした（端末の中で照らしています）。</p>'}
