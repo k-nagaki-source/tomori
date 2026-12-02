@@ -1,0 +1,16 @@
+// 通信が切れても画面だけは開けるようにする（アプリの本体だけを端末に置く）
+// 版を上げたら CACHE の名前を変える
+const CACHE = 'tomori-v0.6';
+const FILES = ['./', './index.html', './css/style.css', './icon.svg', './manifest.json',
+  './js/app.js', './js/config.js', './js/owl.js', './js/store.js', './js/anon.js', './js/ai.js',
+  './js/check.js', './js/lock.js', './js/fileread.js', './js/review.js', './js/voice.js',
+  ...['owl', 'logo', 'logo-text', 'dogs', 'dogs-only', 'dogs-text', 'face-smile', 'face-worry', 'face-sleepy', 'face-idea', 'face-fly', 'face-tilt'].map(n => `./img/${n}.png`)];
+
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(
+  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (url.origin !== location.origin) return; // AIへの通信などには関わらない
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+});

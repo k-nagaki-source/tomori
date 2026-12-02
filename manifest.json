@@ -1,0 +1,14 @@
+{
+  "name": "Tomori",
+  "short_name": "Tomori",
+  "description": "答えを渡すのではなく、足元を照らす。学生の論文とあなた自身の研究のとなりで灯をともす、もうひとりの読み手です。",
+  "start_url": "./index.html#desk",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F6F1E7",
+  "theme_color": "#F6F1E7",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

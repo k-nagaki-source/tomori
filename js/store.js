@@ -1,0 +1,123 @@
+// 端末の中の保管庫（IndexedDB）。名前の対応表もここにだけ置く。外へは出さない。
+import { BACKUP_KEEP } from './config.js';
+
+const DB_NAME = 'tomori';
+const STORES = ['kv', 'papers', 'karte', 'backups', 'wishes', 'batches'];
+let dbp = null;
+
+function open() {
+  if (dbp) return dbp;
+  dbp = new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      for (const s of STORES) if (!db.objectStoreNames.contains(s)) {
+        const os = db.createObjectStore(s, { keyPath: 'id' });
+        if (s === 'karte') os.createIndex('paperId', 'paperId');
+      }
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+
+async function tx(store, mode, fn) {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode);
+    const out = fn(t.objectStore(store));
+    t.oncomplete = () => res(out && 'result' in out ? out.result : out);
+    t.onerror = () => rej(t.error);
+  });
+}
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+export const put = (store, obj) => tx(store, 'readwrite', s => s.put(obj));
+export const get = (store, id) => tx(store, 'readonly', s => s.get(id));
+export const del = (store, id) => tx(store, 'readwrite', s => s.delete(id));
+export const all = (store) => tx(store, 'readonly', s => s.getAll());
+
+export async function getKV(key, fallback) {
+  const r = await get('kv', key);
+  return r ? r.value : fallback;
+}
+export const setKV = (key, value) => put('kv', { id: key, value });
+
+export async function karteOf(paperId) {
+  const list = await all('karte');
+  return list.filter(k => k.paperId === paperId).sort((a, b) => a.at.localeCompare(b.at));
+}
+
+// ---- 控え（バックアップ）と元に戻す ----
+export async function dumpAll() {
+  const out = {};
+  for (const s of STORES) if (s !== 'backups') out[s] = await all(s);
+  return out;
+}
+
+export async function snapshot(note = '') {
+  const data = await dumpAll();
+  const b = { id: uid(), at: new Date().toISOString(), note, data };
+  await put('backups', b);
+  const list = (await all('backups')).sort((a, b) => b.at.localeCompare(a.at));
+  for (const old of list.slice(BACKUP_KEEP)) await del('backups', old.id);
+  return b;
+}
+
+export async function restore(backupId) {
+  const b = await get('backups', backupId);
+  if (!b) throw new Error('控えが見つかりません');
+  await snapshot('元に戻す直前の自動控え');
+  await loadDump(b.data);
+}
+
+export async function loadDump(data) {
+  const db = await open();
+  for (const s of Object.keys(data)) {
+    if (!STORES.includes(s) || s === 'backups') continue;
+    await new Promise((res, rej) => {
+      const t = db.transaction(s, 'readwrite');
+      const os = t.objectStore(s);
+      os.clear();
+      for (const row of data[s]) os.put(row);
+      t.oncomplete = res; t.onerror = () => rej(t.error);
+    });
+  }
+}
+
+// もう1台（スマホ⇔PC）の控えを「足す」。いまのデータは消さず、同じ論文は新しい方で上書きする。
+// 端末ごとの設定（使用額・はじめての設定など）は持ち込まない。
+const LOCAL_ONLY_KV = ['apiKey', 'nameBook', 'folderHandle', 'setupDone', 'openedOnce', 'lastDailyBackup', 'tokPerChar', 'usage', 'opening'];
+export async function mergeDump(data) {
+  const db = await open();
+  let n = 0;
+  for (const s of Object.keys(data)) {
+    if (!STORES.includes(s) || s === 'backups') continue;
+    const rows = (data[s] || []).filter(r => !(s === 'kv' && (LOCAL_ONLY_KV.includes(r.id) || String(r.id).startsWith('usageLog-'))));
+    await new Promise((res, rej) => {
+      const t = db.transaction(s, 'readwrite');
+      const os = t.objectStore(s);
+      for (const row of rows) {
+        const g = os.get(row.id);
+        g.onsuccess = () => {
+          const cur = g.result;
+          const newer = !cur || (row.updatedAt || row.createdAt || row.at || '') >= (cur.updatedAt || cur.createdAt || cur.at || '');
+          if (newer) { os.put(row); n++; }
+        };
+      }
+      t.oncomplete = res; t.onerror = () => rej(t.error);
+    });
+  }
+  return n;
+}
+
+// 1日1回、自動で控えをとる
+export async function dailySnapshot() {
+  const today = new Date().toISOString().slice(0, 10);
+  const last = await getKV('lastDailyBackup', '');
+  if (last === today) return false;
+  await snapshot('毎日の自動控え');
+  await setKV('lastDailyBackup', today);
+  return true;
+}

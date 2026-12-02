@@ -1,0 +1,97 @@
+// 二段構えのチェック
+// ① 機械チェック（端末の中だけ・0円）：誤字っぽいところ・体裁・引用の照合
+// ② 内容へのコメント下書き（AI）：章ごとに頼む。ここでは頼む文面（指示）を作るだけ
+
+const HEAD = /^\s*(第[一二三四五六七八九十〇\d０-９]+章.*|[0-9０-９]{1,2}[\.．、]\s*\S.*|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+[\.．、\s]\S.*|はじめに|序論|序章|研究目的|研究方法|方法|結果|考察|結論|おわりに|謝辞|要旨|要約|Abstract|引用文献|参考文献|文献)\s*$/;
+
+// 章ごとに分ける（長い論文は章ごとに読む）
+export function splitChapters(text) {
+  const lines = text.split(/\r?\n/);
+  const chs = [];
+  let cur = { title: '冒頭', lines: [] };
+  for (const ln of lines) {
+    if (HEAD.test(ln) && ln.trim().length <= 40) {
+      if (cur.lines.join('').trim()) chs.push(cur);
+      cur = { title: ln.trim(), lines: [] };
+    } else cur.lines.push(ln);
+  }
+  if (cur.lines.join('').trim()) chs.push(cur);
+  return chs.map((c, i) => ({ no: i + 1, title: c.title, text: c.lines.join('\n').trim() }));
+}
+
+export function mechanicalCheck(text) {
+  const out = [];
+  const lines = text.split(/\r?\n/);
+  const add = (kind, line, hint, snippet) => out.push({ kind, line, hint, snippet: (snippet || '').slice(0, 60) });
+
+  lines.forEach((ln, i) => {
+    const n = i + 1;
+    if (/[。、]{2,}|[，．]{2,}/.test(ln)) add('句読点', n, '句読点が重なっています', ln);
+    if (/[、，][。．]|[。．][、，]/.test(ln)) add('句読点', n, '句読点の並びが不自然です', ln);
+    if (/[ｦ-ﾟ]/.test(ln)) add('体裁', n, '半角カタカナが混ざっています', ln);
+    if (/[0-9]/.test(ln) && /[０-９]/.test(ln)) add('体裁', n, '数字の全角と半角が同じ行に混ざっています', ln);
+    if (/、/.test(ln) && /，/.test(ln)) add('体裁', n, '「、」と「，」が混ざっています', ln);
+    if (/(\S)\1{2,}/.test(ln.replace(/[ー─…・.\-=＝*＊　 0-9０-９]/g, ''))) add('誤字?', n, '同じ文字が3つ以上続いています', ln);
+    for (const s of ln.split(/(?<=。)/)) if (s.length > 140) add('読みやすさ', n, `一文が${s.length}字あります（目安120字）`, s);
+    const open = (ln.match(/[（(]/g) || []).length, close = (ln.match(/[）)]/g) || []).length;
+    if (open !== close) add('体裁', n, '括弧の開き・閉じの数が合いません', ln);
+    const ko = (ln.match(/「/g) || []).length, kc = (ln.match(/」/g) || []).length;
+    if (ko !== kc) add('体裁', n, '「」の開き・閉じの数が合いません', ln);
+  });
+
+  // 文体（である調・です/ます調）の混在
+  const desu = (text.match(/(です|ます|でした|ました)。/g) || []).length;
+  const dearu = (text.match(/(である|た|だ|ない|れる|る)。/g) || []).length;
+  if (desu > 3 && dearu > 3) add('文体', 0, `です・ます調（${desu}か所）とである調（${dearu}か所）が混ざっています`, '');
+
+  out.push(...citationCheck(text));
+  return out;
+}
+
+// 本文の引用と、文献リストの照合
+export function citationCheck(text) {
+  const out = [];
+  const idx = text.search(/^\s*(引用文献|参考文献|文献|References)\s*$/m);
+  if (idx < 0) { out.push({ kind: '引用', line: 0, hint: '文献リスト（引用文献・参考文献）の見出しが見つかりません', snippet: '' }); return out; }
+  const body = text.slice(0, idx), refs = text.slice(idx);
+  const key = (a, y) => `${a.replace(/\s|ら|他|et al\.?/g, '')}|${y}`;
+  const cited = new Map();
+  const re = /([一-鿿゠-ヿA-Z][一-鿿゠-ヿa-zA-Z\-]{0,15})(?:ら|他|\s?et al\.?)?\s?[（(,，、]\s?((?:19|20)\d{2}[a-z]?)/g;
+  for (const m of body.matchAll(re)) cited.set(key(m[1], m[2]), `${m[1]}（${m[2]}）`);
+  const listed = new Map();
+  for (const ln of refs.split(/\r?\n/).slice(1)) {
+    const m = ln.match(/^\s*([一-鿿゠-ヿA-Z][一-鿿゠-ヿa-zA-Z\-]{0,15}).*?((?:19|20)\d{2}[a-z]?)/);
+    if (m) listed.set(key(m[1], m[2]), ln.trim());
+  }
+  const surname = k => k.split('|')[0];
+  const year = k => k.split('|')[1];
+  const listedHas = k => [...listed.keys()].some(l => year(l) === year(k) && (surname(l).startsWith(surname(k)) || surname(k).startsWith(surname(l))));
+  const citedHas = k => [...cited.keys()].some(c => year(c) === year(k) && (surname(c).startsWith(surname(k)) || surname(k).startsWith(surname(c))));
+  for (const [k, label] of cited) if (!listedHas(k)) out.push({ kind: '引用', line: 0, hint: '本文にあるのに文献リストに見当たりません', snippet: label });
+  for (const [k, ln] of listed) if (!citedHas(k)) out.push({ kind: '引用', line: 0, hint: '文献リストにあるのに本文で引用されていないようです', snippet: ln });
+  return out;
+}
+
+// ② 内容コメントの下書きを頼むときの指示（Tomoriの考え方をここに込める）
+export function commentSystem(mode) {
+  const base = `あなたは「Tomori」。精神看護学の教授が学生の論文を指導するのを支える、もうひとりの読み手です。
+大切にすること：答えを渡すのではなく、足元を照らす。学生の代わりに書き直さない。学生が自分で考えて直せるよう、気づきと問いを渡す。弱い優しさではなく、強い優しさで。
+厳守：
+- 文章を書き換えた完成版は出さない。直す方向と理由だけを示す。
+- 文献・数字・事実は、本文に根拠がなければ「未確認」と明記する。存在を確かめられない文献を作らない。
+- 名前は「学生A」などの仮名のまま扱い、本名を推測しない。
+- これは先生が仕上げるための下書き。言い切りすぎず、先生が選べる形で出す。
+出力（日本語・見出しはこのとおり）：
+## よいところ（2〜3点）
+## 気になる点（大事な順・最大5点。どこの箇所か、なぜ気になるか）
+## 学生への問いかけ（2〜3問）
+## 確かめが必要なこと（数字・文献・事実。確かめられないものは「未確認」）`;
+  const m = mode === 'grad'
+    ? `\n今回は【大学院生】の論文。見る観点：新しさ（先行研究との違いが明確か）、厳密さ（方法の妥当性、尺度の信頼性・妥当性、統計の使い方、限界の書き方）、倫理的配慮。`
+    : `\n今回は【卒業論文】。見る観点：基本ができているか（問い・目的・方法・結果・考察の対応、引用の作法、倫理的配慮、結果と考察の区別）。高度すぎる要求はしない。`;
+  return base + m;
+}
+
+export function commentUser(chapter, paperAlias) {
+  return `論文（${paperAlias}）の「${chapter.title}」の部分です。この部分について、上の形でコメントの下書きをください。\n\n----\n${chapter.text}`;
+}

@@ -1,0 +1,577 @@
+// Tomori 本体：画面の切り替えと、今日の机・論文の部屋・設定・控え・育てる
+import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD } from './config.js';
+import * as db from './store.js';
+import { owlSVG, setMood, flyIn, peekDogs, playOpening } from './owl.js';
+import { mask, unmask, addEntry, detectCandidates, mergeBooks, remapAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
+import { lockBook, unlockBook, askPass } from './lock.js';
+import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
+import { splitChapters, mechanicalCheck, commentSystem, commentUser } from './check.js';
+import { readPaperFile } from './fileread.js';
+import { voiceStatus, installVoice, listen, speak, stopSpeak } from './voice.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const view = $('#view');
+const STATUS = { reading: '下読み中', drafted: 'コメント案あり', finishing: '仕上げ待ち', done: '済' };
+const LANES = ['reading', 'drafted', 'finishing', 'done'];
+
+// トモリのひとこと：いちばん先にやることを1つだけ。急かさず、足元を照らす。
+function deskGreeting(papers) {
+  const n = st => papers.filter(p => p.status === st).length;
+  const h = new Date().getHours();
+  const hello = h < 10 ? 'おはようございます。' : h < 18 ? 'こんにちは。' : 'おつかれさまです。';
+  if (!papers.length) return { mood: 'smile', text: `${hello}論文を入れてもらえたら、となりで一緒に読みますね。` };
+  if (n('finishing')) return { mood: 'idea', text: `${hello}仕上げ待ちが${n('finishing')}本あります。先生のひとことで、学生さんの次の一歩が決まります。` };
+  if (n('drafted')) return { mood: 'idea', text: `${hello}コメントの下書きが${n('drafted')}本ぶん届いています。使うところだけ選んでくださいね。` };
+  if (n('reading')) return { mood: 'fly', text: `${hello}いま${n('reading')}本を読んでいるところです。終わったらお知らせします。` };
+  return { mood: 'sleepy', text: `${hello}机の上はすっきりしています。ひと息どうぞ。` };
+}
+
+// ---------- 共通 ----------
+async function book() { return db.getKV('nameBook', { entries: [] }); }
+// 先生の呼び名（端末の設定。はじめは「先生」）。カルテの書き手は 'teacher'（AIは 'クロちゃん'）で持つ。
+async function teacherName() { return (await db.getKV('teacherName', '')) || '先生'; }
+const isTeacher = k => k.who !== 'クロちゃん';
+async function labels() { return db.getKV('labels', DEFAULT_LABELS); }
+const show = (b, text) => unmask(text, b); // 画面に出すときだけ本名に戻す
+
+async function refreshUsage() {
+  const s = await aiSettings();
+  const m = await monthUsage();
+  const chip = $('#usage-chip');
+  if (!s.apiKey) { chip.textContent = '練習モード（0円）'; chip.className = 'usage-chip'; return; }
+  const ratio = m.yen / s.cap;
+  chip.textContent = `今月 約${Math.round(m.yen).toLocaleString()}円 ／ 上限 ${s.cap.toLocaleString()}円`;
+  chip.className = 'usage-chip' + (ratio >= 0.9 ? ' red' : ratio >= 0.7 ? ' yellow' : '');
+}
+document.addEventListener('tomori:usage', refreshUsage);
+
+function pileMeter(tokens) {
+  const r = Math.min(1, tokens / DESK_SIZE_TOKENS);
+  const level = r >= 0.9 ? 'red' : r >= 0.7 ? 'yellow' : 'ok';
+  const sheets = Math.max(1, Math.round(r * 12));
+  return `<div class="pile ${level}" title="書類の山：机の広さの${Math.round(r * 100)}%">
+    <div class="sheets">${'<i></i>'.repeat(sheets)}</div>
+    <span>書類の山 ${Math.round(r * 100)}%${level === 'red' ? '（そろそろ新しい机へ）' : level === 'yellow' ? '（高くなってきました）' : ''}</span></div>`;
+}
+
+async function karte(paperId, who, what, extra = {}) {
+  await db.put('karte', { id: db.uid(), paperId, at: new Date().toISOString(), who, what, ...extra });
+}
+
+// ---------- 今日の机 ----------
+async function renderDesk() {
+  window.__TOMORI_ROOM = 'desk';
+  const papers = (await db.all('papers')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const b = await book();
+  const mode = await db.getKV('defaultMode', 'thesis');
+  const vs = await voiceStatus();
+  const count = st => papers.filter(p => p.status === st).length;
+  const s0 = await aiSettings(), mu = await monthUsage();
+  const greet = deskGreeting(papers);
+  view.innerHTML = `
+  <div class="desk-top">
+    <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
+    <div class="stats">
+      ${LANES.filter(st => st !== 'done').map(st => `<div class="stat st-${st}"><b>${count(st)}</b><span>${STATUS[st]}</span></div>`).join('')}
+      <div class="stat money"><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '練習モード'}</span></div>
+    </div>
+  </div>
+  <section class="desk">
+    <div class="card input-card">
+      <h2>論文を入れる</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-t="file">ファイル</button>
+        <button class="tab" data-t="paste">貼り付け</button>
+        <button class="tab" data-t="photo">写真</button>
+        <button class="tab" data-t="voice">声</button>
+      </div>
+      <div class="tabpane" data-p="file"><input type="file" id="in-file" accept=".docx,.txt,.md"><p class="note">Word(.docx)・テキストに対応。中身は端末の中で文字にします。</p></div>
+      <div class="tabpane" data-p="paste" hidden><textarea id="in-paste" rows="6" placeholder="論文の本文をここに貼り付け"></textarea></div>
+      <div class="tabpane" data-p="photo" hidden><p class="note">写真・スクショからの読み取りは次の段階で入れます（端末の中だけで文字にし、名前を黒く塗ってから使う仕組み）。</p></div>
+      <div class="tabpane" data-p="voice" hidden>
+        ${vs.ok ? `<textarea id="in-voice" rows="4" placeholder="ひとことメモ（論文の感想など）"></textarea><button type="button" id="mic">🎙 声で入れる</button>`
+                : `<p class="note">${esc(vs.why)}</p>${vs.canInstall ? '<button type="button" id="voice-install">聞き取りデータを入れる</button>' : ''}`}
+      </div>
+      <div class="grid2">
+        <label>書いた人（本名でOK。AIには「学生A」などで送ります）<input id="in-author" placeholder="例：山田 花子"></label>
+        <label>呼び名（任意）<input id="in-title" placeholder="例：卒論・服薬支援"></label>
+      </div>
+      <div class="mode">
+        <label><input type="radio" name="mode" value="thesis" ${mode === 'thesis' ? 'checked' : ''}> 卒論（基本ができているか）</label>
+        <label><input type="radio" name="mode" value="grad" ${mode === 'grad' ? 'checked' : ''}> 院生（新しさと厳密さ）</label>
+      </div>
+      <div class="row end">
+        <button class="ghost" id="go-now" type="button">今すぐ見る</button>
+        <button class="primary big" id="go-later" type="button">やっといて <small>（裏で進む・半額）</small></button>
+      </div>
+      <p class="note">どちらも、押すと先に「いくらかかるか」をお見せします。もう一度押すまで送りません。</p>
+    </div>
+
+    <div class="cards">
+      <div class="cards-head"><h2>論文カード</h2><button type="button" class="ghost small" id="check-batches">やっといての結果を受け取る</button></div>
+      ${papers.length ? `<div class="lanes">${LANES.map(st => {
+        const list = papers.filter(p => p.status === st);
+        const cards = list.map(p => `
+          <a class="paper-card st-${p.status}" href="#paper/${p.id}">
+            <b>${esc(show(b, p.alias))}</b><span>${esc(show(b, p.title || ''))}</span>
+            <small>${p.mode === 'grad' ? '院生' : '卒論'}・${new Date(p.updatedAt || p.createdAt).toLocaleDateString('ja-JP')}${p.batchId && p.status === 'reading' ? '・裏で進行中' : ''}</small>
+          </a>`).join('');
+        return st === 'done'
+          ? `<details class="lane lane-done"><summary><span class="dot st-${st}"></span>${STATUS[st]}（${list.length}）</summary>${cards}</details>`
+          : `<section class="lane"><h3><span class="dot st-${st}"></span>${STATUS[st]} <small>${list.length}</small></h3>${cards || '<p class="lane-empty">なし</p>'}</section>`;
+      }).join('')}</div>`
+      : `<div class="empty">${owlSVG({ size: 70, mood: 'sleepy' })}<p>まだ論文はありません。左から入れてみてください。</p></div>`}
+    </div>
+  </section>`;
+
+  view.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+    view.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
+    view.querySelectorAll('.tabpane').forEach(p => p.hidden = p.dataset.p !== t.dataset.t);
+  });
+  if ($('#mic')) { let stop = null; $('#mic').onclick = () => { if (stop) { stop(); stop = null; $('#mic').textContent = '🎙 声で入れる'; return; } stop = listen($('#in-voice'), st => { if (st === 'end') { stop = null; $('#mic').textContent = '🎙 声で入れる'; } }); $('#mic').textContent = '■ 止める'; }; }
+  if ($('#voice-install')) $('#voice-install').onclick = async () => { await installVoice(); renderDesk(); };
+  $('#go-now').onclick = () => intake(false);
+  $('#go-later').onclick = () => intake(true);
+  $('#check-batches').onclick = () => checkBatches(true);
+}
+
+async function intake(batch) {
+  let text = '';
+  const f = $('#in-file').files[0];
+  try {
+    if (!$('[data-p=file]').hidden && f) text = await readPaperFile(f);
+    else text = $('#in-paste')?.value || '';
+  } catch (e) { alert(e.message); return; }
+  if (!text.trim()) { alert('論文の中身が空です。ファイルを選ぶか、貼り付けてください。'); return; }
+  const mode = view.querySelector('input[name=mode]:checked').value;
+  const b = await book(), lb = await labels();
+
+  // 名前の鍵：書いた人＋見つかった名前の候補を確認してもらう
+  const author = $('#in-author').value.trim();
+  const cand = detectCandidates(text, b);
+  const nz = v => v.replace(/[\s　]/g, '');
+  // 書いた人と同じ人（姓だけ・空白ちがい）は、別の人として二重に登録しない
+  const names = [...(author ? [{ real: author, kind: 'student' }] : []), ...cand.names.filter(c => !author || !nz(author).includes(nz(c.real)))];
+  const picked = await pickNames(names, cand.numberCount);
+  if (picked === null) return;
+  await db.snapshot('論文を入れる前の控え');
+  let authorEntry = null;
+  for (const n of picked) { const e = addEntry(b, n.real, n.kind, lb); if (n.real === author) authorEntry = e; }
+  await db.setKV('nameBook', b);
+
+  const masked = mask(text, b);
+  const chapters = splitChapters(masked);
+  const mech = mechanicalCheck(masked);
+  const alias = authorEntry ? authorEntry.alias : '（書いた人：未登録）';
+  const paper = {
+    id: db.uid(), alias, title: mask($('#in-title').value.trim(), b), mode, /* 呼び名に本名を書いても、端末に置くのは仮名 */ status: 'reading',
+    text: masked, // 端末に置くのも匿名化ずみの文章だけ（本名は鍵帳から画面でだけ戻す）
+    chapters, mech, comments: {}, createdAt: new Date().toISOString(),
+  };
+  await db.put('papers', paper);
+  await karte(paper.id, 'クロちゃん', `論文を受け取り、${chapters.length}つの章に分けました。機械チェックで${mech.length}件の気づき。`);
+
+  const jobs = chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400))
+    .map(c => ({ customId: `${paper.id}-${c.no}`, system: commentSystem(mode), user: commentUser(c, alias) }));
+  try {
+    const res = await ask(jobs, { title: batch ? 'やっといて（内容へのコメント下書き）' : '内容へのコメント下書き', batch, book: b });
+    if (!res) { await karte(paper.id, 'クロちゃん', 'AIへの依頼は見送りました（機械チェックのみ）。'); location.hash = `#paper/${paper.id}`; return; }
+    if (res.mode === 'batch') {
+      paper.batchId = res.batchId; if (res.practice) paper.practice = res.practice;
+      await db.put('papers', paper);
+      await karte(paper.id, 'クロちゃん', '「やっといて」で受け付けました。終わったら、論文カードが緑に変わります。');
+      location.hash = '#desk'; renderDesk();
+      flyIn('受け付けました。裏で読んでおきますね');
+    } else {
+      await applyResults(paper, res.results);
+      location.hash = `#paper/${paper.id}`;
+    }
+  } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+}
+
+function pickNames(names, numberCount) {
+  return new Promise(resolve => {
+    const d = document.createElement('dialog');
+    d.className = 'name-dialog';
+    d.innerHTML = `<h3>🔑 名前の鍵</h3>
+      <p>AIに送る前に、次の名前を端末の中で「学生A」などに置き換えます。違うもののチェックは外してください。</p>
+      ${names.length ? names.map((n, i) => `<label class="row"><input type="checkbox" data-i="${i}" checked> ${esc(n.real)}
+        <select data-k="${i}">${Object.entries(KIND_NAMES).map(([k, v]) => `<option value="${k}" ${k === n.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')
+        : '<p class="note">名前の候補は見つかりませんでした。書いた人の欄が空なら、入れておくと安心です。</p>'}
+      <label>ほかにも隠す名前（1行に1人）<textarea rows="2" id="more-names"></textarea></label>
+      ${numberCount ? `<p class="note">番号・メール・電話番号らしきもの ${numberCount}件は、自動で［番号］などに置き換えます。</p>` : ''}
+      <div class="row end"><button class="ghost" data-a="no">やめる</button><button class="primary" data-a="yes">この内容で鍵をかける</button></div>`;
+    document.body.appendChild(d); d.showModal();
+    d.onclick = e => {
+      const a = e.target.dataset?.a; if (!a) return;
+      if (a === 'no') { d.close(); d.remove(); return resolve(null); }
+      const out = names.filter((_, i) => d.querySelector(`[data-i="${i}"]`).checked).map((n, i) => ({ real: n.real, kind: d.querySelector(`[data-k="${names.indexOf(n)}"]`).value }));
+      for (const ln of d.querySelector('#more-names').value.split('\n').map(s => s.trim()).filter(Boolean)) out.push({ real: ln, kind: 'other' });
+      d.close(); d.remove(); resolve(out);
+    };
+  });
+}
+
+async function applyResults(paper, results) {
+  for (const r of results) {
+    const no = r.customId.split('-').pop();
+    paper.comments[no] = r.text;
+  }
+  paper.status = 'drafted'; paper.updatedAt = new Date().toISOString(); delete paper.batchId; delete paper.practice;
+  await db.put('papers', paper);
+  await karte(paper.id, 'クロちゃん', `内容へのコメント下書きを${results.length}章ぶん用意しました。`);
+  flyIn('下読みが終わりました');
+}
+
+async function checkBatches(manual = false) {
+  const papers = (await db.all('papers')).filter(p => p.batchId);
+  let got = 0;
+  for (const p of papers) {
+    try {
+      if (p.practice) { await applyResults(p, p.practice); got++; continue; }
+      const r = await collectBatch(p.batchId);
+      if (r?.done) { await applyResults(p, r.results); got++; }
+    } catch (e) { if (manual) alert('受け取りでつまずきました：' + e.message); }
+  }
+  if (manual && !got) alert(papers.length ? 'まだ裏で読んでいるところです。もう少しお待ちください。' : '受け取る結果はありません。');
+  if (got && location.hash.startsWith('#desk')) renderDesk();
+}
+
+// ---------- 論文の部屋（PCは三画面） ----------
+async function renderPaper(id) {
+  window.__TOMORI_ROOM = 'paper';
+  const p = await db.get('papers', id);
+  if (!p) { location.hash = '#desk'; return; }
+  const b = await book();
+  const tokens = Math.round(p.text.length * 1.1);
+  const kl = await db.karteOf(id);
+  const T = await teacherName();
+  view.innerHTML = `
+  <div class="paper-head">
+    <a href="#desk" class="ghost small">← 今日の机</a>
+    <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small></h2>
+    <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    ${pileMeter(tokens)}
+  </div>
+  <div class="three">
+    <section class="pane left"><h3>論文</h3>
+      <nav class="chap-nav">${p.chapters.map(c => `<a href="#c${c.no}" data-c="${c.no}">${esc(c.title)}</a>`).join('')}</nav>
+      <div class="paper-text">${p.chapters.map(c => `<h4 id="c${c.no}">${esc(c.title)}</h4><p>${esc(show(b, c.text)).replace(/\n/g, '<br>')}</p>`).join('')}</div>
+    </section>
+    <section class="pane mid">
+      <div class="tabs"><button class="tab on" data-t="cm">コメント下書き</button><button class="tab" data-t="mc">機械チェック（${p.mech.length}）</button><button class="tab" data-t="kt">カルテ</button></div>
+      <div class="tabpane" data-p="cm">
+        ${Object.keys(p.comments).length ? p.chapters.filter(c => p.comments[c.no]).map(c => `
+          <article class="comment"><header><b>${esc(c.title)}</b><button class="ghost small" data-speak="${c.no}">▶ 論文ラジオ</button></header>
+          <div class="md">${md(show(b, p.comments[c.no]))}</div></article>`).join('')
+          : `<p class="note">${p.batchId ? '裏で読んでいるところです。今日の机の「やっといての結果を受け取る」で受け取れます。' : 'まだコメント下書きはありません。'}</p>
+             <button class="primary" id="redo" type="button">内容へのコメント下書きを頼む</button>`}
+      </div>
+      <div class="tabpane" data-p="mc" hidden>
+        ${p.mech.length ? `<ul class="mech">${p.mech.map(m => `<li><span class="tag">${esc(m.kind)}</span>${m.line ? `${m.line}行目：` : ''}${esc(m.hint)}${m.snippet ? `<br><small>${esc(show(b, m.snippet))}</small>` : ''}</li>`).join('')}</ul>` : '<p class="note">機械チェックで気になるところはありませんでした。</p>'}
+      </div>
+      <div class="tabpane" data-p="kt" hidden>
+        <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'mayu' : 'kuro'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : k.who)}</b>${esc(show(b, k.what))}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.share ? '<span class="share">学生に見せる</span>' : ''}</li>`).join('')}</ol>
+        <form id="kform" class="card">
+          <label>指摘したこと・変わったこと<textarea name="what" rows="3" required></textarea></label>
+          <label>学生が次にやること<textarea name="next" rows="2"></textarea></label>
+          <label class="row"><input type="checkbox" name="share" checked> 学生に見せられる版に入れる</label>
+          <div class="row end"><button class="primary" type="submit">カルテに書く</button></div>
+        </form>
+        <button type="button" id="student-ver">学生に見せられる版をつくる</button>
+      </div>
+    </section>
+    <section class="pane right"><h3>調べ物の窓</h3>
+      <p class="note">文献の実在確認・数字の裏取り・関連論文さがし・専門用語辞書は、次の段階でこの窓に入ります。確かめられないものは必ず「未確認」と表示する作りにします。</p>
+      ${owlSVG({ size: 64, mood: 'idea' })}
+    </section>
+  </div>`;
+
+  view.querySelectorAll('.pane.mid .tab').forEach(t => t.onclick = () => {
+    view.querySelectorAll('.pane.mid .tab').forEach(x => x.classList.toggle('on', x === t));
+    view.querySelectorAll('.pane.mid .tabpane').forEach(x => x.hidden = x.dataset.p !== t.dataset.t);
+  });
+  view.querySelectorAll('.chap-nav a').forEach(a => a.onclick = e => { e.preventDefault(); $('#c' + a.dataset.c).scrollIntoView({ behavior: 'smooth' }); });
+  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); };
+  view.querySelectorAll('[data-speak]').forEach(btn => btn.onclick = () => {
+    if (btn.dataset.on) { stopSpeak(); btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; return; }
+    if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
+  });
+  if ($('#redo')) $('#redo').onclick = async () => {
+    const jobs = p.chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400))
+      .map(c => ({ customId: `${p.id}-${c.no}`, system: commentSystem(p.mode), user: commentUser(c, p.alias) }));
+    try { const res = await ask(jobs, { title: '内容へのコメント下書き', batch: false, book: b }); if (res) { await applyResults(p, res.results); renderPaper(id); } }
+    catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+  };
+  $('#kform').onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const bb = await book();
+    await karte(id, 'teacher', mask(f.get('what'), bb), { next: mask(f.get('next') || '', bb), share: !!f.get('share') });
+    renderPaper(id).then(() => view.querySelector('[data-t=kt]').click());
+  };
+  $('#student-ver').onclick = async () => {
+    const list = (await db.karteOf(id)).filter(k => k.share && isTeacher(k));
+    const text = [`${show(b, p.alias)} さんへ（${show(b, p.title || '論文')}）`, `${new Date().toLocaleDateString('ja-JP')}`, '',
+      '■ 指摘したこと', ...list.map((k, i) => `${i + 1}. ${show(b, k.what)}`), '', '■ 次にやること', ...list.filter(k => k.next).map((k, i) => `${i + 1}. ${show(b, k.next)}`)].join('\n');
+    const d = document.createElement('dialog'); d.className = 'name-dialog';
+    d.innerHTML = `<h3>学生に見せられる版</h3><p class="note">「学生に見せる」にした、先生の指摘だけを並べています。クロちゃんの下書きは入りません。</p><pre class="report"></pre><div class="row end"><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
+    d.querySelector('pre').textContent = text;
+    document.body.appendChild(d); d.showModal();
+    d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') navigator.clipboard.writeText(text); if (a === 'close') { d.close(); d.remove(); } };
+  };
+  const owl = $('#brand-owl .owl');
+  if (tokens / DESK_SIZE_TOKENS >= 0.9) setMood(owl, 'worry');
+}
+
+function md(s) {
+  return esc(s).replace(/^#{2,3} (.*)$/gm, '<h5>$1</h5>').replace(/^[-・] (.*)$/gm, '<li>$1</li>').replace(/^(\d+)\. (.*)$/gm, '<li>$2</li>')
+    .replace(/((?:<li>.*<\/li>\n?)+)/g, m => `<ul>${m.replace(/\n/g, '')}</ul>`)
+    .replace(/(未確認)/g, '<mark>$1</mark>').replace(/\n*(<\/?(?:h5|ul)>)\n*/g, '$1').replace(/\n/g, '<br>');
+}
+
+// ---------- 査読の部屋（鍵付き） ----------
+async function renderReviewRoom() {
+  const { renderReview } = await import('./review.js');
+  await renderReview(view);
+}
+
+// ---------- アプリを育てる ----------
+async function renderGrow() {
+  window.__TOMORI_ROOM = 'grow';
+  const wishes = (await db.all('wishes')).sort((a, b) => b.at.localeCompare(a.at));
+  const vs = await voiceStatus();
+  const KIND = { add: '追加してほしい', remove: '無くしてほしい', fix: '直してほしい' };
+  view.innerHTML = `<section class="narrow">
+    <h2>アプリを育てる</h2>
+    <p class="note">「こういう機能がほしい」を話したり書いたりしてください。アプリを直すClaude（Claude Code など）に渡せる依頼書の形にして、箱にためておきます。</p>
+    <div class="card">
+      <select id="w-kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <textarea id="w-text" rows="4" placeholder="例：論文カードを学年ごとに分けたい"></textarea>
+      <div class="row end">${vs.ok ? '<button type="button" id="w-mic">🎙 声で</button>' : ''}<button class="primary" id="w-add" type="button">箱に入れる</button></div>
+    </div>
+    ${Object.entries(KIND).map(([k, v]) => `<h3>${v}</h3><ul class="wishes">${wishes.filter(w => w.kind === k).map(w => `<li>${esc(w.text)} <small>${new Date(w.at).toLocaleDateString('ja-JP')}</small> <button class="ghost small" data-del="${w.id}">取り消す</button></li>`).join('') || '<li class="note">まだありません</li>'}</ul>`).join('')}
+    <button id="w-export" type="button">クロちゃんへの依頼書をつくる</button>
+  </section>`;
+  if ($('#w-mic')) { let stop; $('#w-mic').onclick = () => { if (stop) { stop(); stop = null; return; } stop = listen($('#w-text')); }; }
+  $('#w-add').onclick = async () => { const t = $('#w-text').value.trim(); if (!t) return; await db.put('wishes', { id: db.uid(), at: new Date().toISOString(), kind: $('#w-kind').value, text: t }); renderGrow(); };
+  view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await db.del('wishes', b.dataset.del); renderGrow(); });
+  $('#w-export').onclick = () => {
+    const text = ['# Tomori 改修の依頼書', `作成：${new Date().toLocaleString('ja-JP')}`, '', 'クロちゃんへ。同梱の「育て方メモ.md」を先に読み、変更前に必ず控えを取ってから進めてください。わからない点は推測で埋めず、質問してください。', '',
+      ...Object.entries(KIND).flatMap(([k, v]) => { const l = wishes.filter(w => w.kind === k); return l.length ? [`## ${v}`, ...l.map(w => `- ${w.text}`), ''] : []; })].join('\n');
+    downloadText('Tomori_依頼書.md', text);
+  };
+}
+
+// ---------- 控え・修理 ----------
+async function renderBackup() {
+  window.__TOMORI_ROOM = 'backup';
+  const list = (await db.all('backups')).sort((a, b) => b.at.localeCompare(a.at));
+  const folder = await db.getKV('folderHandle', null);
+  view.innerHTML = `<section class="narrow">
+    <h2>控えと、元に戻す</h2>
+    <p class="note">毎日1回、自動で控えをとります（${list.length}世代を保管中・最大10世代）。論文を入れる前・元に戻す前にも自動でとります。</p>
+    <div class="row"><button id="b-now" type="button">いま控えをとる</button><button id="b-share" type="button">Googleドライブへ控えを送る</button><label class="filebtn">控えファイルで置き換える<input type="file" id="b-import" accept=".json,application/json" hidden></label></div>
+    ${folder ? `<p class="note">保管フォルダ：${esc(folder.name)}（PCで開いたとき、毎日ここへも書き出します）</p>` : '<p class="note">PCでは「設定」でGoogleドライブのフォルダを選ぶと、毎日自動でそこへ控えを書き出します。スマホでは上の「Googleドライブへ控えを送る」を押し、出てきた一覧から「ドライブ」を選んでください。</p>'}
+    <p class="note">APIキーは控えに入りません。名前の鍵帳（本名と仮名の対応表）は、「Googleドライブへ控えを送る」のときに合言葉で鍵をかけた場合だけ入ります。PCの毎日の自動控えには入りません。</p>
+    <h2>スマホとPCで引き継ぐ</h2>
+    <p class="note">もう1台で「Googleドライブへ控えを送る」をしたファイルを、ここで選ぶと論文とカルテを<b>足します</b>（いまのデータは消えません）。合言葉を入れると、名前の鍵帳も足して本名で読めるようにします。スマホで「やっといて」を押した論文も、PCで結果を受け取れるようになります。</p>
+    <label class="filebtn">もう1台の控えを足す<input type="file" id="b-merge" accept=".json,application/json" hidden></label>
+    <ul class="backups">${list.map(b => `<li><time>${new Date(b.at).toLocaleString('ja-JP')}</time> ${esc(b.note)} <button class="ghost small" data-r="${b.id}">この時点に戻す</button></li>`).join('') || '<li class="note">まだ控えはありません</li>'}</ul>
+    <h2>修理ボタン</h2>
+    <p class="note">画面がおかしいときに押してください。アプリ本体を入れ直して開き直します。論文・カルテ・辞書などのデータはそのままです。</p>
+    <button class="primary" id="repair" type="button">🔧 修理する</button>
+  </section>`;
+  $('#b-now').onclick = async () => { await db.snapshot('手動の控え'); renderBackup(); };
+  $('#b-share').onclick = () => shareBackup().catch(e => e.name !== 'AbortError' && alert('送れませんでした：' + e.message));
+  $('#b-merge').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    let data; try { data = JSON.parse(await f.text()); } catch { alert('Tomoriの控えファイルとして読めませんでした'); return; }
+    const local = await book();
+    let remap = {}, gotNames = 0;
+    if (data.nameBookLocked) {
+      const pass = await askPass({ title: 'もう1台の名前の鍵帳をあける', note: '控えをつくったときの合言葉を入れてください。', okLabel: 'あけて足す', skipLabel: '名前なしで足す' });
+      if (pass === null) return;
+      if (pass) {
+        const other = await unlockBook(data.nameBookLocked, pass);
+        if (!other) { alert('合言葉がちがうため、あけられませんでした。もう一度お試しください。'); return; }
+        const before = local.entries.length;
+        remap = mergeBooks(local, other, await labels());
+        gotNames = local.entries.length - before;
+      }
+    } else if (!confirm('この控えには名前の鍵帳が入っていません。足した論文は「学生A」などの仮名で表示されます。足しますか？')) return;
+    await db.snapshot('引き継ぎで足す前の自動控え');
+    if (gotNames || Object.keys(remap).length) await db.setKV('nameBook', local);
+    for (const s of Object.keys(data)) if (s !== 'kv' && s !== 'nameBookLocked') data[s] = remapAliases(data[s], remap);
+    const n = await db.mergeDump(data);
+    alert(`${n}件を足しました。${gotNames ? `名前の鍵帳に${gotNames}人を足しました。` : ''}`); await checkBatches(false); location.hash = '#desk';
+  };
+  $('#b-import').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    if (!confirm('この控えファイルの内容で置き換えますか？（いまの状態も控えておきます）')) return;
+    const data = JSON.parse(await f.text());
+    let nb = null;
+    if (data.nameBookLocked) {
+      const pass = await askPass({ title: '名前の鍵帳をあける', note: '控えをつくったときの合言葉を入れてください。', okLabel: 'あける', skipLabel: '鍵帳は戻さない' });
+      if (pass === null) return;
+      if (pass) { nb = await unlockBook(data.nameBookLocked, pass); if (!nb) { alert('合言葉がちがうため、あけられませんでした。'); return; } }
+    }
+    await db.snapshot('読み込み前の自動控え'); await db.loadDump(data);
+    if (nb) await db.setKV('nameBook', nb);
+    alert('読み込みました'); renderBackup();
+  };
+  view.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => {
+    if (!confirm('この時点の状態に戻しますか？（いまの状態も控えておきます）')) return;
+    await db.restore(b.dataset.r); alert('元に戻しました'); location.reload();
+  });
+  $('#repair').onclick = async () => {
+    const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+    for (const r of regs) await r.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+    location.reload();
+  };
+}
+
+// 控えをGoogleドライブへ。スマホは「共有」からドライブを選ぶ。共有できない端末はファイルで保存。
+async function shareBackup() {
+  const name = `Tomori控え_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`;
+  const pass = await askPass({ title: '名前の鍵帳も入れますか', note: '合言葉で鍵をかけて、名前の鍵帳（本名と仮名の対応表）も控えに入れます。もう1台で同じ合言葉を入れると、本名で読めるようになります。合言葉はどこにも保存しません。忘れないものにしてください（6文字以上）。', twice: true, okLabel: '鍵をかけて入れる', skipLabel: '名前は入れない' });
+  if (pass === null) return;
+  const d = await exportable();
+  if (pass) d.nameBookLocked = await lockBook(await book(), pass);
+  const text = JSON.stringify(d);
+  const file = new File([text], name, { type: 'application/json' });
+  // スマホ（指で操作する端末）は「共有」→ドライブ。PCや共有できない端末はファイルで保存（Googleドライブのフォルダへ保存してください）。
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  downloadText(name, text);
+}
+
+// 外へ書き出す控えには、名前の鍵帳（本名の対応表）を入れない
+async function exportable() {
+  const d = await db.dumpAll();
+  d.kv = d.kv.filter(r => !['nameBook', 'apiKey', 'folderHandle'].includes(r.id));
+  return d;
+}
+
+async function writeToFolder() {
+  const h = await db.getKV('folderHandle', null);
+  if (!h || !h.queryPermission) return;
+  if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted') return;
+  const fh = await h.getFileHandle(`Tomori控え_${new Date().toISOString().slice(0, 10)}.json`, { create: true });
+  const w = await fh.createWritable(); await w.write(JSON.stringify(await exportable())); await w.close();
+}
+
+// ---------- 設定（はじめての設定もここ） ----------
+async function renderSettings() {
+  window.__TOMORI_ROOM = 'settings';
+  const T = await teacherName();
+  const s = await aiSettings();
+  const b = await book(), lb = await labels();
+  const folder = await db.getKV('folderHandle', null);
+  const opening = await db.getKV('opening', 'short');
+  const mode = await db.getKV('defaultMode', 'thesis');
+  const vs = await voiceStatus();
+  view.innerHTML = `<section class="narrow settings">
+    <h2>設定</h2>
+    <div class="card"><h3>保管フォルダ</h3>
+      <p class="note">控えを置く場所は、<b>${esc(T)}ご自身のGoogleドライブ</b>です。PCでは「パソコン版Googleドライブ」の中の、たとえば「マイドライブ\Tomori控え」フォルダを選んでください。ほかの人のドライブは選ばないでください。書き出す控えには、本名の対応表とAPIキーは入りません。</p>
+      ${'showDirectoryPicker' in window ? `<button id="s-folder" type="button">${folder ? '選び直す（いま：' + esc(folder.name) + '）' : 'フォルダを選ぶ'}</button>` : '<p class="note">この端末（スマホなど）ではフォルダを選べません。「控え・修理」の「Googleドライブへ控えを送る」を使ってください。</p>'}
+    </div>
+    <div class="card"><h3>呼び名</h3>
+      <label>このアプリが先生を呼ぶ名前（この端末の中だけ）<input id="s-teacher" value="${esc(T === '先生' ? '' : T)}" placeholder="先生"></label>
+      <p class="note">カルテや案内に出る呼び名です。空のままなら「先生」です。</p>
+    </div>
+    <div class="card"><h3>よく使うモード</h3>
+      <label><input type="radio" name="dm" value="thesis" ${mode === 'thesis' ? 'checked' : ''}> 卒論</label>
+      <label><input type="radio" name="dm" value="grad" ${mode === 'grad' ? 'checked' : ''}> 院生</label>
+    </div>
+    <div class="card"><h3>匿名化の呼び方</h3>
+      ${Object.entries(KIND_NAMES).map(([k, v]) => `<label>${v} →<input data-label="${k}" value="${esc(lb[k] || DEFAULT_LABELS[k])}"> A, B, C…</label>`).join('')}
+    </div>
+    <div class="card"><h3>🔑 名前の鍵帳（この端末の中だけ）</h3>
+      <table class="book">${b.entries.map((e, i) => `<tr><td>${esc(e.real)}</td><td>→ ${esc(e.alias)}</td><td>${KIND_NAMES[e.kind] || ''}</td><td><button class="ghost small" data-del="${i}">外す</button></td></tr>`).join('') || '<tr><td class="note">まだ登録はありません</td></tr>'}</table>
+      <div class="row"><input id="s-real" placeholder="本名"><select id="s-kind">${Object.entries(KIND_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button id="s-add" type="button">登録</button></div>
+    </div>
+    <div class="card"><h3>AI（Claude）</h3>
+      <details class="howto"><summary>APIキーの作り方（${esc(T)}ご自身のアカウントで）</summary><ol>
+        <li>パソコンで <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console（platform.claude.com）</a> を開き、ご自身のメールアドレスでアカウントを作ってログインします。</li>
+        <li>支払い方法（ご自身のカード）を登録し、前払いのクレジットを少しだけ入れます。</li>
+        <li>「API keys」で「Create key」を押し、名前を「Tomori」にして作ります。</li>
+        <li>表示された <code>sk-ant-</code> で始まる文字を、下の欄に貼り付けて保存します（キーは一度しか表示されません）。</li>
+        <li>スマホでも使うときは、スマホのTomoriにも同じキーを入れます。</li>
+      </ol><p class="note">キーは、ほかの人（このアプリを作った人を含む）には渡さないでください。</p></details>
+      <label>APIキー（${esc(T)}ご自身のもの。この端末の中だけに置きます）<input id="s-key" type="password" value="${esc(s.apiKey)}" placeholder="未設定なら練習モード（0円）"></label>
+      <label>モデル<select id="s-model">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}" ${k === s.model ? 'selected' : ''}>${v.label}（入力$${v.inUsd}・出力$${v.outUsd}／100万トークン）</option>`).join('')}</select></label>
+      <label>月の上限額（円）<input id="s-cap" type="number" min="0" step="100" value="${s.cap || DEFAULT_MONTHLY_CAP_YEN}"></label>
+      <label>1ドル何円で計算するか<input id="s-yen" type="number" min="50" step="1" value="${s.yen || DEFAULT_YEN_PER_USD}"></label>
+      <p class="note">AIに頼むときは毎回、先に「いくらかかるか」をお見せし、もう一度押すまで送りません。上限額を超えるときは送れないようにしています。</p>
+    </div>
+    <div class="card"><h3>オープニング</h3>
+      ${[['full', '毎回ぜんぶ見る'], ['short', '2回目からは短く（おすすめ）'], ['skip', 'とばす']].map(([k, v]) => `<label><input type="radio" name="op" value="${k}" ${k === opening ? 'checked' : ''}> ${v}</label>`).join('')}
+    </div>
+    <div class="card"><h3>声</h3><p class="note">音声入力：${vs.ok ? '使えます（端末の中で聞き取ります）' : esc(vs.why)}</p></div>
+    <div class="row end"><button class="primary" id="s-save" type="button">保存</button></div>
+  </section>`;
+  if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); renderSettings(); } catch {} };
+  $('#s-add').onclick = async () => { const bb = await book(); addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); renderSettings(); };
+  view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); bb.entries.splice(+x.dataset.del, 1); await db.setKV('nameBook', bb); renderSettings(); });
+  $('#s-save').onclick = async () => {
+    await db.snapshot('設定を変える前の控え');
+    await db.setKV('apiKey', $('#s-key').value.trim());
+    await db.setKV('model', $('#s-model').value);
+    await db.setKV('monthlyCapYen', Number($('#s-cap').value));
+    await db.setKV('yenPerUsd', Number($('#s-yen').value));
+    await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
+    await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
+    await db.setKV('teacherName', $('#s-teacher').value.trim());
+    const nl = {}; view.querySelectorAll('[data-label]').forEach(i => nl[i.dataset.label] = i.value.trim() || DEFAULT_LABELS[i.dataset.label]);
+    await db.setKV('labels', nl);
+    await db.setKV('setupDone', true);
+    refreshUsage(); alert('保存しました');
+  };
+}
+
+function downloadText(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- 画面の切り替え ----------
+async function route() {
+  stopSpeak();
+  const h = location.hash || '#desk';
+  document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', h.startsWith(a.getAttribute('href'))));
+  if (h.startsWith('#paper/')) return renderPaper(h.slice(7));
+  if (h === '#review') return renderReviewRoom();
+  if (h === '#grow') return renderGrow();
+  if (h === '#backup') return renderBackup();
+  if (h === '#settings') return renderSettings();
+  return renderDesk();
+}
+
+// ---------- 起動 ----------
+async function boot() {
+  $('#brand-owl').innerHTML = owlSVG({ size: 42 });
+  const seen = await db.getKV('openedOnce', false);
+  const op = await db.getKV('opening', 'short');
+  await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short');
+  await db.setKV('openedOnce', true);
+  await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {}));
+  if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
+  window.addEventListener('hashchange', route);
+  await route();
+  refreshUsage();
+  checkBatches(false);
+  // ときどき、レンとリツがのぞきにくる
+  setInterval(() => { if (Math.random() < 0.25 && document.visibilityState === 'visible') peekDogs(); }, 4 * 60 * 1000);
+  // しばらく触らないと、トモリが眠そうにする
+  let idle; const wake = () => { clearTimeout(idle); const o = $('#brand-owl .owl'); if (o?.classList.contains('mood-sleepy')) setMood(o, 'logo'); idle = setTimeout(() => setMood($('#brand-owl .owl'), 'sleepy'), 3 * 60 * 1000); };
+  ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, wake)); wake();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+boot();
