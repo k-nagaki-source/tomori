@@ -72,6 +72,9 @@ async function renderDesk() {
   const count = st => papers.filter(p => p.status === st).length;
   const s0 = await aiSettings(), mu = await monthUsage();
   const greet = deskGreeting(papers);
+  // 締め切りのお知らせ（査読の部屋の一覧から。3日前から・当日・すぎたもの）
+  const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+  const dues = (await db.getKV('reviewList', [])).filter(r => !r.done && r.due).map(r => ({ ...r, d: Math.round((new Date(r.due + 'T00:00') - today0) / 864e5) })).filter(r => r.d <= 3).sort((a, b) => a.d - b.d);
   view.innerHTML = `
   <div class="desk-top">
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
@@ -80,6 +83,7 @@ async function renderDesk() {
       <div class="stat money"><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '練習モード'}</span></div>
     </div>
   </div>
+  ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
   <section class="desk">
     <div class="card input-card">
       <h2>論文を入れる</h2>
@@ -251,6 +255,13 @@ async function renderPaper(id) {
   const b = await book();
   const tokens = Math.round(p.text.length * 1.1);
   const kl = await db.karteOf(id);
+  // よく書く言葉：これまでのカルテ（全部の論文）で、先生が2回以上書いた行。端末の中で数えるだけ。
+  const cnt = new Map();
+  for (const k of await db.all('karte')) {
+    if (!isTeacher(k) || /^状態を「/.test(k.what)) continue;
+    for (const line of new Set(show(b, k.what).split(/\n/).map(x => x.trim()).filter(x => x.length >= 4 && x.length <= 80))) cnt.set(line, (cnt.get(line) || 0) + 1);
+  }
+  const often = [...cnt].filter(([, n]) => n >= 2).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([t]) => t);
   const T = await teacherName();
   view.innerHTML = `
   <div class="paper-head">
@@ -281,6 +292,7 @@ async function renderPaper(id) {
         <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'mayu' : 'kuro'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : k.who)}</b>${esc(show(b, k.what))}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.share ? '<span class="share">学生に見せる</span>' : ''}</li>`).join('')}</ol>
         <form id="kform" class="card">
           <label>指摘したこと・変わったこと<textarea name="what" rows="3" required></textarea></label>
+          ${often.length ? `<div class="often"><small class="note">よく書く言葉（押すと入ります）：</small>${often.map(t => `<button type="button" class="ghost small chip" data-often="${esc(t)}">${esc(t.length > 24 ? t.slice(0, 24) + '…' : t)}</button>`).join('')}</div>` : ''}
           <label>学生が次にやること<textarea name="next" rows="2"></textarea></label>
           <label class="row"><input type="checkbox" name="share" checked> 学生に見せられる版に入れる</label>
           <div class="row end"><button class="primary" type="submit">カルテに書く</button></div>
@@ -312,6 +324,7 @@ async function renderPaper(id) {
     try { const res = await ask(jobs, { title: '内容へのコメント下書き', batch: false, book: b }); if (res) { await applyResults(p, res.results); renderPaper(id); } }
     catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
   };
+  view.querySelectorAll('[data-often]').forEach(c => c.onclick = () => { const t = $('#kform [name=what]'); t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + c.dataset.often; t.focus(); });
   $('#kform').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);

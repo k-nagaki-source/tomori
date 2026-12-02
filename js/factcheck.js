@@ -1,6 +1,7 @@
 // 裏取りの手がかり（調べ物の窓）
 // ・端末の中だけ：文献リストの取り出し、出典のない数字の文さがし、調べ先リンクづくり（0円・どこにも送らない）
 // ・押したときだけ外へ：文献リストの「1行」を、公開の論文データベース Crossref に照らす（AIではない・無料）。
+//   関連論文さがしは、章の言葉（4つほど）だけを OpenAlex に送る（AIではない・無料・鍵なしは1日の回数に上限）。
 //   送るのは名前の鍵を通したあとの文献の行だけ。論文の本文は送らない。査読の部屋からは使わない。
 // 確かめられないものは必ず「未確認」と書く。見つかったように見えても、最後は先生の目で確かめる。
 
@@ -121,6 +122,7 @@ export function renderFactPane(el, p, show, opts = {}) {
   const refs = extractRefs(p.chapters);
   const nums = numberClaims(p.chapters);
   const cites = (p.mech || []).filter(m => m.kind === '引用');
+  const body = p.chapters.filter(c => !REF_HEAD.test(c.title) && c.text.trim().length > 40);
   const sty = styleCheck(refs, p.chapters.filter(c => !REF_HEAD.test(c.title)).map(c => c.text).join('\n'));
   el.innerHTML = `
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
@@ -138,7 +140,24 @@ export function renderFactPane(el, p, show, opts = {}) {
     <details class="fc" ${nums.length ? 'open' : ''}><summary><b>🔢 出典が書かれていない数字 ${nums.length}件</b></summary>
       ${nums.length ? `<p class="note">学生自身の結果ではない数字に、出典がついていないかもしれない文です。調べ先の候補を出しています（どれも検索ページを開くだけ）。</p>
       <ul class="fc-list">${nums.map(n => { const s = show(n.text); const k = keywords(s); return `<li>${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small><div class="fc-links">${linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div></li>`; }).join('')}</ul>` : '<p class="note">見つかりませんでした。</p>'}
+    </details>
+    <details class="fc"><summary><b>📖 章ごとの関連しそうな論文</b></summary>
+      <p class="note">章の中の言葉（4つほど）だけを、公開の論文データベース OpenAlex で探します。本文は送りません。AIではなく0円です。出てきた論文は<b>読んで確かめるまで「未確認」</b>です。学生に「読んでみたら？」と渡す手がかりにどうぞ。</p>
+      <ul class="fc-list fc-rel">${body.map((c, i) => { const k = keywords(show(c.text), 4); return `<li data-ch="${i}"><b>${esc(c.title)}</b><br><small class="note">探す言葉：<input class="fc-kw" value="${esc(k)}"></small> <button type="button" class="small fc-rel-go">探す</button><div class="fc-links">${linkRow(k, ['cinii', 'jstage'])}</div><div class="fc-rel-out"></div></li>`; }).join('')}</ul>
     </details>`;
+  el.querySelectorAll('.fc-rel-go').forEach(b => b.onclick = async () => {
+    const li = b.closest('li'); const out = li.querySelector('.fc-rel-out'); const q = li.querySelector('.fc-kw').value.trim();
+    if (!q) return;
+    if (opts.guard && opts.guard(q).length) { out.innerHTML = '<p class="note">名前らしい言葉が入っているので送りませんでした。探す言葉をなおしてください。</p>'; return; }
+    b.disabled = true; out.innerHTML = '<p class="note">探しています…</p>';
+    try {
+      const r = await fetch(`https://api.openalex.org/works?search=${enc(q)}&per-page=3&sort=relevance_score:desc&select=title,doi,publication_year,id,primary_location`);
+      if (!r.ok) throw new Error(r.status === 429 ? '今日の無料の回数を使い切ったようです。明日また試してください' : `つながりませんでした（${r.status}）`);
+      const items = (await r.json()).results || [];
+      out.innerHTML = items.length ? `<ul>${items.map(w => `<li><span class="fc-st unk">未確認</span> <a href="${esc(w.doi || w.id)}" target="_blank" rel="noopener">${esc(w.title || '（題名なし）').slice(0, 90)}</a> <small>${esc(w.publication_year)}${w.primary_location?.source?.display_name ? '・' + esc(w.primary_location.source.display_name) : ''}</small></li>`).join('')}</ul>` : '<p class="note">見つかりませんでした。日本語の論文は上の CiNii・J-STAGE から探してください。</p>';
+    } catch (e) { out.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
+    b.disabled = false;
+  });
   const run = el.querySelector('#fc-run');
   if (run) run.onclick = async () => {
     if (!confirm(`文献リストの${refs.length}行を、公開の論文データベース（Crossref）に照らします。\n送るのは文献の行だけです（名前の鍵を通したもの）。本文は送りません。AIは使いません。0円です。\n\nよろしいですか？`)) return;

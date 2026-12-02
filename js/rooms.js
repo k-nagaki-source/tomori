@@ -152,7 +152,7 @@ async function eiyaku(el) {
 // ---------- 科研費の部屋（クロちゃんがたたき台を考え、先生が自分の言葉で仕上げる） ----------
 // 見出しは 令和9(2027)年度 基盤研究(C) 研究計画調書（日本学術振興会・様式S-14）で確かめたもの。年度ごとに公募要領で確認する。
 const KAKEN_FORM = 'https://www.jsps.go.jp/file/storage/kaken_kiban_2026_g_4978/zentai_kiban_c.pdf';
-export const KAKEN_SECTIONS = [
+const KAKEN_DEFAULT_SECTIONS = [
   ['gaiyo', '概要（冒頭に簡潔に）'],
   ['s1', '(1) 学術的背景・着想に至った経緯・核心をなす学術的「問い」'],
   ['s2', '(2) 目的、学術的独自性と創造性'],
@@ -163,13 +163,29 @@ export const KAKEN_SECTIONS = [
   ['noryoku', '2 研究遂行能力（これまでの研究活動）と研究環境'],
   ['jinken', '3 人権の保護及び法令等の遵守への対応'],
 ];
-const MAT = [['theme', 'テーマ・キーワード', '例：精神障害者、セルフマネジメント、ウェルビーイング、地域生活'],
+// 様式（種目・年度・見出し）は先生が更新できる。はじめは確かめ済みの「令和9年度 基盤研究(C)」。
+export const KAKEN_DEFAULT = { kind: '基盤研究(C)（一般）', year: '令和9(2027)年度', url: KAKEN_FORM, checked: '2026/12/3', sections: KAKEN_DEFAULT_SECTIONS };
+export const KAKEN_SECTIONS = KAKEN_DEFAULT_SECTIONS;
+const kakenForm = () => db.getKV('kakenForm', KAKEN_DEFAULT);
+// 様式の「記述すること」の文を貼ると、(1)(2)… や「２ 〇〇」の見出しを拾う
+export function pickHeadings(text) {
+  const t = text.normalize('NFKC').replace(/\r/g, '');
+  const out = [];
+  t.split(/(?=\([1-9]\))/).filter(x => /^\([1-9]\)/.test(x)).forEach(x => {
+    let h = x.split('\n')[0].replace(/\s+/g, ' ').trim();
+    h = h.replace(/(について(、)?具体的.*|(を|について)?[、,]?\s*(具体的に)?記述すること.*|について記述.*)$/, '').replace(/[、,。.]+$/, '').slice(0, 60);
+    out.push(h.replace(/^\(([1-9])\)\s*/, '($1) '));
+  });
+  (t.match(/^\s*[2-9]\s+\S[^\n]{1,40}$/gm) || []).forEach(b => { const h = b.trim().replace(/\s+/g, ' '); if (!out.includes(h)) out.push(h); });
+  return out;
+}
+const MAT =[['theme', 'テーマ・キーワード', '例：精神障害者、セルフマネジメント、ウェルビーイング、地域生活'],
   ['question', 'いちばん明らかにしたいこと（一言で）', '例：ウェルビーイング理論に基づくプログラムは、地域で暮らす人の自己管理を支えられるか'],
   ['past', 'これまでの研究（ご自身の論文の題名などを貼る）', '例：服薬支援の研究、セルフケアの概念分析、セルフマネジメント評価尺度の開発…'],
   ['method', '使えそうな方法・フィールド・協力先', '例：介入研究、地域の事業所2か所、尺度での前後比較'],
   ['scale', '期間・種目・規模', '例：基盤研究(C)・3年']];
 
-function kakenSystem() {
+function kakenSystem(form) {
   return `あなたは「Tomori」。大学の研究者が科研費（日本学術振興会）の研究計画調書を書くのを支える、もうひとりの読み手です。
 大切にすること：代わりに書き上げるのではなく、本人が自分の言葉で書けるよう、骨組みと問いを渡す。
 厳守：
@@ -177,17 +193,18 @@ function kakenSystem() {
 - 本人の研究歴として書かれていないことを、事実のように書かない。
 - 書き出しの例文は短く（1〜2文）。完成文は出さない。
 出力：次の見出しをそのまま使い、各見出しの下に「骨組み（箇条書き3〜5）」「書き出しの例」「先生への問い（1〜2）」「根拠が要るところ」を書く。
-${KAKEN_SECTIONS.map(([, h]) => '## ' + h).join('\n')}`;
+（様式：${form.year} ${form.kind}）
+${form.sections.map(([, h]) => '## ' + h).join('\n')}`;
 }
 
-function parseKaken(text) {
+function parseKaken(text, sections) {
   const out = {};
   const parts = text.split(/^##\s+/m).slice(1);
-  for (const part of parts) {
+  parts.forEach((part, i) => {
     const [head, ...rest] = part.split('\n');
-    const sec = KAKEN_SECTIONS.find(([, h]) => head.trim().startsWith(h.slice(0, 6)) || head.includes(h.replace(/（.*）/, '').slice(0, 10)));
-    if (sec) out[sec[0]] = rest.join('\n').trim();
-  }
+    const sec = sections.find(([k, h]) => !out[k] && (head.trim().startsWith(h.slice(0, 6)) || head.includes(h.replace(/（.*）/, '').slice(0, 10)))) || sections[i];
+    if (sec && !out[sec[0]]) out[sec[0]] = rest.join('\n').trim();
+  });
   return out;
 }
 
@@ -197,45 +214,69 @@ async function kaken(el) {
   const d = await db.getKV(KEY, {});
   d.mat ||= {}; d.ai ||= {}; d.mine ||= {};
   const save = () => db.setKV(KEY, d);
+  const form = await kakenForm();
+  const SECS = form.sections;
   const mdLite = t => esc(t).replace(/〔[^〕]*未確認[^〕]*〕/g, m => `<mark>${m}</mark>`).replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
-  el.innerHTML = `<p class="note">材料を少し書くと、クロちゃんが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。見出しは、令和9年度 基盤研究(C) の研究計画調書に合わせています（<a href="${KAKEN_FORM}" target="_blank" rel="noopener">日本学術振興会の様式</a>）。種目や年度が変わったら、公募要領で確かめてください。</p>
+  el.innerHTML = `<p class="note">材料を少し書くと、クロちゃんが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。</p>
+    <details class="card kk-form"><summary><b>📄 様式：${esc(form.year)} ${esc(form.kind)}</b> <small class="note">見出し${SECS.length}個・${esc(form.checked || '')}に確認</small> <span class="small kk-change">変える</span></summary>
+      <p class="note">種目や年度が変わったら、ここで更新します。日本学術振興会の<a href="https://www.jsps.go.jp/j-grantsinaid/" target="_blank" rel="noopener">科研費のページ</a>から、その年の公募要領と研究計画調書（様式）を開いてください。${form.url ? `いまの様式は<a href="${esc(form.url)}" target="_blank" rel="noopener">こちら</a>。` : ''}</p>
+      <div class="kf-grid"><label>種目<input id="kf-kind" value="${esc(form.kind)}" placeholder="例：基盤研究(B)（一般）"></label><label>年度<input id="kf-year" value="${esc(form.year)}" placeholder="例：令和10(2028)年度"></label></div>
+      <label>様式のアドレス（なくても大丈夫）<input id="kf-url" value="${esc(form.url || '')}"></label>
+      <label>様式の「記述すること」の文を貼る<textarea id="kf-paste" rows="4" placeholder="研究計画調書の「(1)〜について記述すること」などの文を、そのまま貼り付けてください"></textarea></label>
+      <div class="row"><button type="button" id="kf-pick" class="small">貼った文から見出しを拾う</button></div>
+      <label>見出し（1行に1つ。直接なおしてもOK）<textarea id="kf-heads" rows="9">${esc(SECS.map(([, h]) => h).join('\n'))}</textarea></label>
+      <div class="row end"><button type="button" id="kf-reset" class="ghost small">はじめの様式に戻す</button><button type="button" id="kf-save" class="primary">この様式にする</button></div>
+      <p class="note">見出しを変えても、同じ見出しのところに書いた文は残ります。新しい見出しのたたき台は、もう一度クロちゃんに頼んでください。</p>
+    </details>
     <details class="card" ${d.ai.s1 ? '' : 'open'}><summary><b>① 材料（短くて大丈夫）</b></summary>
-      <div class="rm-box"><b>これまでの研究を researchmap から取り込む</b>
-        <div class="row"><input id="kk-rm" placeholder="researchmap のページのアドレス（例：https://researchmap.jp/xxxx）" value="${esc(await db.getKV('researchmapId', ''))}"><button type="button" id="kk-rm-go" class="small">取り込む</button></div>
-        <small class="note">公開されている業績を読むだけです。送るのはアドレスの末尾（ID）だけで、AIも使いません。</small></div>
+      <div class="rm-box"><b>これまでの研究を researchmap から写す</b>
+        <div class="row"><input id="kk-rm" placeholder="researchmap のページのアドレス（例：https://researchmap.jp/xxxx）" value="${esc(await db.getKV('researchmapId', ''))}"><button type="button" id="kk-rm-open" class="small">業績のページを開く</button></div>
+        <small class="note">開いたページの「論文」の一覧を選んでコピーし、下の「これまでの研究」の欄に貼ってから「整える」を押すと、年と題名の行にそろえます。researchmap の自動取り込み（Web API）は科学技術振興機構（JST）への利用申請と承認が要る決まりなので、使っていません。</small>
+        <div class="row"><button type="button" id="kk-rm-tidy" class="small ghost">貼った業績を整える</button></div></div>
       ${MAT.map(([k, l, ph]) => `<label>${l}<textarea data-mat="${k}" rows="${k === 'past' ? 5 : 2}" placeholder="${ph}">${esc(d.mat[k] || '')}</textarea></label>`).join('')}
       <div class="row end"><button class="primary" id="kk-go" type="button">クロちゃんにたたき台を頼む</button></div>
       <p class="note">送る前に、いつものように金額をお見せします。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
-    <div id="kk-secs">${KAKEN_SECTIONS.map(([k, h]) => `<div class="card kk-sec"><h3>${h}</h3>
+    <div id="kk-secs">${SECS.map(([k, h]) => `<div class="card kk-sec"><h3>${h}</h3>
       ${d.ai[k] ? `<div class="kk-ai"><small class="note">🦉 クロちゃんのたたき台</small><div>${mdLite(d.ai[k])}</div></div>` : ''}
       <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
     <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;
   el.querySelectorAll('[data-mat]').forEach(t => t.oninput = () => { d.mat[t.dataset.mat] = t.value; save(); });
-  $('#kk-rm-go', el).onclick = async () => {
-    const id = ($('#kk-rm', el).value.trim().match(/researchmap\.jp\/([A-Za-z0-9_\-]+)/)?.[1]) || $('#kk-rm', el).value.trim();
+  $('#kk-rm-open', el).onclick = async () => {
+    const v = $('#kk-rm', el).value.trim();
+    const id = v.match(/researchmap\.jp\/([A-Za-z0-9_\-]+)/)?.[1] || v;
     if (!/^[A-Za-z0-9_\-]+$/.test(id)) { alert('researchmap のページのアドレスを貼ってください。'); return; }
-    const btn = $('#kk-rm-go', el); btn.disabled = true; btn.textContent = '読み込み中…';
-    try {
-      const r = await fetch(`https://api.researchmap.jp/${encodeURIComponent(id)}/published_papers?limit=100`);
-      if (!r.ok) throw new Error(r.status === 404 ? 'そのIDが見つかりません' : `つながりませんでした（${r.status}）`);
-      const items = (await r.json()).items || [];
-      const lines = items.sort((a, b) => (b.publication_date || '').localeCompare(a.publication_date || '')).slice(0, 40)
-        .map(it => `${(it.publication_date || '').slice(0, 4)} ${it.paper_title?.ja || it.paper_title?.en || ''}${(it.publication_name?.ja || it.publication_name?.en) ? `（${it.publication_name.ja || it.publication_name.en}）` : ''}`.trim());
-      if (!lines.length) throw new Error('論文の業績が見つかりませんでした');
-      d.mat.past = lines.join('\n'); await save(); await db.setKV('researchmapId', id);
-      kaken(el);
-    } catch (e) { alert('取り込めませんでした：' + e.message); btn.disabled = false; btn.textContent = '取り込む'; }
+    await db.setKV('researchmapId', id);
+    window.open(`https://researchmap.jp/${encodeURIComponent(id)}/published_papers`, '_blank', 'noopener');
+  };
+  $('#kk-rm-tidy', el).onclick = async () => {
+    const t = el.querySelector('[data-mat="past"]');
+    const lines = t.value.split(/\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(x => x.length > 6 && !/^(論文|もっと見る|すべて表示|共著|筆頭著者|責任著者|査読有り|招待有り|担当区分|DOI|ISSN|URL|リンク情報)/.test(x));
+    t.value = [...new Set(lines)].slice(0, 60).join('\n'); d.mat.past = t.value; await save();
   };
   el.querySelectorAll('[data-mine]').forEach(t => { const upd = () => t.nextElementSibling.textContent = `${t.value.length}文字`; upd(); t.oninput = () => { upd(); d.mine[t.dataset.mine] = t.value; save(); }; });
-  $('#kk-copy', el).onclick = () => navigator.clipboard.writeText(KAKEN_SECTIONS.map(([k, h]) => `■ ${h}\n${d.mine[k] || ''}`).join('\n\n')).catch(() => {});
+  $('#kk-copy', el).onclick = () => navigator.clipboard.writeText(SECS.map(([k, h]) => `■ ${h}\n${d.mine[k] || ''}`).join('\n\n')).catch(() => {});
+  $('#kf-pick', el).onclick = () => {
+    const hs = pickHeadings($('#kf-paste', el).value);
+    if (!hs.length) { alert('見出しを拾えませんでした。下の欄に、1行に1つずつ直接書いてください。'); return; }
+    $('#kf-heads', el).value = ['概要（冒頭に簡潔に）', ...hs].join('\n');
+  };
+  $('#kf-reset', el).onclick = async () => { if (!confirm('はじめの様式（令和9年度 基盤研究(C)）に戻しますか？')) return; await db.setKV('kakenForm', KAKEN_DEFAULT); kaken(el); };
+  $('#kf-save', el).onclick = async () => {
+    const heads = [...new Set($('#kf-heads', el).value.split('\n').map(x => x.trim()).filter(Boolean))];
+    if (!heads.length) { alert('見出しが空です。'); return; }
+    const old = new Map(SECS.map(([k, h]) => [h, k]));
+    const sections = heads.map((h, i) => [old.get(h) || 'h' + Date.now().toString(36) + i, h]);
+    await db.setKV('kakenForm', { kind: $('#kf-kind', el).value.trim(), year: $('#kf-year', el).value.trim(), url: $('#kf-url', el).value.trim(), checked: new Date().toLocaleDateString('ja-JP'), sections });
+    kaken(el);
+  };
   $('#kk-go', el).onclick = async () => {
     if (!Object.values(d.mat).join('').trim()) { alert('材料を1つ以上書いてください。'); return; }
     const user = MAT.map(([k, l]) => `【${l}】\n${d.mat[k] || '（未記入）'}`).join('\n\n');
     const book = await db.getKV('nameBook', { entries: [] });
     try {
-      const res = await ask([{ customId: 'kaken-1', system: kakenSystem(), user }], { title: '科研費のたたき台', batch: false, maxTokens: 4000, book });
+      const res = await ask([{ customId: 'kaken-1', system: kakenSystem(form), user }], { title: '科研費のたたき台', batch: false, maxTokens: 4000, book });
       if (!res) return;
-      d.ai = parseKaken(res.results[0].text); d.at = new Date().toISOString(); await save();
+      d.ai = parseKaken(res.results[0].text, SECS); d.at = new Date().toISOString(); await save();
       kaken(el);
     } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
   };

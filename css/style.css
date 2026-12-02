@@ -272,3 +272,19 @@ input[type=date] { width: auto; min-width: 9.5em; cursor: pointer; caret-color: 
 .datepill input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .datepill:focus-within { outline: 2px solid var(--akari); outline-offset: 2px; }
 .rm-box { background: var(--green-l); border-radius: 10px; padding: .6em .8em; margin: .4em 0 .8em; font-size: .9rem; } .rm-box input { flex: 1; min-width: 12em; }
+
+/* v1.4 締め切りのお知らせ・よく書く言葉・様式の更新・関連論文 */
+.due-bell { border-left: 4px solid var(--akari, #d98a3a); margin: 0 0 12px; }
+.due-bell ul { margin: 6px 0; padding-left: 1.2em; }
+.due-bell li span { color: #8a6a3a; font-size: .9em; }
+.due-bell li.late span { color: #b0412e; font-weight: 600; }
+.often { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 8px; }
+.often .chip { border-radius: 999px; padding: 2px 10px; }
+.kk-form summary { cursor: pointer; }
+.kk-form .kk-change { margin-left: 6px; text-decoration: underline; color: var(--midori, #5f7a5f); }
+.kf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.kf-grid label { display: flex; flex-direction: column; }
+@media (max-width: 600px) { .kf-grid { grid-template-columns: 1fr; } }
+.fc-rel .fc-kw { width: 14em; max-width: 100%; font-size: .85em; padding: 2px 6px; }
+.fc-rel-out ul { margin: 6px 0 0; padding-left: 1em; }
+.fc-rel-out li { margin: 4px 0; }
