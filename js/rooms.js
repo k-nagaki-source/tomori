@@ -148,18 +148,78 @@ async function eiyaku(el) {
   $('#ey-go', el).onclick = () => { $('#ey-out', el).innerHTML = `<p class="report">${SAMPLE} The aim of this study is to develop a program that supports self-management among people living in the community.</p><p class="note">用語は辞書の訳にそろえます（self-management）。</p>`; };
 }
 
-// ---------- 科研費の部屋 ----------
+// ---------- 科研費の部屋（クロちゃんがたたき台を考え、先生が自分の言葉で仕上げる） ----------
+// 見出しは 令和9(2027)年度 基盤研究(C) 研究計画調書（日本学術振興会・様式S-14）で確かめたもの。年度ごとに公募要領で確認する。
+const KAKEN_FORM = 'https://www.jsps.go.jp/file/storage/kaken_kiban_2026_g_4978/zentai_kiban_c.pdf';
+export const KAKEN_SECTIONS = [
+  ['gaiyo', '概要（冒頭に簡潔に）'],
+  ['s1', '(1) 学術的背景・着想に至った経緯・核心をなす学術的「問い」'],
+  ['s2', '(2) 目的、学術的独自性と創造性'],
+  ['s3', '(3) 関連分野の研究動向と本研究の位置づけ'],
+  ['s4', '(4) 何をどのように、どこまで明らかにするか'],
+  ['s5', '(5) 目的を達成するための準備状況'],
+  ['s6', '(6) 国際性'],
+  ['noryoku', '2 研究遂行能力（これまでの研究活動）と研究環境'],
+  ['jinken', '3 人権の保護及び法令等の遵守への対応'],
+];
+const MAT = [['theme', 'テーマ・キーワード', '例：精神障害者、セルフマネジメント、ウェルビーイング、地域生活'],
+  ['question', 'いちばん明らかにしたいこと（一言で）', '例：ウェルビーイング理論に基づくプログラムは、地域で暮らす人の自己管理を支えられるか'],
+  ['past', 'これまでの研究（ご自身の論文の題名などを貼る）', '例：服薬支援の研究、セルフケアの概念分析、セルフマネジメント評価尺度の開発…'],
+  ['method', '使えそうな方法・フィールド・協力先', '例：介入研究、地域の事業所2か所、尺度での前後比較'],
+  ['scale', '期間・種目・規模', '例：基盤研究(C)・3年']];
+
+function kakenSystem() {
+  return `あなたは「Tomori」。大学の研究者が科研費（日本学術振興会）の研究計画調書を書くのを支える、もうひとりの読み手です。
+大切にすること：代わりに書き上げるのではなく、本人が自分の言葉で書けるよう、骨組みと問いを渡す。
+厳守：
+- 文献・統計・数字を作らない。根拠が要るところは「〔文献：未確認〕」「〔数字：未確認〕」と書き、何を探せばよいかだけ示す。
+- 本人の研究歴として書かれていないことを、事実のように書かない。
+- 書き出しの例文は短く（1〜2文）。完成文は出さない。
+出力：次の見出しをそのまま使い、各見出しの下に「骨組み（箇条書き3〜5）」「書き出しの例」「先生への問い（1〜2）」「根拠が要るところ」を書く。
+${KAKEN_SECTIONS.map(([, h]) => '## ' + h).join('\n')}`;
+}
+
+function parseKaken(text) {
+  const out = {};
+  const parts = text.split(/^##\s+/m).slice(1);
+  for (const part of parts) {
+    const [head, ...rest] = part.split('\n');
+    const sec = KAKEN_SECTIONS.find(([, h]) => head.trim().startsWith(h.slice(0, 6)) || head.includes(h.replace(/（.*）/, '').slice(0, 10)));
+    if (sec) out[sec[0]] = rest.join('\n').trim();
+  }
+  return out;
+}
+
 async function kaken(el) {
+  const { ask } = await import('./ai.js');
   const KEY = 'kakenDraft';
   const d = await db.getKV(KEY, {});
-  const F = [['bg', '研究の背景（なぜ今これが必要か）'], ['q', '問い（何を明らかにしたいか）'], ['aim', '目的'], ['method', '方法'], ['ready', 'これまでの準備（自分の研究の積み重ね）'], ['impact', '期待される成果と、暮らしへのひろがり']];
-  el.innerHTML = `${proto('骨組みを自分の言葉で書く場所です。実際の様式・項目は、その年の公募要領で必ず確かめてください（この枠は見本です）。')}
-    ${F.map(([k, l]) => `<label>${l}<textarea data-k="${k}" rows="3">${esc(d[k] || '')}</textarea><small class="note cnt"></small></label>`).join('')}
-    <p class="note">書いたものは端末の中だけに置きます。</p>`;
-  el.querySelectorAll('textarea').forEach(t => {
-    const upd = () => t.nextElementSibling.textContent = `${t.value.length}文字`;
-    upd(); t.oninput = async () => { upd(); d[t.dataset.k] = t.value; await db.setKV(KEY, d); };
-  });
+  d.mat ||= {}; d.ai ||= {}; d.mine ||= {};
+  const save = () => db.setKV(KEY, d);
+  const mdLite = t => esc(t).replace(/〔[^〕]*未確認[^〕]*〕/g, m => `<mark>${m}</mark>`).replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
+  el.innerHTML = `<p class="note">材料を少し書くと、クロちゃんが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。見出しは、令和9年度 基盤研究(C) の研究計画調書に合わせています（<a href="${KAKEN_FORM}" target="_blank" rel="noopener">日本学術振興会の様式</a>）。種目や年度が変わったら、公募要領で確かめてください。</p>
+    <details class="card" ${d.ai.s1 ? '' : 'open'}><summary><b>① 材料（短くて大丈夫）</b></summary>
+      ${MAT.map(([k, l, ph]) => `<label>${l}<textarea data-mat="${k}" rows="2" placeholder="${ph}">${esc(d.mat[k] || '')}</textarea></label>`).join('')}
+      <div class="row end"><button class="primary" id="kk-go" type="button">クロちゃんにたたき台を頼む</button></div>
+      <p class="note">送る前に、いつものように金額をお見せします。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
+    <div id="kk-secs">${KAKEN_SECTIONS.map(([k, h]) => `<div class="card kk-sec"><h3>${h}</h3>
+      ${d.ai[k] ? `<div class="kk-ai"><small class="note">🦉 クロちゃんのたたき台</small><div>${mdLite(d.ai[k])}</div></div>` : ''}
+      <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
+    <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;
+  el.querySelectorAll('[data-mat]').forEach(t => t.oninput = () => { d.mat[t.dataset.mat] = t.value; save(); });
+  el.querySelectorAll('[data-mine]').forEach(t => { const upd = () => t.nextElementSibling.textContent = `${t.value.length}文字`; upd(); t.oninput = () => { upd(); d.mine[t.dataset.mine] = t.value; save(); }; });
+  $('#kk-copy', el).onclick = () => navigator.clipboard.writeText(KAKEN_SECTIONS.map(([k, h]) => `■ ${h}\n${d.mine[k] || ''}`).join('\n\n')).catch(() => {});
+  $('#kk-go', el).onclick = async () => {
+    if (!Object.values(d.mat).join('').trim()) { alert('材料を1つ以上書いてください。'); return; }
+    const user = MAT.map(([k, l]) => `【${l}】\n${d.mat[k] || '（未記入）'}`).join('\n\n');
+    const book = await db.getKV('nameBook', { entries: [] });
+    try {
+      const res = await ask([{ customId: 'kaken-1', system: kakenSystem(), user }], { title: '科研費のたたき台', batch: false, maxTokens: 4000, book });
+      if (!res) return;
+      d.ai = parseKaken(res.results[0].text); d.at = new Date().toISOString(); await save();
+      kaken(el);
+    } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+  };
 }
 
 // ---------- 尺度づくりの部屋 ----------

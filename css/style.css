@@ -258,3 +258,5 @@ h2 .stage { vertical-align: middle; margin-left: .4em; }
 .fc-doi { font-size: .8rem; margin-top: .15em; }
 .why-noai p { font-size: .9rem; margin: .5em 0; }
 .pane.right { overflow-wrap: anywhere; }
+.kk-ai { background: var(--green-l); border-radius: 10px; padding: .6em .8em; font-size: .88rem; margin-bottom: .5em; }
+.kk-ai mark { background: #FBF1D6; }
