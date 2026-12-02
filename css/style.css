@@ -25,7 +25,7 @@ label { display: block; margin: .4em 0; font-size: .92rem; }
 .row.end { justify-content: flex-end; margin-top: .6em; }
 label.row { display: flex; }
 .card { background: var(--paper); border: 1px solid var(--edge); border-radius: 14px; padding: 1em 1.1em; margin-bottom: 1em; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .8em; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .8em; align-items: end; }
 
 /* ヘッダー */
 .top { display: flex; align-items: center; gap: 1em; padding: .5em 1em; border-bottom: 1px solid var(--edge); background: var(--kinari); position: sticky; top: 0; z-index: 10; flex-wrap: wrap; }

@@ -1,6 +1,6 @@
 // 通信が切れても画面だけは開けるようにする（アプリの本体だけを端末に置く）
 // 版を上げたら CACHE の名前を変える
-const CACHE = 'tomori-v0.6';
+const CACHE = 'tomori-v0.7';
 const FILES = ['./', './index.html', './css/style.css', './icon.svg', './manifest.json',
   './js/app.js', './js/config.js', './js/owl.js', './js/store.js', './js/anon.js', './js/ai.js',
   './js/check.js', './js/lock.js', './js/fileread.js', './js/review.js', './js/voice.js',
@@ -12,5 +12,6 @@ self.addEventListener('activate', e => e.waitUntil(
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // AIへの通信などには関わらない
-  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+  // 直したらすぐ届くよう、ブラウザの一時保存を通さず取りに行く（つながらないときだけ控えを使う）
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).catch(() => caches.match(e.request)));
 });

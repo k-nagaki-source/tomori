@@ -94,9 +94,10 @@ async function renderDesk() {
                 : `<p class="note">${esc(vs.why)}</p>${vs.canInstall ? '<button type="button" id="voice-install">聞き取りデータを入れる</button>' : ''}`}
       </div>
       <div class="grid2">
-        <label>書いた人（本名でOK。AIには「学生A」などで送ります）<input id="in-author" placeholder="例：山田 花子"></label>
+        <label>書いた人（本名でOK）<input id="in-author" placeholder="例：山田 花子"></label>
         <label>呼び名（任意）<input id="in-title" placeholder="例：卒論・服薬支援"></label>
       </div>
+      <p class="note">本名は端末の中だけに置き、AIには「学生A」などに置き換えて送ります。</p>
       <div class="mode">
         <label><input type="radio" name="mode" value="thesis" ${mode === 'thesis' ? 'checked' : ''}> 卒論（基本ができているか）</label>
         <label><input type="radio" name="mode" value="grad" ${mode === 'grad' ? 'checked' : ''}> 院生（新しさと厳密さ）</label>
