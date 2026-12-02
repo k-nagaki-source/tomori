@@ -2,6 +2,7 @@
 // このファイルは AI の呼び出し口（ai.js）を読み込まない。ネットにも一切送らない。
 // 先生が書いたメモを、報告書の形に整えて出すだけ。メモは端末の中だけに置く。
 import { getKV, setKV } from './store.js';
+import { dateField, wireQuick, jpDate } from './datepick.js';
 
 const FIELDS = [
   ['summary', '論文の概要（ご自身の言葉で）'],
@@ -41,7 +42,7 @@ export async function renderReview(root) {
         <p><b>しないこと</b>：原稿や査読メモをAIやインターネットに送ること。端末の中だけで動くAIも、いまは入れていません。</p>
       </details>
       <details class="card rv-tool" open><summary><b>📅 預かっている査読と締め切り</b></summary><div id="rv-list"></div>
-        <div class="row"><input id="rl-t" placeholder="呼び名（例：○○誌 1回目）"><input id="rl-d" type="date"><button id="rl-add" type="button" class="small">足す</button></div></details>
+        <div class="row"><input id="rl-t" placeholder="呼び名（例：○○誌 1回目）">${dateField('rl-d')}<button id="rl-add" type="button" class="small">足す</button></div></details>
       <details class="card rv-tool"><summary><b>☑ 研究の型ごとの観点チェックリスト</b></summary>
         <select id="rv-type">${Object.entries(CHECKS).map(([k, [n]]) => `<option value="${k}">${n}</option>`).join('')}</select>
         <ul class="rv-checks" id="rv-checks"></ul><p class="note">気になった項目の「メモへ」を押すと、主な指摘の欄に見出しだけ入ります。中身はご自身の言葉で。</p></details>
@@ -82,11 +83,12 @@ export async function renderReview(root) {
   const list = await getKV('reviewList', []);
   const drawList = () => {
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    root.querySelector('#rv-list').innerHTML = list.length ? `<ul class="rv-dl">${list.sort((a, b) => a.due.localeCompare(b.due)).map((r, i) => { const d = Math.round((new Date(r.due + 'T00:00') - today) / 864e5); return `<li class="${r.done ? 'done' : d <= 3 ? 'soon' : ''}"><label class="row"><input type="checkbox" data-done="${i}" ${r.done ? 'checked' : ''}> ${esc(r.title)}</label><span>${r.due}　${r.done ? '提出済み' : d < 0 ? `${-d}日すぎています` : d === 0 ? '今日まで' : `あと${d}日`}</span><button type="button" class="ghost small" data-rm="${i}">外す</button></li>`; }).join('')}</ul>` : '<p class="note">まだありません。</p>';
+    root.querySelector('#rv-list').innerHTML = list.length ? `<ul class="rv-dl">${list.sort((a, b) => a.due.localeCompare(b.due)).map((r, i) => { const d = Math.round((new Date(r.due + 'T00:00') - today) / 864e5); return `<li class="${r.done ? 'done' : d <= 3 ? 'soon' : ''}"><label class="row"><input type="checkbox" data-done="${i}" ${r.done ? 'checked' : ''}> ${esc(r.title)}</label><span>${jpDate(r.due)}　${r.done ? '提出済み' : d < 0 ? `${-d}日すぎています` : d === 0 ? '今日まで' : `あと${d}日`}</span><button type="button" class="ghost small" data-rm="${i}">外す</button></li>`; }).join('')}</ul>` : '<p class="note">まだありません。</p>';
     root.querySelectorAll('[data-done]').forEach(c => c.onchange = async () => { list[c.dataset.done].done = c.checked; await setKV('reviewList', list); drawList(); });
     root.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { list.splice(+b.dataset.rm, 1); await setKV('reviewList', list); drawList(); });
   };
   drawList();
+  wireQuick(root);
   root.querySelector('#rl-add').onclick = async () => { const t = root.querySelector('#rl-t').value.trim(), d = root.querySelector('#rl-d').value; if (!t || !d) return; list.push({ title: t, due: d, done: false }); await setKV('reviewList', list); root.querySelector('#rl-t').value = ''; drawList(); };
   root.querySelector('#rv-make').onclick = async () => {
     const m = await save();

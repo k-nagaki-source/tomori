@@ -10,6 +10,7 @@ import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak } from './voice.js';
 import { renderRooms, renderRoom, markTerms, photoTool } from './rooms.js';
 import { renderFactPane } from './factcheck.js';
+import './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

@@ -4,6 +4,7 @@
 import * as db from './store.js';
 import { owlSVG } from './owl.js';
 import { unmask } from './anon.js';
+import { wireQuick, datePill } from './datepick.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -228,11 +229,13 @@ async function scale(el) {
   const st = await db.getKV(KEY, {});
   const S = ['測りたいものの定義（概念を決める）', '項目のもとを集める（文献・聞き取り）', '専門家に見てもらう（内容妥当性）', 'わかりやすさの確認（予備調査）', '本調査', '因子分析で構造を確かめる', '信頼性を確かめる（内的整合性・再テスト）', '妥当性を確かめる（ほかの尺度との関係など）'];
   el.innerHTML = `${proto('手順の記録だけです。尺度開発の報告は、COSMIN などの指針にも照らしてください。')}
-    <ol class="steps">${S.map((s, i) => `<li><label class="row"><input type="checkbox" data-i="${i}" ${st[i]?.done ? 'checked' : ''}> ${s}</label><input data-m="${i}" placeholder="メモ・日付" value="${esc(st[i]?.memo || '')}"></li>`).join('')}</ol>
+    <ol class="steps">${S.map((s, i) => `<li><label class="row"><input type="checkbox" data-i="${i}" ${st[i]?.done ? 'checked' : ''}> ${s}</label><div class="row step-meta">${datePill('sc-d' + i, esc(st[i]?.date || ''), `data-dt="${i}"`)}<input data-m="${i}" placeholder="メモ" value="${esc(st[i]?.memo || '')}"></div></li>`).join('')}</ol>
     <div class="progress"><i style="width:${Math.round(S.filter((_, i) => st[i]?.done).length / S.length * 100)}%"></i></div>`;
   const save = async () => { await db.setKV(KEY, st); };
   el.querySelectorAll('[data-i]').forEach(c => c.onchange = async () => { (st[c.dataset.i] ||= {}).done = c.checked; await save(); scale(el); });
   el.querySelectorAll('[data-m]').forEach(m => m.oninput = async () => { (st[m.dataset.m] ||= {}).memo = m.value; await save(); });
+  el.querySelectorAll('[data-dt]').forEach(m => m.onchange = async () => { (st[m.dataset.dt] ||= {}).date = m.value; await save(); });
+  wireQuick(el);
 }
 
 // ---------- 倫理審査と同意 ----------

@@ -260,3 +260,14 @@ h2 .stage { vertical-align: middle; margin-left: .4em; }
 .pane.right { overflow-wrap: anywhere; }
 .kk-ai { background: var(--green-l); border-radius: 10px; padding: .6em .8em; font-size: .88rem; margin-bottom: .5em; }
 .kk-ai mark { background: #FBF1D6; }
+/* 日付はカレンダーから選ぶ */
+input[type=date] { width: auto; min-width: 9.5em; cursor: pointer; caret-color: transparent; }
+.datefield { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .3em .5em; }
+.datefield .jp, .step-meta .jp { color: var(--green-d); font-size: .84rem; min-width: 7em; }
+.quick { display: inline-flex; flex-wrap: wrap; gap: .25em; }
+.step-meta { margin-left: 1.6em; flex-wrap: nowrap; } .step-meta input[data-m] { flex: 1; font-size: .86rem; }
+.steps input:not([type]) { margin-left: 0; width: auto; }
+.datepill { position: relative; display: inline-flex; align-items: center; margin: 0; border: 1.5px solid var(--green); border-radius: 10px; padding: .35em .9em; background: var(--paper); cursor: pointer; white-space: nowrap; }
+.datepill .jp { color: var(--green-d); font-size: .9rem; min-width: 0; }
+.datepill input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.datepill:focus-within { outline: 2px solid var(--akari); outline-offset: 2px; }
