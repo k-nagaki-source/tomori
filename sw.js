@@ -1,9 +1,9 @@
 // 通信が切れても画面だけは開けるようにする（アプリの本体だけを端末に置く）
 // 版を上げたら CACHE の名前を変える
-const CACHE = 'tomori-v0.7';
+const CACHE = 'tomori-v0.8';
 const FILES = ['./', './index.html', './css/style.css', './icon.svg', './manifest.json',
   './js/app.js', './js/config.js', './js/owl.js', './js/store.js', './js/anon.js', './js/ai.js',
-  './js/check.js', './js/lock.js', './js/fileread.js', './js/review.js', './js/voice.js',
+  './js/check.js', './js/lock.js', './js/fileread.js', './js/review.js', './js/voice.js', './js/rooms.js',
   ...['owl', 'logo', 'logo-text', 'dogs', 'dogs-only', 'dogs-text', 'face-smile', 'face-worry', 'face-sleepy', 'face-idea', 'face-fly', 'face-tilt'].map(n => `./img/${n}.png`)];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

@@ -1,0 +1,237 @@
+// ほかの部屋（全部入りの試作）
+// まだ中身が育っていない部屋は「見本」と書いて、画面と動きだけ先に入れてある。
+// 見本の文献・数字は本物ではない。本物の結果を出すときは、出典リンクのないものを必ず「未確認」と書く。
+import * as db from './store.js';
+import { owlSVG } from './owl.js';
+import { unmask } from './anon.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const SAMPLE = '<span class="sample">見本</span>';
+const proto = text => `<p class="proto">🛠 試作：${text}</p>`;
+
+export const ROOMS = [
+  { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '第二弾', line: '文献が本当にあるか、数字の出どころを確かめる' },
+  { id: 'terms', icon: '📖', name: '専門用語辞書', stage: '第二弾', line: '論文の中の言葉を長押しで、意味・英語・使い方' },
+  { id: 'growth', icon: '🌱', name: '学生の成長ノート', stage: '第二弾', line: '学生ごとに、指摘と変化を並べて見る' },
+  { id: 'eiyaku', icon: '🌐', name: '英訳の部屋', stage: '第三弾', line: '学術英語の下訳と、投稿先のAIルールの確認' },
+  { id: 'kaken', icon: '📝', name: '科研費の部屋', stage: '第三弾', line: '申請書の骨組みを、自分の言葉で組み立てる' },
+  { id: 'scale', icon: '📏', name: '尺度づくりの部屋', stage: '第三弾', line: '尺度開発の手順を、一歩ずつ記録する' },
+  { id: 'ethics', icon: '🤝', name: '倫理審査と同意', stage: '候補', line: '提出書類の点検と、学生への同意の案内文' },
+  { id: 'news', icon: '📬', name: '新着論文のお知らせ', stage: '候補', line: '週に1回、関心の言葉で新しい論文を日本語で' },
+];
+
+export async function renderRooms(view) {
+  window.__TOMORI_ROOM = 'rooms';
+  view.innerHTML = `<section class="rooms-hub">
+    <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>部屋</h2>
+      <p class="note">ひとつのアプリの中に、部屋が増えていきます。いまは試作なので、まだ中身が育っていない部屋は「見本」で画面と動きだけ見られます。</p></div></div>
+    <div class="room-grid">${ROOMS.map(r => `<a class="room-card" href="#room/${r.id}"><span class="room-ic">${r.icon}</span><b>${r.name}</b><small>${r.line}</small><em class="stage">${r.stage}</em></a>`).join('')}</div>
+  </section>`;
+}
+
+export async function renderRoom(view, id) {
+  window.__TOMORI_ROOM = 'room-' + id;
+  const r = ROOMS.find(x => x.id === id);
+  if (!r) { location.hash = '#rooms'; return; }
+  view.innerHTML = `<section class="narrow room"><a href="#rooms" class="back">← 部屋の一覧</a><h2>${r.icon} ${r.name} <em class="stage">${r.stage}</em></h2><div id="room-body"></div></section>`;
+  const body = $('#room-body', view);
+  await ({ lookup, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
+}
+
+// ---------- 調べ物の窓 ----------
+async function lookup(el) {
+  el.innerHTML = `${proto('いまは見本の結果を出します。本物は、文献データベース（CiNii・J-STAGE・PubMed など）に照らして確かめる形にします。')}
+    <div class="card"><label>確かめたい文献・数字（論文の引用をそのまま貼り付け）<textarea id="lk-q" rows="3" placeholder="例：山田（2020）によると、地域で暮らす人の約6割が…"></textarea></label>
+    <div class="row end"><button class="primary" id="lk-go" type="button">確かめる</button></div></div>
+    <div id="lk-out"></div>
+    <div class="card"><h3>グラフで見る ${SAMPLE}</h3><p class="note">数字を表にすると、さわって動かせるグラフになります。下の値は見本です。</p>
+      <div class="bars" id="lk-bars"></div>
+      <label>見本の値を動かす<input type="range" id="lk-r" min="10" max="90" value="62"></label></div>`;
+  const draw = v => { $('#lk-bars', el).innerHTML = [['回答A', v], ['回答B', 100 - v], ['平均との差', Math.abs(v - 50)]].map(([k, n]) => `<div class="bar"><span>${k}</span><i style="width:${n}%"></i><b>${n}%</b></div>`).join(''); };
+  draw(62); $('#lk-r', el).oninput = e => draw(+e.target.value);
+  $('#lk-go', el).onclick = () => {
+    $('#lk-out', el).innerHTML = `<div class="card"><h3>結果 ${SAMPLE}</h3><ul class="checks">
+      <li class="ok">✓ <b>確認できた</b>：文献の題名と年が、データベースの記録と一致（出典リンク：本物ではここに表示）</li>
+      <li class="unk">？ <b>未確認</b>：「約6割」という数字の出どころが見つかりません。元の文献の何ページか、学生に聞いてみましょう。</li>
+      <li class="ng">！ <b>食い違い</b>：著者名の読みが記録と違う可能性。参考文献リストと照らしてください。</li></ul>
+      <p class="note">確かめられないものは、必ず「未確認」と表示します。AIの推測で埋めません。</p></div>`;
+  };
+}
+
+// ---------- 専門用語辞書（長押し） ----------
+export const TERMS = {
+  'セルフマネジメント': { en: 'self-management', mean: '病気や症状とつきあいながら、本人が自分の暮らしや健康を整えていくこと。', use: '服薬や生活リズムのセルフマネジメントを支える。' },
+  'リカバリー': { en: 'recovery', mean: '症状がなくなることだけでなく、本人が望む生き方を取り戻していく過程。', use: 'パーソナル・リカバリーの視点から支援を考える。' },
+  'ウェルビーイング': { en: 'well-being', mean: '心身と社会的に、よい状態であること。', use: 'ウェルビーイングを高めるプログラムを開発する。' },
+  'セルフケア': { en: 'self-care', mean: '自分の健康を保つために、自分で行う日々の行動。', use: 'セルフケアの概念を分析する。' },
+  '概念分析': { en: 'concept analysis', mean: 'ある言葉が、どんな意味・特徴で使われているかを文献から整理する方法。', use: 'セルフケアの概念分析を行った。' },
+  '信頼性': { en: 'reliability', mean: '同じものを測ったとき、結果がどれだけ安定しているか。', use: '尺度の信頼性を検討した。' },
+  '妥当性': { en: 'validity', mean: '測りたいものを、本当に測れているか。', use: '構成概念妥当性を確かめた。' },
+  '内的整合性': { en: 'internal consistency', mean: '尺度の項目どうしが、同じものを測っているまとまり具合。', use: '内的整合性はクロンバックのα係数で示した。' },
+  '因子分析': { en: 'factor analysis', mean: 'たくさんの項目の背後にある、共通の要素（因子）を見つける統計の方法。', use: '探索的因子分析で3因子を抽出した。' },
+  'アドヒアランス': { en: 'adherence', mean: '本人が治療の方針に納得し、自分から続けていくこと。', use: '服薬アドヒアランスを支える。' },
+  'ストレングス': { en: 'strengths', mean: '本人や環境がもっている強み・よさ。', use: 'ストレングスに着目した支援。' },
+  '地域移行': { en: 'transition to community living', mean: '長く入院していた人が、地域での暮らしへ移ること。', use: '地域移行・地域定着の支援。' },
+};
+
+// 論文の本文の中の用語に印をつけ、長押し（PCはクリック）で説明を出す
+export function markTerms(root) {
+  const words = Object.keys(TERMS).sort((a, b) => b.length - a.length);
+  const re = new RegExp(words.join('|'), 'g');
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = []; while (walker.nextNode()) if (re.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+  for (const n of nodes) {
+    const span = document.createElement('span');
+    span.innerHTML = esc(n.nodeValue).replace(re, w => `<span class="term" data-term="${w}">${w}</span>`);
+    n.replaceWith(...span.childNodes);
+  }
+  let timer;
+  root.querySelectorAll('.term').forEach(t => {
+    t.addEventListener('pointerdown', () => { timer = setTimeout(() => termPop(t), 450); });
+    ['pointerup', 'pointerleave'].forEach(ev => t.addEventListener(ev, () => clearTimeout(timer)));
+    t.addEventListener('click', () => termPop(t));
+    t.addEventListener('contextmenu', e => e.preventDefault());
+  });
+}
+function termPop(t) {
+  document.querySelectorAll('.term-pop').forEach(x => x.remove());
+  const d = TERMS[t.dataset.term]; if (!d) return;
+  const p = document.createElement('div'); p.className = 'term-pop';
+  p.innerHTML = `<b>${t.dataset.term}</b> <i>${d.en}</i><p>${d.mean}</p><small>例：${d.use}</small>`;
+  const r = t.getBoundingClientRect();
+  p.style.left = Math.min(r.left, innerWidth - 300) + 'px'; p.style.top = (r.bottom + scrollY + 6) + 'px';
+  document.body.appendChild(p);
+  setTimeout(() => document.addEventListener('pointerdown', () => p.remove(), { once: true }), 0);
+}
+
+async function terms(el) {
+  el.innerHTML = `${proto('辞書は先生ご自身の言葉で育てていく形です。いまは精神看護・尺度開発の言葉が少しだけ入っています。')}
+    <p class="note">論文を開いたとき、点線の下線がついた言葉を長押し（PCはクリック）すると、意味が出ます。たとえば → <span id="tm-demo">地域で暮らす人の<b>セルフマネジメント</b>を支えるため、尺度の<b>信頼性</b>を確かめた。</span></p>
+    <input id="tm-q" placeholder="言葉をさがす（日本語・英語）">
+    <table class="book terms-table" id="tm-list"></table>`;
+  markTerms($('#tm-demo', el));
+  const list = q => { $('#tm-list', el).innerHTML = Object.entries(TERMS).filter(([k, v]) => !q || k.includes(q) || v.en.includes(q.toLowerCase())).map(([k, v]) => `<tr><td><b>${k}</b><br><small>${v.en}</small></td><td>${v.mean}<br><small class="note">例：${v.use}</small></td></tr>`).join(''); };
+  list(''); $('#tm-q', el).oninput = e => list(e.target.value.trim());
+}
+
+// ---------- 学生の成長ノート（いまあるカルテから作る・本物） ----------
+async function growth(el) {
+  const papers = await db.all('papers');
+  const karte = await db.all('karte');
+  const bookData = await db.getKV('nameBook', { entries: [] });
+  const real = alias => (bookData.entries.find(e => e.alias === alias)?.real) || alias;
+  const by = {};
+  for (const p of papers) (by[p.alias] ||= []).push(p);
+  el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。名前は端末の中でだけ本名に戻しています。</p>
+    ${Object.keys(by).length ? Object.entries(by).map(([alias, ps]) => `<div class="card"><h3>${esc(real(alias))} <small class="note">（${esc(alias)}）</small></h3>
+      <ol class="timeline">${ps.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')).map(p => {
+        const ks = karte.filter(k => k.paperId === p.id && k.who !== 'クロちゃん');
+        return `<li><time>${new Date(p.createdAt || Date.now()).toLocaleDateString('ja-JP')}</time> <a href="#paper/${p.id}">${esc(unmask(p.title || '論文', bookData))}</a><ul>${ks.map(k => `<li>${esc(unmask(k.what, bookData))}${k.next ? ` → <i>${esc(unmask(k.next, bookData))}</i>` : ''}</li>`).join('') || '<li class="note">先生の指摘はまだありません</li>'}</ul></li>`;
+      }).join('')}</ol></div>`).join('') : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>論文を入れると、ここに学生ごとのノートができます。</p></div>`}`;
+}
+
+// ---------- 英訳の部屋 ----------
+async function eiyaku(el) {
+  el.innerHTML = `${proto('下訳はまだ送りません。押すと見本の訳が出ます。本物は、名前の鍵と金額の確認を通ってからAIに頼みます。')}
+    <div class="card"><h3>投稿の前に（必ず確認）</h3>
+      <label class="row"><input type="checkbox" class="ey-c"> 投稿先の「AIの使い方の決まり」を読んだ</label>
+      <label class="row"><input type="checkbox" class="ey-c"> AIで下訳したことを申告する必要があるか確かめた</label>
+      <label class="row"><input type="checkbox" class="ey-c"> 下訳のあと、英文校正に出す予定がある</label></div>
+    <div class="card"><label>日本語（ご自身の文章）<textarea id="ey-ja" rows="4">本研究の目的は、地域で暮らす人のセルフマネジメントを支えるプログラムを開発することである。</textarea></label>
+      <div class="row end"><button class="primary" id="ey-go" type="button" disabled>下訳を見る</button></div>
+      <div id="ey-out"></div></div>`;
+  const cs = el.querySelectorAll('.ey-c');
+  cs.forEach(c => c.onchange = () => $('#ey-go', el).disabled = ![...cs].every(x => x.checked));
+  $('#ey-go', el).onclick = () => { $('#ey-out', el).innerHTML = `<p class="report">${SAMPLE} The aim of this study is to develop a program that supports self-management among people living in the community.</p><p class="note">用語は辞書の訳にそろえます（self-management）。</p>`; };
+}
+
+// ---------- 科研費の部屋 ----------
+async function kaken(el) {
+  const KEY = 'kakenDraft';
+  const d = await db.getKV(KEY, {});
+  const F = [['bg', '研究の背景（なぜ今これが必要か）'], ['q', '問い（何を明らかにしたいか）'], ['aim', '目的'], ['method', '方法'], ['ready', 'これまでの準備（自分の研究の積み重ね）'], ['impact', '期待される成果と、暮らしへのひろがり']];
+  el.innerHTML = `${proto('骨組みを自分の言葉で書く場所です。実際の様式・項目は、その年の公募要領で必ず確かめてください（この枠は見本です）。')}
+    ${F.map(([k, l]) => `<label>${l}<textarea data-k="${k}" rows="3">${esc(d[k] || '')}</textarea><small class="note cnt"></small></label>`).join('')}
+    <p class="note">書いたものは端末の中だけに置きます。</p>`;
+  el.querySelectorAll('textarea').forEach(t => {
+    const upd = () => t.nextElementSibling.textContent = `${t.value.length}文字`;
+    upd(); t.oninput = async () => { upd(); d[t.dataset.k] = t.value; await db.setKV(KEY, d); };
+  });
+}
+
+// ---------- 尺度づくりの部屋 ----------
+async function scale(el) {
+  const KEY = 'scaleSteps';
+  const st = await db.getKV(KEY, {});
+  const S = ['測りたいものの定義（概念を決める）', '項目のもとを集める（文献・聞き取り）', '専門家に見てもらう（内容妥当性）', 'わかりやすさの確認（予備調査）', '本調査', '因子分析で構造を確かめる', '信頼性を確かめる（内的整合性・再テスト）', '妥当性を確かめる（ほかの尺度との関係など）'];
+  el.innerHTML = `${proto('手順の記録だけです。尺度開発の報告は、COSMIN などの指針にも照らしてください。')}
+    <ol class="steps">${S.map((s, i) => `<li><label class="row"><input type="checkbox" data-i="${i}" ${st[i]?.done ? 'checked' : ''}> ${s}</label><input data-m="${i}" placeholder="メモ・日付" value="${esc(st[i]?.memo || '')}"></li>`).join('')}</ol>
+    <div class="progress"><i style="width:${Math.round(S.filter((_, i) => st[i]?.done).length / S.length * 100)}%"></i></div>`;
+  const save = async () => { await db.setKV(KEY, st); };
+  el.querySelectorAll('[data-i]').forEach(c => c.onchange = async () => { (st[c.dataset.i] ||= {}).done = c.checked; await save(); scale(el); });
+  el.querySelectorAll('[data-m]').forEach(m => m.oninput = async () => { (st[m.dataset.m] ||= {}).memo = m.value; await save(); });
+}
+
+// ---------- 倫理審査と同意 ----------
+export const CONSENT_TEXT = `【論文の確認にAIの道具を使うことについてのお知らせ】（下書き）
+
+みなさんの論文を読むとき、わたしは「Tomori」という道具を使うことがあります。
+Tomoriは、誤字や引用の形を確かめたり、コメントの下書きを作ったりする手伝いをします。最後に読んで判断し、コメントを書くのは、わたしです。
+
+・みなさんの名前や学籍番号は、AIに送る前に、わたしの端末の中で「学生A」などに置き換えます。AIには本名が届きません。
+・AIに送るのは、名前を伏せた本文だけです。
+・データは、わたし自身のアカウントにだけ保管します。
+・AIの会社の学習に使われない設定で使います。
+・AIを使ってほしくない人は、遠慮なく伝えてください。その場合は、AIを使わずに読みます。成績には一切関係しません。
+
+わからないことがあれば、いつでも聞いてください。`;
+
+async function ethics(el) {
+  const KEY = 'ethicsChecks';
+  const st = await db.getKV(KEY, {});
+  const C = ['研究計画書', '説明文書（参加者向け）', '同意書・同意撤回書', '調査票・インタビューガイド', '個人情報の扱い（匿名化・保管・廃棄）', '利益相反の申告', '共同研究者の一覧'];
+  el.innerHTML = `${proto('点検表は見本です。実際に必要な書類は、所属先の倫理審査委員会の案内で確かめてください。')}
+    <div class="card"><h3>提出書類の点検 ${SAMPLE}</h3>${C.map((c, i) => `<label class="row"><input type="checkbox" data-i="${i}" ${st[i] ? 'checked' : ''}> ${c}</label>`).join('')}</div>
+    <div class="card"><h3>学生への同意の案内文（下書き）</h3>
+      <p class="note">学生の論文をTomoriで確かめる前に、伝えておくための文です。大学のAI利用ルールに合わせて、言葉を直してから使ってください。</p>
+      <textarea id="et-text" rows="14">${esc(await db.getKV('consentText', CONSENT_TEXT))}</textarea>
+      <div class="row end"><button type="button" id="et-reset" class="ghost">最初の下書きに戻す</button><button type="button" id="et-copy">コピー</button></div></div>`;
+  el.querySelectorAll('[data-i]').forEach(c => c.onchange = async () => { st[c.dataset.i] = c.checked; await db.setKV(KEY, st); });
+  $('#et-text', el).oninput = e => db.setKV('consentText', e.target.value);
+  $('#et-copy', el).onclick = () => navigator.clipboard.writeText($('#et-text', el).value).catch(() => {});
+  $('#et-reset', el).onclick = async () => { await db.setKV('consentText', CONSENT_TEXT); ethics(el); };
+}
+
+// ---------- 新着論文のお知らせ ----------
+async function news(el) {
+  const kw = await db.getKV('newsKeywords', 'セルフマネジメント, 精神障害, ウェルビーイング');
+  el.innerHTML = `${proto('いまは見本の一覧です。本物は、週に1回、論文データベースから新しいものを集め、日本語の短い要約をつけます。')}
+    <label>関心の言葉（カンマで区切る）<input id="nw-kw" value="${esc(kw)}"></label>
+    <ul class="news">${[1, 2, 3].map(i => `<li><b>${SAMPLE} 新着論文の題名がここに入ります（${i}）</b><p>日本語の3行要約がここに入ります。何を調べ、何がわかったか、先生の研究とどうつながるか。</p><small class="note">出典リンク：本物ではここに表示／リンクのないものは「未確認」</small></li>`).join('')}</ul>`;
+  $('#nw-kw', el).oninput = e => db.setKV('newsKeywords', e.target.value);
+}
+
+// ---------- 写真・スクショ（端末の中で黒塗り） ----------
+export function photoTool(box) {
+  box.innerHTML = `<input type="file" id="ph-file" accept="image/*">
+    <p class="note">写真は端末の外へは出しません。名前のところを指（マウス）でなぞると黒く塗れます。</p>
+    <div class="ph-wrap" hidden><canvas id="ph-cv"></canvas>
+      <p class="note" id="ph-info"></p>
+      <div class="row"><button type="button" id="ph-undo" class="ghost small">ひとつ戻す</button><button type="button" id="ph-ok" class="small">ここを塗りました（確認）</button></div>
+      ${proto('写真から文字を読み取る機能は次の段階です。いまは黒塗りの画面だけ試せます。')}</div>`;
+  const cv = $('#ph-cv', box), ctx = cv.getContext('2d');
+  let img = null, rects = [], drag = null;
+  const draw = () => { ctx.drawImage(img, 0, 0, cv.width, cv.height); ctx.fillStyle = '#111'; rects.forEach(r => ctx.fillRect(r.x, r.y, r.w, r.h)); if (drag) { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(drag.x, drag.y, drag.w, drag.h); } $('#ph-info', box).textContent = `塗ったところ：${rects.length}か所`; };
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
+  $('#ph-file', box).onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const im = new Image(); im.onload = () => { img = im; const w = Math.min(900, im.width); cv.width = w; cv.height = im.height * w / im.width; rects = []; box.querySelector('.ph-wrap').hidden = false; draw(); };
+    im.src = URL.createObjectURL(f);
+  };
+  cv.onpointerdown = e => { const p = pos(e); drag = { sx: p.x, sy: p.y, x: p.x, y: p.y, w: 0, h: 0 }; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { if (!drag) return; const p = pos(e); drag.x = Math.min(p.x, drag.sx); drag.y = Math.min(p.y, drag.sy); drag.w = Math.abs(p.x - drag.sx); drag.h = Math.abs(p.y - drag.sy); draw(); };
+  cv.onpointerup = () => { if (drag && drag.w > 4 && drag.h > 4) rects.push({ x: drag.x, y: drag.y, w: drag.w, h: drag.h }); drag = null; draw(); };
+  $('#ph-undo', box).onclick = () => { rects.pop(); if (img) draw(); };
+  $('#ph-ok', box).onclick = () => { $('#ph-info', box).textContent = `${rects.length}か所を黒く塗りました。この画像は端末の中にだけあります。`; };
+}

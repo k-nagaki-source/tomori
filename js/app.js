@@ -8,6 +8,7 @@ import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
 import { splitChapters, mechanicalCheck, commentSystem, commentUser } from './check.js';
 import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak } from './voice.js';
+import { renderRooms, renderRoom, markTerms, photoTool } from './rooms.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -88,7 +89,7 @@ async function renderDesk() {
       </div>
       <div class="tabpane" data-p="file"><input type="file" id="in-file" accept=".docx,.txt,.md"><p class="note">Word(.docx)・テキストに対応。中身は端末の中で文字にします。</p></div>
       <div class="tabpane" data-p="paste" hidden><textarea id="in-paste" rows="6" placeholder="論文の本文をここに貼り付け"></textarea></div>
-      <div class="tabpane" data-p="photo" hidden><p class="note">写真・スクショからの読み取りは次の段階で入れます（端末の中だけで文字にし、名前を黒く塗ってから使う仕組み）。</p></div>
+      <div class="tabpane" data-p="photo" hidden id="photo-box"></div>
       <div class="tabpane" data-p="voice" hidden>
         ${vs.ok ? `<textarea id="in-voice" rows="4" placeholder="ひとことメモ（論文の感想など）"></textarea><button type="button" id="mic">🎙 声で入れる</button>`
                 : `<p class="note">${esc(vs.why)}</p>${vs.canInstall ? '<button type="button" id="voice-install">聞き取りデータを入れる</button>' : ''}`}
@@ -132,6 +133,7 @@ async function renderDesk() {
   });
   if ($('#mic')) { let stop = null; $('#mic').onclick = () => { if (stop) { stop(); stop = null; $('#mic').textContent = '🎙 声で入れる'; return; } stop = listen($('#in-voice'), st => { if (st === 'end') { stop = null; $('#mic').textContent = '🎙 声で入れる'; } }); $('#mic').textContent = '■ 止める'; }; }
   if ($('#voice-install')) $('#voice-install').onclick = async () => { await installVoice(); renderDesk(); };
+  photoTool($('#photo-box'));
   $('#go-now').onclick = () => intake(false);
   $('#go-later').onclick = () => intake(true);
   $('#check-batches').onclick = () => checkBatches(true);
@@ -253,6 +255,7 @@ async function renderPaper(id) {
     <a href="#desk" class="ghost small">← 今日の机</a>
     <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small></h2>
     <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    <button type="button" class="ghost small" id="radio3">▶ 要点ラジオ（約3分）</button>
     ${pileMeter(tokens)}
   </div>
   <div class="three">
@@ -284,7 +287,9 @@ async function renderPaper(id) {
       </div>
     </section>
     <section class="pane right"><h3>調べ物の窓</h3>
-      <p class="note">文献の実在確認・数字の裏取り・関連論文さがし・専門用語辞書は、次の段階でこの窓に入ります。確かめられないものは必ず「未確認」と表示する作りにします。</p>
+      <p class="note">本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。</p>
+      <div class="row"><a class="small" href="#room/lookup">🔎 文献・数字を確かめる</a><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 この学生の成長ノート</a></div>
+      <p class="note">確かめられないものは、必ず「未確認」と表示します。</p>
       ${owlSVG({ size: 64, mood: 'idea' })}
     </section>
   </div>`;
@@ -317,10 +322,23 @@ async function renderPaper(id) {
     const text = [`${show(b, p.alias)} さんへ（${show(b, p.title || '論文')}）`, `${new Date().toLocaleDateString('ja-JP')}`, '',
       '■ 指摘したこと', ...list.map((k, i) => `${i + 1}. ${show(b, k.what)}`), '', '■ 次にやること', ...list.filter(k => k.next).map((k, i) => `${i + 1}. ${show(b, k.next)}`)].join('\n');
     const d = document.createElement('dialog'); d.className = 'name-dialog';
-    d.innerHTML = `<h3>学生に見せられる版</h3><p class="note">「学生に見せる」にした、先生の指摘だけを並べています。クロちゃんの下書きは入りません。</p><pre class="report"></pre><div class="row end"><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
-    d.querySelector('pre').textContent = text;
+    const soft = [`${show(b, p.alias)} さんへ`, '', 'ここまでよく取り組みましたね。読ませてもらって、次に進むためのポイントをまとめました。', '', '■ 見直してほしいところ', ...list.map((k, i) => `${i + 1}. ${show(b, k.what)}`), '', '■ 次にやること（ひとつずつで大丈夫です）', ...list.filter(k => k.next).map((k, i) => `${i + 1}. ${show(b, k.next)}`), '', 'わからないところは、いつでも聞きにきてください。'].join('\n');
+    d.innerHTML = `<h3>学生に見せられる版</h3><p class="note">「学生に見せる」にした、先生の指摘だけを並べています。クロちゃんの下書きは入りません。言い方を選べます（端末の中で整えるだけで、AIには送りません）。</p>
+      <div class="row"><label class="row"><input type="radio" name="tone" value="plain" checked> そのまま</label><label class="row"><input type="radio" name="tone" value="soft"> やわらかく</label></div><pre class="report"></pre><div class="row end"><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
+    let cur = text; d.querySelector('pre').textContent = cur;
+    d.querySelectorAll('[name=tone]').forEach(r => r.onchange = () => { cur = r.value === 'soft' ? soft : text; d.querySelector('pre').textContent = cur; });
     document.body.appendChild(d); d.showModal();
-    d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') navigator.clipboard.writeText(text); if (a === 'close') { d.close(); d.remove(); } };
+    d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') navigator.clipboard.writeText(cur); if (a === 'close') { d.close(); d.remove(); } };
+  };
+  markTerms($('.paper-text'));
+  $('#radio3').onclick = () => {
+    const b2 = $('#radio3');
+    if (b2.dataset.on) { stopSpeak(); b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; return; }
+    const first = t => (t || '').replace(/[#*>\-・]/g, '').split(/(?<=。)/).slice(0, 2).join('').trim();
+    const parts = [`${show(b, p.alias)}さんの論文、${show(b, p.title || '')}。${p.mode === 'grad' ? '院生' : '卒論'}モードです。全部で${p.chapters.length}章。機械チェックの気づきは${p.mech.length}件でした。`,
+      ...p.chapters.filter(c => p.comments[c.no]).map(c => `${c.title}。${first(show(b, p.comments[c.no]))}`), '気になるところは、コメント下書きで確かめてください。以上です。'];
+    let text = parts.join('\n'); if (text.length > 1000) text = text.slice(0, 1000) + '。続きは画面で。';
+    if (speak(text, () => { b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; })) { b2.textContent = '■ 止める'; b2.dataset.on = 1; }
   };
   const owl = $('#brand-owl .owl');
   if (tokens / DESK_SIZE_TOKENS >= 0.9) setMood(owl, 'worry');
@@ -549,6 +567,8 @@ async function route() {
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', h.startsWith(a.getAttribute('href'))));
   if (h.startsWith('#paper/')) return renderPaper(h.slice(7));
   if (h === '#review') return renderReviewRoom();
+  if (h === '#rooms') return renderRooms(view);
+  if (h.startsWith('#room/')) return renderRoom(view, h.slice(6));
   if (h === '#grow') return renderGrow();
   if (h === '#backup') return renderBackup();
   if (h === '#settings') return renderSettings();
