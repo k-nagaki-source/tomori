@@ -235,6 +235,7 @@ async function applyResults(paper, results) {
 }
 
 async function checkBatches(manual = false) {
+  if (window.__TOMORI_ROOM === 'review') return; // 査読の部屋にいるあいだは、外とのやりとりをしない
   const papers = (await db.all('papers')).filter(p => p.batchId);
   let got = 0;
   for (const p of papers) {
@@ -527,7 +528,7 @@ async function shareBackup() {
 
 // 外へ書き出す控え（ドライブへ送る・フォルダへ書き出す）には、名前の鍵帳（本名の対応表）と、査読の部屋のもの（メモ・印・締め切り・自分の言い回し）を入れない。
 // 査読の部屋の「インターネットにも送りません」を守るため。端末の中の毎日の控えには入っている。
-const EXPORT_SKIP = ['nameBook', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases'];
+const EXPORT_SKIP = ['nameBook', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId']; // 「この端末の中だけ」と書いたものも外へ出さない
 async function exportable() {
   const d = await db.dumpAll();
   d.kv = d.kv.filter(r => !EXPORT_SKIP.includes(r.id));
