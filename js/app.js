@@ -15,7 +15,7 @@ import './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const view = $('#view');
-const STATUS = { reading: '下読み中', drafted: 'コメント案あり', finishing: '仕上げ待ち', done: '済' };
+const STATUS = { reading: '下書き待ち', drafted: '下書きあり', finishing: '仕上げ待ち', done: '済' };
 const LANES = ['reading', 'drafted', 'finishing', 'done'];
 
 // トモリのひとこと：いちばん先にやることを1つだけ。急かさず、足元を照らす。
@@ -43,7 +43,7 @@ async function refreshUsage() {
   const s = await aiSettings();
   const m = await monthUsage();
   const chip = $('#usage-chip');
-  if (!s.apiKey) { chip.textContent = '練習モード（0円）'; chip.className = 'usage-chip'; return; }
+  if (!s.apiKey) { chip.textContent = (await db.getKV('aiRoute', 'claude')) === 'claude' ? 'Claudeで聞く（0円）' : '練習モード（0円）'; chip.title = 'AIのキーを入れていないので、APIの料金はかかりません'; chip.className = 'usage-chip'; return; }
   const ratio = m.yen / s.cap;
   chip.textContent = `今月 約${Math.round(m.yen).toLocaleString()}円 ／ 上限 ${s.cap.toLocaleString()}円`;
   chip.className = 'usage-chip' + (ratio >= 0.9 ? ' red' : ratio >= 0.7 ? ' yellow' : '');
@@ -81,7 +81,7 @@ async function renderDesk() {
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
     <div class="stats">
       ${LANES.filter(st => st !== 'done').map(st => `<div class="stat st-${st}"><b>${count(st)}</b><span>${STATUS[st]}</span></div>`).join('')}
-      <div class="stat money"><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '練習モード'}</span></div>
+      <div class="stat money"><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '今月のAI代（キーなし）'}</span></div>
     </div>
   </div>
   ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
@@ -213,6 +213,7 @@ function pickNames(names, numberCount) {
       ${numberCount ? `<p class="note">番号・メール・電話番号らしきもの ${numberCount}件は、自動で［番号］などに置き換えます。</p>` : ''}
       <div class="row end"><button class="ghost" data-a="no">やめる</button><button class="primary" data-a="yes">この内容で鍵をかける</button></div>`;
     document.body.appendChild(d); d.showModal();
+    d.addEventListener('cancel', () => { d.remove(); resolve(null); });
     d.onclick = e => {
       const a = e.target.dataset?.a; if (!a) return;
       if (a === 'no') { d.close(); d.remove(); return resolve(null); }
@@ -231,7 +232,7 @@ async function applyResults(paper, results) {
   paper.status = 'drafted'; paper.updatedAt = new Date().toISOString(); delete paper.batchId; delete paper.practice;
   await db.put('papers', paper);
   await karte(paper.id, AI_WHO, `内容へのコメント下書きを${results.length}章ぶん用意しました。`);
-  flyIn('下読みが終わりました');
+  flyIn('コメント下書きができました');
 }
 
 async function checkBatches(manual = false) {
@@ -358,6 +359,7 @@ async function renderPaper(id) {
     let cur = text; d.querySelector('pre').textContent = cur;
     d.querySelectorAll('[name=tone]').forEach(r => r.onchange = () => { cur = r.value === 'soft' ? soft : text; d.querySelector('pre').textContent = cur; });
     document.body.appendChild(d); d.showModal();
+    d.addEventListener('cancel', () => d.remove());
     d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') navigator.clipboard.writeText(cur);
       if (a === 'print') { // 端末の中で1枚に整えて、印刷の画面を開く（「PDFに保存」を選べばPDFになる）
         const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0'; document.body.appendChild(f);
@@ -635,9 +637,34 @@ async function renderSettings() {
     $('#s-voice-try').onclick = () => speak('こんにちは、トモリです。服薬セルフマネジメントの論文、はじめにの章です。問いと目的が一文にまとまっていて、読み手が迷いません。', null, { voice: pickVoice({ localOnly: loc.checked, name: sel.value }), rate: Number(rate.value), test: true });
     $('#s-voice-stop').onclick = stopSpeak;
   }
-  if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); renderSettings(); } catch {} };
-  $('#s-add').onclick = async () => { const bb = await book(); addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); renderSettings(); };
-  view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); bb.entries.splice(+x.dataset.del, 1); await db.setKV('nameBook', bb); renderSettings(); });
+  { // はじめに決めるのは2つだけ（呼び名・AIの聞き方）。ほかは「くわしい設定」に畳む。はじめてのときは閉じておく。
+    const sec = view.querySelector('.settings'), cards = [...sec.querySelectorAll(':scope > .card')];
+    const by = t => cards.find(c => c.querySelector('h3')?.textContent.includes(t));
+    const first = !(await db.getKV('setupDone', false));
+    const top = [by('呼び名'), by('AIの聞き方')].filter(Boolean);
+    const more = document.createElement('details'); more.className = 'more-settings'; more.open = !first;
+    more.innerHTML = '<summary>くわしい設定（あとからでも変えられます）</summary>';
+    cards.filter(c => !top.includes(c)).forEach(c => more.appendChild(c));
+    const saveRow = $('#s-save').closest('.row');
+    if (first) { const intro = document.createElement('div'); intro.className = 'card first-intro'; intro.innerHTML = '<b>ようこそ。</b>はじめに決めるのは、下の2つだけです。どちらもそのままで大丈夫なら、「保存してはじめる」を押してください。ほかの設定は、あとからいつでも変えられます。'; sec.insertBefore(intro, sec.querySelector('.card')); $('#s-save').textContent = '保存してはじめる'; }
+    top.forEach(c => sec.insertBefore(c, saveRow)); sec.insertBefore(more, saveRow);
+    sec.dataset.first = first ? '1' : '';
+  }
+  // 鍵帳やフォルダをさわって描き直しても、保存前の入力が消えないようにする
+  const redrawKeep = async () => {
+    const vals = [...view.querySelectorAll('input[id], select[id], textarea[id]')].filter(e => !['s-real', 'file'].includes(e.id) && e.type !== 'file').map(e => [e.id, e.type === 'checkbox' ? e.checked : e.value, e.type]);
+    const radios = [...view.querySelectorAll('input[type=radio]:checked')].map(r => [r.name, r.value]);
+    const labels0 = [...view.querySelectorAll('[data-label]')].map(i => [i.dataset.label, i.value]);
+    const open = !!view.querySelector('.more-settings')?.open;
+    await renderSettings();
+    for (const [id, v, t] of vals) { const e = document.getElementById(id); if (!e) continue; if (t === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('input')); }
+    for (const [n, v] of radios) { const r = view.querySelector(`input[type=radio][name="${n}"][value="${v}"]`); if (r) r.checked = true; }
+    for (const [k, v] of labels0) { const i = view.querySelector(`[data-label="${k}"]`); if (i) i.value = v; }
+    if (open && view.querySelector('.more-settings')) view.querySelector('.more-settings').open = true;
+  };
+  if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); redrawKeep(); } catch {} };
+  $('#s-add').onclick = async () => { const bb = await book(); addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); redrawKeep(); };
+  view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); bb.entries.splice(+x.dataset.del, 1); await db.setKV('nameBook', bb); redrawKeep(); });
   $('#s-save').onclick = async () => {
     await db.snapshot('設定を変える前の控え');
     await db.setKV('apiKey', $('#s-key').value.trim());
@@ -655,7 +682,8 @@ async function renderSettings() {
     const nl = {}; view.querySelectorAll('[data-label]').forEach(i => nl[i.dataset.label] = i.value.trim() || DEFAULT_LABELS[i.dataset.label]);
     await db.setKV('labels', nl);
     await db.setKV('setupDone', true);
-    refreshUsage(); alert('保存しました');
+    refreshUsage(); flyIn('保存しました');
+    if (view.querySelector('.settings')?.dataset.first) location.hash = '#desk'; else renderSettings();
   };
 }
 
@@ -670,7 +698,7 @@ async function route() {
   stopSpeak();
   const h = location.hash || '#desk';
   $('#back-btn').hidden = h === '#desk';
-  document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', h.startsWith(a.getAttribute('href'))));
+  document.querySelectorAll('.nav a').forEach(a => { const here = h.startsWith(a.getAttribute('href')) || (a.getAttribute('href') === '#rooms' && h.startsWith('#room/')) || (a.getAttribute('href') === '#desk' && h.startsWith('#paper/')); a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (h.startsWith('#paper/')) return renderPaper(h.slice(7));
   if (h === '#review') return renderReviewRoom();
   if (h === '#help') return (await import('./help.js')).renderHelp(view);

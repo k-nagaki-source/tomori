@@ -1,7 +1,7 @@
 /* Tomori：生成りの白地・くすんだ緑・灯の橙。光沢・グラデーションは使わない */
 :root {
   --kinari: #F6F1E7; --paper: #FBF8F2; --green: #7A8B6F; --green-d: #4F5D47; --green-l: #E3E8DC;
-  --akari: #E08A3C; --akari-l: #F7E3CF; --sumi: #2E2B28; --line: #3A3631; --mute: #7d766c; --edge: #E2DACB;
+  --akari: #E08A3C; --akari-l: #F7E3CF; --sumi: #2E2B28; --line: #3A3631; --mute: #665f56; --akari-d: #9c5718; --red-d: #9E3A26; --edge: #E2DACB;
   --yellow: #E9C46A; --red: #C8553D;
   font-family: "Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", "Noto Sans JP", sans-serif;
 }
@@ -83,7 +83,7 @@ mark { background: var(--akari-l); color: var(--sumi); padding: 0 .2em; border-r
 .karte time { display: block; font-size: .75rem; color: var(--mute); }
 .karte b { margin-right: .5em; }
 .karte .next { font-size: .88rem; color: var(--green-d); }
-.karte .share { font-size: .72rem; border: 1px solid var(--akari); color: var(--akari); border-radius: 5px; padding: 0 .3em; margin-left: .4em; }
+.karte .share { font-size: .72rem; border: 1px solid var(--akari); color: var(--akari-d); border-radius: 5px; padding: 0 .3em; margin-left: .4em; }
 
 /* 書類の山メーター */
 .pile { display: flex; align-items: flex-end; gap: .5em; font-size: .82rem; color: var(--mute); }
@@ -99,7 +99,7 @@ dialog::backdrop { background: rgba(46, 43, 40, .35); }
 .cost-dialog table { border-collapse: collapse; width: 100%; font-size: .92rem; }
 .cost-dialog th { text-align: left; color: var(--mute); font-weight: normal; padding: .3em .8em .3em 0; white-space: nowrap; vertical-align: top; }
 .cost-dialog td { padding: .3em 0; }
-.cost-dialog td b { font-size: 1.2rem; color: var(--akari); }
+.cost-dialog td b { font-size: 1.2rem; color: var(--akari-d); }
 .warn { color: var(--red); font-weight: 600; }
 pre.preview, pre.report { white-space: pre-wrap; background: #fff; border: 1px solid var(--edge); border-radius: 8px; padding: .7em; max-height: 40vh; overflow: auto; font-size: .82rem; }
 
@@ -207,7 +207,7 @@ code { background: var(--green-l); border-radius: 4px; padding: 0 .3em; }
 @media (max-width: 820px) { .stats { width: 100%; } .stat { flex: 1 1 40%; min-width: 0; } }
 
 /* ---- 全部入りの試作：部屋 ---- */
-.sample { display: inline-block; font-size: .72rem; font-weight: 600; color: var(--akari); border: 1px solid var(--akari); border-radius: 6px; padding: 0 .4em; margin: 0 .2em; vertical-align: middle; }
+.sample { display: inline-block; font-size: .72rem; font-weight: 600; color: var(--akari-d); border: 1px solid var(--akari); border-radius: 6px; padding: 0 .4em; margin: 0 .2em; vertical-align: middle; }
 .proto { background: var(--akari-l); border-radius: 10px; padding: .5em .8em; font-size: .86rem; color: #6b4a2a; }
 .rooms-hub { max-width: 1000px; margin: 0 auto; }
 .hub-head { display: flex; gap: 1em; align-items: center; margin-bottom: 1em; }
@@ -293,7 +293,7 @@ input[type=date] { width: auto; min-width: 9.5em; cursor: pointer; caret-color: 
 .hint-views { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0; }
 .hint-card { margin-top: 12px; }
 .hint-body h4 { margin: 14px 0 2px; color: var(--green-d, #4F5D47); }
-.hint-body sup { color: var(--akari); font-weight: 600; }
+.hint-body sup { color: var(--akari-d); font-weight: 600; }
 ol.hint-src, ul.hint-src { margin: 4px 0; padding-left: 1.6em; font-size: .9em; }
 p.hint-src { margin: 12px 0 0; }
 
@@ -349,9 +349,10 @@ p.hint-src { margin: 12px 0 0; }
 .rv-mk { display: inline-flex; gap: 4px; flex: none; }
 .rv-mk .mk { width: 2.3em; height: 2.3em; padding: 0; border-radius: 50%; border: 1.5px solid var(--edge); background: transparent; font-size: 1rem; line-height: 1; color: var(--mute); }
 .rv-mk .mk.on { color: #fff; border-color: transparent; }
-.rv-mk .mk-o.on { background: var(--green, #7A8B6F); }
+.rv-mk .mk-d.on { color: var(--sumi); }
+.rv-mk .mk-o.on { background: var(--green-d); }
 .rv-mk .mk-d.on { background: var(--akari); }
-.rv-mk .mk-x.on { background: #b0412e; }
+.rv-mk .mk-x.on { background: var(--red-d); }
 .rv-note { width: 100%; margin-top: .3em; font-size: .9rem; }
 .ph-tabs { flex-wrap: wrap; gap: 4px; margin-bottom: .5em; }
 .phrase.two { grid-template-columns: 1fr 1fr; }
@@ -374,3 +375,24 @@ dialog.letter h3 { margin: 0 0 .5em; }
 .second-list li { padding: .25em 0; }
 .fc-st.add { background: var(--akari-l); color: #8a5a1e; }
 .second-bar { margin-top: 1em; }
+
+/* v1.17 読みやすさと、スマホでの押しやすさ（点検会 第2便） */
+.warn { color: var(--red-d); }
+.fc-st.unk { color: #7a2f20; }
+:focus-visible { outline: 2px solid var(--green-d); outline-offset: 2px; }
+.top { padding-top: max(.5em, env(safe-area-inset-top)); padding-left: max(1em, env(safe-area-inset-left)); padding-right: max(1em, env(safe-area-inset-right)); }
+body { padding-bottom: env(safe-area-inset-bottom); }
+.nav a[aria-current=page] { font-weight: 600; }
+.more-settings > summary { cursor: pointer; padding: .6em 0; color: var(--green-d); font-weight: 600; }
+.first-intro { border-left: 4px solid var(--akari); }
+@media (max-width: 820px) {
+  input, select, textarea { font-size: 16px; }            /* 16px未満だと、iPhoneはさわったとき画面を拡大する */
+  button, .filebtn { min-height: 44px; }
+  button.small, a.small { min-height: 38px; padding: .35em .85em; font-size: .88rem; display: inline-flex; align-items: center; }
+  .rv-mk .mk { width: 2.75em; height: 2.75em; }
+  .top { position: static; }                                 /* メニューが2段になるので、貼りつけない */
+  .nav { overflow: visible; flex-wrap: wrap; gap: .1em .2em; }
+  .nav a { padding: .45em .6em; font-size: .9rem; }
+  .pane.right { display: block; }                            /* スマホでも「調べ物の窓」を下に出す */
+}
+[hidden] { display: none !important; }

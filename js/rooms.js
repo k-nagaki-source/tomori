@@ -12,15 +12,15 @@ const SAMPLE = '<span class="sample">見本</span>';
 const proto = text => `<p class="proto">🛠 試作：${text}</p>`;
 
 export const ROOMS = [
-  { id: 'hint', icon: '💡', name: '先回りのヒント', stage: '第二弾', line: '世界中のウェブから、いろいろな見方の気づきを出典つきで' },
-  { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '第二弾', line: '文献が本当にあるか、数字の出どころを確かめる' },
-  { id: 'terms', icon: '📖', name: '専門用語辞書', stage: '第二弾', line: '論文の中の言葉を長押しで、意味・英語・使い方' },
-  { id: 'growth', icon: '🌱', name: '学生の成長ノート', stage: '第二弾', line: '学生ごとに、指摘と変化を並べて見る' },
-  { id: 'eiyaku', icon: '🌐', name: '英訳の部屋', stage: '第三弾', line: '学術英語の下訳と、投稿先のAIルールの確認' },
-  { id: 'kaken', icon: '📝', name: '科研費の部屋', stage: '第三弾', line: '申請書の骨組みを、自分の言葉で組み立てる' },
-  { id: 'scale', icon: '📏', name: '尺度づくりの部屋', stage: '第三弾', line: '尺度開発の手順を、一歩ずつ記録する' },
-  { id: 'ethics', icon: '🤝', name: '倫理審査と同意', stage: '候補', line: '提出書類の点検と、学生への同意の案内文' },
-  { id: 'news', icon: '📬', name: '新着論文のお知らせ', stage: '候補', line: '週に1回、関心の言葉で新しい論文を日本語で' },
+  { id: 'hint', icon: '💡', name: '先回りのヒント', stage: '', line: '世界中のウェブから、いろいろな見方の気づきを出典つきで' },
+  { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '', line: '文献が本当にあるか、数字の出どころを確かめる' },
+  { id: 'terms', icon: '📖', name: '専門用語辞書', stage: '', line: '論文の中の言葉を長押しで、意味・英語・使い方' },
+  { id: 'growth', icon: '🌱', name: '学生の成長ノート', stage: '', line: '学生ごとに、指摘と変化を並べて見る' },
+  { id: 'eiyaku', icon: '🌐', name: '英訳の部屋', stage: '準備中', line: '学術英語の下訳と、投稿先のAIルールの確認' },
+  { id: 'kaken', icon: '📝', name: '科研費の部屋', stage: '', line: '申請書の骨組みを、自分の言葉で組み立てる' },
+  { id: 'scale', icon: '📏', name: '尺度づくりの部屋', stage: '', line: '尺度開発の手順を、一歩ずつ記録する' },
+  { id: 'ethics', icon: '🤝', name: '倫理審査と同意', stage: '', line: '提出書類の点検と、学生への同意の案内文' },
+  { id: 'news', icon: '📬', name: '新着論文のお知らせ', stage: '準備中', line: '週に1回、関心の言葉で新しい論文を日本語で' },
 ];
 
 export async function renderRooms(view) {
@@ -28,7 +28,7 @@ export async function renderRooms(view) {
   view.innerHTML = `<section class="rooms-hub">
     <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>部屋</h2>
       <p class="note">ひとつのアプリの中に、部屋が増えていきます。いまは試作なので、まだ中身が育っていない部屋は「見本」で画面と動きだけ見られます。</p></div></div>
-    <div class="room-grid">${ROOMS.map(r => `<a class="room-card" href="#room/${r.id}"><span class="room-ic">${r.icon}</span><b>${r.name}</b><small>${r.line}</small><em class="stage">${r.stage}</em></a>`).join('')}</div>
+    <div class="room-grid">${ROOMS.map(r => `<a class="room-card" href="#room/${r.id}"><span class="room-ic">${r.icon}</span><b>${r.name}</b><small>${r.line}</small>${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</a>`).join('')}</div>
   </section>`;
 }
 
@@ -36,7 +36,7 @@ export async function renderRoom(view, id) {
   window.__TOMORI_ROOM = 'room-' + id;
   const r = ROOMS.find(x => x.id === id);
   if (!r) { location.hash = '#rooms'; return; }
-  view.innerHTML = `<section class="narrow room"><a href="#rooms" class="back">← 部屋の一覧</a><h2>${r.icon} ${r.name} <em class="stage">${r.stage}</em></h2><div id="room-body"></div></section>`;
+  view.innerHTML = `<section class="narrow room"><a href="#rooms" class="back">← 部屋の一覧</a><h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
   const body = $('#room-body', view);
   await ({ hint, lookup, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
 }

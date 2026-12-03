@@ -35,7 +35,7 @@ export async function openLetter() {
       ? `<iframe src="https://drive.google.com/file/d/${i.id}/preview" allow="autoplay; fullscreen" allowfullscreen title="ビデオレター"></iframe>`
       : `<video src="${LOCAL_TEST}" poster="${LOCAL_POSTER}" playsinline controls></video>`}</div>
     <p class="note">${i.id ? '動画が出ないときは、この端末でGoogleドライブにログインしているか確かめてください。' : 'このPCの中のテスト用の動画です（公開したアプリには入りません）。'}　音が出ます。</p>
-    <div class="row end"><button type="button" class="primary" data-a="close">とじる</button></div>`;
+    <div class="row end"><button type="button" class="primary" data-a="close">閉じる</button></div>`;
   document.body.appendChild(d); d.showModal();
   const close = async () => { d.querySelector('.letter-body').innerHTML = ''; d.close(); d.remove(); await db.setKV('letterSeen', true); };
   d.querySelector('[data-a=close]').onclick = close;
