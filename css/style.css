@@ -428,3 +428,8 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 .cmp-asks li { display: flex; justify-content: space-between; gap: .6em; align-items: center; padding: .3em 0; border-bottom: 1px dashed var(--edge); }
 .cmp-gone li { margin: .3em 0; }
 .cmp-link { text-decoration: none; border: 1.5px solid var(--akari); border-radius: 10px; color: var(--akari-d); background: var(--paper); }
+
+/* v1.20 点検会 第2回の直し */
+.cmp-plus { color: var(--green-d); font-weight: 700; margin-right: .15em; }
+.cmp-added { border-bottom-style: dashed; }
+label.noai { font-size: .8rem; margin: 0; white-space: nowrap; }

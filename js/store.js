@@ -80,7 +80,9 @@ export async function loadDump(data) {
   const db = await open();
   const curKv = await all('kv');
   const incoming = new Set((data.kv || []).map(r => r.id));
-  const keep = curKv.filter(r => KEEP_ALWAYS.includes(r.id) || String(r.id).startsWith('usageLog-') || (r.id === 'nameBook' && !incoming.has('nameBook')));
+  // 外へ出す控えに入れていない項目（査読の部屋のもの・呼び名・手紙・CiNiiのID・鍵帳）は、読み込む控えに無ければ、いまのものを残す
+  const KEEP_IF_MISSING = ['nameBook', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'letterSeen', 'ciniiAppId', 'researchmapId', 'fx', 'aiRoute', 'voiceName', 'voiceRate', 'voiceLocalOnly', 'voiceOnlineOk'];
+  const keep = curKv.filter(r => KEEP_ALWAYS.includes(r.id) || String(r.id).startsWith('usageLog-') || (KEEP_IF_MISSING.includes(r.id) && !incoming.has(r.id)));
   if (data.kv) data = { ...data, kv: [...data.kv.filter(r => !keep.some(k => k.id === r.id)), ...keep] };
   for (const s of Object.keys(data)) {
     if (!STORES.includes(s) || s === 'backups') continue;

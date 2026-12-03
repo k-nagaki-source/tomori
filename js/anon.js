@@ -10,7 +10,7 @@ function letter(n) { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s 
 // 鍵帳 = { entries: [{ real, alias, kind }] }
 export function nextAlias(book, kind, labels = DEFAULT_LABELS) {
   const base = labels[kind] || DEFAULT_LABELS[kind] || '関係者';
-  const used = new Set(book.entries.map(e => e.alias));
+  const used = new Set([...book.entries.map(e => e.alias), ...(book.retired || [])]); // 外した人の仮名は、別の人に使い回さない（古い論文が別人の名前で出ないように）
   for (let i = 0; ; i++) { const a = base + letter(i); if (!used.has(a)) return a; }
 }
 
@@ -33,6 +33,8 @@ const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // 呼び方（さん・先生など）。姓や名が1文字のとき、また空白なしで登録された名前の前半だけが出てきたときは、これが続く場合だけ伏せる。
 const HON = '(?=[\\s　]*(?:さん|氏|君|くん|ちゃん|様|さま|先生|教授|准教授|講師|助教|師長|所長|院長|主任|看護師|保健師|ら(?![ぁ-ん])))';
+// 姓だけ・名だけの形：後ろが漢字でない、または肩書きが続くときだけ（「山田町」「山田太郎」は別のもの）
+const PART = '(?:(?![一-鿿々])|(?=先生|教授|准教授|講師|助教|師長|所長|院長|主任|看護師|保健師|氏|君|様))';
 const loose = t => [...norm(t)].map(esc).join('[\\s　]*'); // 文字の間の空白（均等割り・全角空白）を許す
 
 // 1人ぶんの「伏せる形」の一覧（長いものから）
@@ -41,7 +43,7 @@ function nameRules(real) {
   const rules = [loose(real)];
   if (parts.length >= 2) {
     const fam = parts[0], given = parts.slice(1).join('');
-    for (const p of [fam, given]) rules.push([...p].length >= 2 ? loose(p) : esc(p) + HON);
+    for (const p of [fam, given]) rules.push([...p].length >= 2 ? loose(p) + PART : esc(p) + HON);
   } else {
     const cs = [...norm(real)];
     // 空白なしで登録された日本語の名前（3〜6文字）：前半の1〜3文字＋呼び方（山田花子 → 山田さん）
@@ -67,7 +69,7 @@ function findHits(text, book) {
   const pos = []; let p = 0; cs.forEach((x, i) => { for (let k = 0; k < x.length; k++) pos[p++] = i; }); pos[p] = cs.length;
   const hits = [];
   const add = (m, label, why) => hits.push({ from: pos[m.index], to: pos[m.index + m[0].length], label, why, len: m[0].length });
-  for (const e of book?.entries || []) for (const r of nameRules(e.real)) for (const m of c.matchAll(new RegExp(r, 'g'))) if (m[0] && !(r.endsWith(HON) && /[一-鿿々]/.test(c[m.index - 1] || ''))) add(m, e.alias, `${e.alias}の本名（${[...m[0]].length}文字）`);
+  for (const e of book?.entries || []) for (const r of nameRules(e.real)) for (const m of c.matchAll(new RegExp(r, 'g'))) if (m[0] && !((r.endsWith(HON) || r.endsWith(PART)) && /[一-鿿々]/.test(c[m.index - 1] || ''))) add(m, e.alias, `${e.alias}の本名（${[...m[0]].length}文字）`);
   for (const pt of PATTERNS) for (const m of c.matchAll(pt.re)) { if (pt.ok && !pt.ok(c[m.index - 1] || '', c[m.index + m[0].length] || '')) continue; add(m, pt.label, pt.why); }
   // 長いものを先に取り、重なるものは捨てる
   hits.sort((a, b) => b.len - a.len || a.from - b.from);
@@ -117,7 +119,8 @@ export function suspects(text, book) {
     if (/^[ぁ-ん]+$/.test(m[1]) && /[ぁ-ん]/.test(c[m.index - 1] || '')) continue; // 「…のような病院」などは除く
     out.add(/^[ぁ-ん]+$/.test(m[1]) && m[1].length > 3 ? m[0].replace(/^[がはをにでとのもへや]/, '') : m[0]); // 「…がひまわり病院」の助詞を落とす
   }
-  return [...out].slice(0, 12);
+  const all = [...out];
+  return all.length > 12 ? [...all.slice(0, 12), `ほか${all.length - 12}件`] : all;
 }
 
 // 論文の表紙などから「名前らしいもの」を拾って、鍵にかける候補を出す

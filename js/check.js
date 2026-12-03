@@ -15,9 +15,12 @@ const HEAD = /^\s*(第[一二三四五六七八九十〇\d０-９]+章.*|[0-9０
 export function splitChapters(text) {
   const lines = text.split(/\r?\n/);
   const chs = [];
+  let inRefs = false; // 文献リストに入ったら、番号つきの文献の行を見出しと取りちがえない
   let cur = { title: '冒頭', lines: [] };
   for (const ln of lines) {
-    if ((HEAD.test(ln) || isRefHead(ln)) && ln.trim().length <= 40) {
+    const refHead = isRefHead(ln);
+    if ((refHead || (!inRefs && HEAD.test(ln))) && ln.trim().length <= 40) {
+      inRefs = refHead;
       if (cur.lines.join('').trim()) chs.push(cur);
       cur = { title: ln.trim(), lines: [] };
     } else cur.lines.push(ln);

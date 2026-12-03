@@ -187,8 +187,14 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
   assertNotReviewRoom();
   const s = await settings();
 
-  // 見張り：本名・番号が1つでも残っていたら送らない
   const allText = jobs.map(j => j.user).join('\n');
+  // 「AIを使わない」と決めた人（鍵帳の印）の仮名が入っている文は、どの聞き方でも送らない
+  const refused = (book?.entries || []).filter(e => e.noAI && new RegExp(e.alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Z])').test(allText));
+  if (refused.length) {
+    if (!silent) alert(`送るのを止めました。\n${refused.map(e => e.real).join('、')} さんは「AIを使わない」になっています。\nこの論文は、機械チェック（端末の中だけ）とご自分の目で読んでください。\n変えるときは「設定 → 名前の鍵帳」で。`);
+    return silent ? { skipped: true, why: '「AIを使わない」の人の文が入っているため' } : null;
+  }
+  // 見張り：本名・番号が1つでも残っていたら送らない
   const leaks = guard(allText, book || { entries: [] });
   if (leaks.length && silent) return { skipped: true, why: '名前らしい言葉が残っているため' };
   if (leaks.length) {

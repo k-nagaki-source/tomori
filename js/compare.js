@@ -9,7 +9,8 @@ import { owlSVG, glow } from './owl.js';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const sentences = t => (t || '').split(/\r?\n/).flatMap(l => l.match(/[^。．！？]*[。．！？]+|[^。．！？]+$/g) || []).map(x => x.trim()).filter(Boolean);
 const key = s => s.normalize('NFKC').replace(/[\s　、，,]/g, '');
-const grams = s => { const k = key(s), g = new Set(); for (let i = 0; i + 2 <= k.length; i++) g.add(k.slice(i, i + 2)); return g; };
+const G = new Map();
+const grams = s => { let g = G.get(s); if (g) return g; const k = key(s); g = new Set(); for (let i = 0; i + 2 <= k.length; i++) g.add(k.slice(i, i + 2)); if (G.size > 20000) G.clear(); G.set(s, g); return g; };
 const similar = (a, b) => { const A = grams(a), B = grams(b); if (!A.size || !B.size) return 0; let n = 0; for (const x of A) if (B.has(x)) n++; return (2 * n) / (A.size + B.size); };
 
 // 文の並びをくらべる（共通する文の、いちばん長い並びを見つける）
@@ -51,9 +52,10 @@ export async function renderCompare(view, id) {
   if (!cur) { location.hash = '#desk'; return; }
   const book = await db.getKV('nameBook', { entries: [] });
   const show = t => unmask(t || '', book);
-  const others = (await db.all('papers')).filter(p => p.id !== cur.id && p.alias === cur.alias).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const named = /未登録/.test(cur.alias || '') ? false : true; // 書いた人が未登録の論文どうしは、同じ人とみなさない
+  const others = (await db.all('papers')).filter(p => named && p.id !== cur.id && p.alias === cur.alias).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   const older = others.filter(p => (p.createdAt || '') <= (cur.createdAt || ''));
-  let prev = others.find(p => p.id === cur.prevId) || older[0] || null;
+  let prev = others.find(p => p.id === cur.prevId) || older[0] || others[0] || null;
 
   const draw = async () => {
     if (!prev) {
@@ -66,7 +68,7 @@ export async function renderCompare(view, id) {
     const asks = prevKarte.flatMap(k => [...(k.what || '').split(/\n/), ...(k.next || '').split(/\n/)]).map(x => x.trim()).filter(x => x.length >= 4);
     const byCh = new Map(); for (const x of d.out) { if (!byCh.has(x.no)) byCh.set(x.no, { title: x.ch, items: [] }); byCh.get(x.no).items.push(x); }
     const touched = d.changed + d.added;
-    const head = touched ? `前の稿から、<b>${touched}か所</b>に手が入っています。${d.changed ? `直したところ ${d.changed}・` : ''}${d.added ? `新しく書いたところ ${d.added}` : ''}${d.gone ? `・なくしたところ ${d.gone}` : ''}` : '前の稿と、文はほとんど同じです。';
+    const head = touched ? `前の稿から、<b>${touched}か所</b>に手が入っています。${d.changed ? `直したところ ${d.changed}・` : ''}${d.added ? `新しく書いたところ ${d.added}` : ''}${d.gone ? `・今の稿にない文 ${d.gone}` : ''}` : d.gone ? `新しく書いた文はありませんが、前の稿にあった文が <b>${d.gone}</b> なくなっています（下の「今の稿にない文」）。` : '前の稿と、文はほとんど同じです。';
     view.innerHTML = `<section class="compare">
       <a href="#paper/${cur.id}" class="back">← 論文の部屋</a>
       <h2>🔁 稿をくらべる <small>${esc(show(cur.alias))}</small></h2>
@@ -77,16 +79,16 @@ export async function renderCompare(view, id) {
         <ul class="cmp-asks">${asks.map((a, i) => `<li><span>${esc(show(a))}</span><button type="button" class="small" data-grew="${i}">✓ 直っていた</button></li>`).join('')}</ul></div>` : ''}
       <div class="cmp-legend"><span class="cmp-changed">直した</span><span class="cmp-added">新しく書いた</span><label class="row"><input type="checkbox" id="cmp-only"> 手が入ったところだけ見る</label></div>
       ${[...byCh.values()].map(c => { const n = c.items.filter(x => x.kind !== 'same').length; return `<div class="card cmp-ch ${n ? '' : 'quiet'}"><h3>${esc(c.title)} ${n ? `<small class="cmp-n">${n}か所</small>` : '<small class="note">変わりなし</small>'}</h3>
-        <div class="cmp-text">${c.items.map(x => x.kind === 'same' ? `<span class="cmp-same">${esc(show(x.s))}</span>` : x.kind === 'changed' ? `<span class="cmp-changed" tabindex="0">${esc(show(x.s))}<small class="cmp-before">前：${esc(show(x.before))}</small></span>` : `<span class="cmp-added">${esc(show(x.s))}</span>`).join('')}</div></div>`; }).join('')}
-      ${d.removed.length ? `<details class="card"><summary><b>なくした文 ${d.removed.length}</b> <small class="note">（前の稿にあって、今の稿にない文）</small></summary><ul class="cmp-gone">${d.removed.map(x => `<li><small class="note">${esc(x.ch)}</small> ${esc(show(x.s))}</li>`).join('')}</ul></details>` : ''}
+        <div class="cmp-text">${c.items.map(x => x.kind === 'same' ? `<span class="cmp-same">${esc(show(x.s))}</span>` : x.kind === 'changed' ? `<span class="cmp-changed">${esc(show(x.s))}<small class="cmp-before">前：${esc(show(x.before))}</small></span>` : `<span class="cmp-added"><b class="cmp-plus" aria-label="新しく書いた">＋</b>${esc(show(x.s))}</span>`).join('')}</div></div>`; }).join('')}
+      ${d.removed.length ? `<details class="card"><summary><b>今の稿にない文 ${d.removed.length}</b> <small class="note">（前の稿にあった文。削った・まとめた・書きかえた、など）</small></summary><ul class="cmp-gone">${d.removed.map(x => `<li><small class="note">${esc(x.ch)}</small> ${esc(show(x.s))}</li>`).join('')}</ul></details>` : ''}
     </section>`;
     if (touched) glow(view.querySelector('#cmp-sum'));
     const sel = view.querySelector('#cmp-prev');
     if (sel) sel.onchange = async () => { prev = others.find(p => p.id === sel.value); cur.prevId = prev.id; await db.put('papers', cur); draw(); };
     view.querySelector('#cmp-only').onchange = e => view.querySelector('.compare').classList.toggle('only', e.target.checked);
     view.querySelectorAll('[data-grew]').forEach(b => b.onclick = async () => {
-      const text = `前に伝えた「${asks[b.dataset.grew].slice(0, 40)}」が、直っていた`;
-      await db.put('karte', { id: db.uid(), paperId: cur.id, at: new Date().toISOString(), who: 'teacher', what: '前の稿とくらべて確かめました。', grew: text, share: true });
+      const text = `「${asks[b.dataset.grew]}」に、自分で手を入れて直せました`;
+      await db.put('karte', { id: db.uid(), paperId: cur.id, at: new Date().toISOString(), who: 'teacher', what: '', grew: text, share: true, fromCompare: true });
       b.disabled = true; b.textContent = '✓ カルテに書きました'; glow(b.closest('li'));
     });
   };
