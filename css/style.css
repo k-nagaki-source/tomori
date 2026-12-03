@@ -407,3 +407,24 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 .grow-grew { background: var(--green-l); border-radius: 10px; padding: .5em .8em; }
 .grow-rep { background: var(--akari-l); border-radius: 10px; padding: .5em .8em; }
 #stg { width: auto; font-size: .85rem; padding: .2em .4em; }
+
+/* v1.19 稿をくらべる */
+.compare { max-width: 900px; margin: 0 auto; padding: 1em; }
+.cmp-head { display: flex; gap: .8em; align-items: flex-start; border-left: 4px solid var(--akari); }
+.cmp-head p { margin: .2em 0; }
+.cmp-head select { width: auto; }
+.cmp-legend { display: flex; gap: .8em; align-items: center; flex-wrap: wrap; margin: 0 0 .8em; font-size: .88rem; }
+.cmp-legend span { padding: .05em .6em; border-radius: 6px; }
+.cmp-text { line-height: 2.1; }
+.cmp-same { color: var(--mute); }
+.cmp-changed { background: var(--akari-l); border-bottom: 2px solid var(--akari); border-radius: 3px; position: relative; cursor: help; }
+.cmp-added { background: var(--green-l); border-bottom: 2px solid var(--green); border-radius: 3px; }
+.cmp-before { display: block; font-size: .82rem; color: var(--mute); background: #fff; border: 1px dashed var(--edge); border-radius: 6px; padding: .1em .5em; margin: .15em 0 .3em; line-height: 1.6; }
+.cmp-n { color: var(--akari-d); font-weight: 600; }
+.cmp-ch.quiet { opacity: .75; }
+.compare.only .cmp-same { display: none; }
+.compare.only .cmp-ch.quiet { display: none; }
+.cmp-asks { list-style: none; padding: 0; margin: 0; }
+.cmp-asks li { display: flex; justify-content: space-between; gap: .6em; align-items: center; padding: .3em 0; border-bottom: 1px dashed var(--edge); }
+.cmp-gone li { margin: .3em 0; }
+.cmp-link { text-decoration: none; border: 1.5px solid var(--akari); border-radius: 10px; color: var(--akari-d); background: var(--paper); }

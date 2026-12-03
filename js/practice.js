@@ -108,6 +108,15 @@ Lorig, K. R., & Holman, H. R. (2003). Self-management education: History, defini
 高瀬架空子（2020）．地域生活支援と尺度開発．架空精神看護学雑誌，29（2），30-38．
 `;
 
+// 練習の「前の稿」（初稿）。いまの卒論とくらべると、直したところ・新しく書いたところが見える。
+const SOTSURON_PREV = SOTSURON
+  .replace('地域で暮らす統合失調症のある人の服薬セルフマネジメントを支える訪問看護師の関わりを明らかにする。\n\n研究方法', '訪問看護師がどのように関わっているかを調べる。\n\n研究方法')
+  .replace('セルフマネジメントとは、病気とともに暮らす人が、自分の生活を自分で整えていく力のことである(Lorig & Holman, 2003）。', 'セルフマネジメントは大切である。')
+  .replace(/4．倫理的配慮\n[^\n]*\n/, '')
+  .replace(/【待つ】では、[^\n]*\n/, '')
+  .replace('一方、大森（2021）は、支援者が先回りしすぎると本人の力を弱めると指摘している。\n', '')
+  .replace('訪問看護師は、本人が自分で整える力を信じて関わっていたと考えられる。', '訪問看護師はよく関わっていた。');
+
 const COMMENT_1 = `【練習セットの見本です。本物のAIの答えではありません】
 
 **よいところ**
@@ -153,15 +162,18 @@ export async function loadPractice() {
     const text = mask(protectAliases(raw, labels), book);
     return { id: db.uid(), alias: ent[author].alias, title, mode, status, text, chapters: splitChapters(text), mech: mechanicalCheck(text), comments: {}, createdAt: ago(createdDaysAgo), practice0: true };
   };
+  const p0 = make(SOTSURON_PREV, '青葉 みのり', '卒論・初稿（練習）', 'thesis', 'done', 24);
   const p1 = make(SOTSURON, '青葉 みのり', '卒論・服薬セルフマネジメント（練習）', 'thesis', 'drafted', 9);
+  p1.prevId = p0.id; p1.stage = 'mid';
   const p2 = make(SHURON, '桐谷 航', '修論・自己評価尺度（練習）', 'grad', 'reading', 2);
   const no = (p, t) => p.chapters.find(c => c.title.includes(t))?.no;
   if (no(p1, 'はじめに')) p1.comments[no(p1, 'はじめに')] = COMMENT_1;
   if (no(p1, '考察')) p1.comments[no(p1, '考察')] = COMMENT_2;
-  await db.put('papers', p1); await db.put('papers', p2);
+  await db.put('papers', p0); await db.put('papers', p1); await db.put('papers', p2);
 
   const kIds = [];
   const k = async (paperId, daysAgo, who, what, extra = {}) => { const id = db.uid(); kIds.push(id); await db.put('karte', { id, paperId, at: ago(daysAgo), who, what, ...extra }); };
+  await k(p0.id, 23, 'teacher', '研究目的を、一文ではっきり書きましょう。\n倫理的配慮が書かれていません。', { next: '「待つ」関わりの場面を、もう少し具体的に書く', share: true });
   await k(p1.id, 9, 'トモリ', `論文を受け取り、${p1.chapters.length}つの章に分けました。機械チェックで${p1.mech.length}件の気づき。`);
   await k(p1.id, 8, 'teacher', '数字には出典をつけましょう。\n目的と結論が対応しているか、見直しましょう。', { next: '「約6割」「3倍」の出どころを探す', share: true });
   await k(p1.id, 3, 'teacher', '数字には出典をつけましょう。\n「待つ」の場面はとてもよく書けています。', { next: '考察の言いすぎを直す', good: '【待つ】の場面が具体的で、看護師の迷いまで伝わる', ask: '「待つ」と「何もしない」は、どこがちがうと考えますか？', grew: '目的が一文で書けるようになった', share: true });
@@ -180,7 +192,7 @@ export async function loadPractice() {
   }
   let seed = false;
   if (!(await db.getKV('hintSeed', ''))) { seed = true; await db.setKV('hintSeed', '地域で暮らす精神障害のある人のセルフマネジメントを、ウェルビーイングの考え方で支えるプログラム'); }
-  await db.setKV('practiceSet', { at: new Date().toISOString(), papers: [p1.id, p2.id], karte: kIds, names: added, kaken, seed });
+  await db.setKV('practiceSet', { at: new Date().toISOString(), papers: [p0.id, p1.id, p2.id], karte: kIds, names: added, kaken, seed });
   return true;
 }
 

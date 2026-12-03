@@ -267,6 +267,7 @@ async function renderPaper(id) {
   const b = await book();
   const tokens = Math.round(p.text.length * 1.1);
   const kl = await db.karteOf(id);
+  const hasPrev = (await db.all('papers')).some(x => x.id !== p.id && x.alias === p.alias);
   // よく書く言葉：これまでのカルテ（全部の論文）で、先生が2回以上書いた行。端末の中で数えるだけ。
   const cnt = new Map();
   for (const k of await db.all('karte')) {
@@ -282,6 +283,7 @@ async function renderPaper(id) {
     <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <select id="stg" title="稿の段階（AIへの頼み方が変わります）">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === (p.stage || 'first') ? 'selected' : ''}>${v.split('（')[0]}</option>`).join('')}</select>
     <button type="button" class="ghost small" id="radio3">▶ 要点ラジオ（約3分）</button>
+    ${hasPrev ? `<a class="small cmp-link" href="#compare/${p.id}">🔁 前の稿とくらべる</a>` : ''}
     ${pileMeter(tokens)}
   </div>
   <div class="three">
@@ -762,8 +764,9 @@ async function route() {
   stopSpeak();
   const h = location.hash || '#desk';
   $('#back-btn').hidden = h === '#desk';
-  document.querySelectorAll('.nav a').forEach(a => { const here = h.startsWith(a.getAttribute('href')) || (a.getAttribute('href') === '#rooms' && h.startsWith('#room/')) || (a.getAttribute('href') === '#desk' && h.startsWith('#paper/')); a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('.nav a').forEach(a => { const here = h.startsWith(a.getAttribute('href')) || (a.getAttribute('href') === '#rooms' && h.startsWith('#room/')) || (a.getAttribute('href') === '#desk' && (h.startsWith('#paper/') || h.startsWith('#compare/'))); a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (h.startsWith('#paper/')) return renderPaper(h.slice(7));
+  if (h.startsWith('#compare/')) return (await import('./compare.js')).renderCompare(view, h.slice(9));
   if (h === '#review') return renderReviewRoom();
   if (h === '#help') return (await import('./help.js')).renderHelp(view);
   if (h === '#rooms') return renderRooms(view);
