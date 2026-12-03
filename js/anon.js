@@ -119,7 +119,7 @@ export function suspects(text, book) {
     out.add(v + m[2]);
   }
   for (const m of c.matchAll(/([一-鿿々ァ-ヶー]{2,10}|[ぁ-ん]{2,6})(病院|医院|クリニック|診療所|訪問看護ステーション|ステーション|大学|高校|学園|施設|事業所|センター|ホーム)/g)) {
-    if (/^(大学|精神科|総合|一般|地域|当|本|同|各|某|公立|私立|国立|県立|市立|単科|看護|医科|医療|福祉|介護|就労継続支援|就労移行支援|地域活動支援|訪問看護|特別養護老人|グループ|デイケア|保健)+$/.test(m[1])) continue;
+    if (/^(所属|所属する|勤務先の|実習先の|大学|精神科|総合|一般|地域|当|本|同|各|某|公立|私立|国立|県立|市立|単科|看護|医科|医療|福祉|介護|就労継続支援|就労移行支援|地域活動支援|訪問看護|特別養護老人|グループ|デイケア|保健)+$/.test(m[1])) continue;
     if (/^[ぁ-ん]+$/.test(m[1]) && /[ぁ-ん]/.test(c[m.index - 1] || '')) continue; // 「…のような病院」などは除く
     out.add(/^[ぁ-ん]+$/.test(m[1]) && m[1].length > 3 ? m[0].replace(/^[がはをにでとのもへや]/, '') : m[0]); // 「…がひまわり病院」の助詞を落とす
   }
@@ -146,12 +146,14 @@ export function detectCandidates(text, book) {
     }
   }
   // 「〇〇さん」「〇〇先生」などの呼びかけと、施設の名前
+  const notes = [];
   for (const s of suspects(text, book)) {
+    if (/（住所？）$|個人が分かるかもしれません|^ほか\d+件$/.test(s)) { notes.push(s); continue; } // 名前ではない注意は、別に出す
     const v = s.replace(/(さん|氏|君|くん|ちゃん|様|先生|教授|師長|所長|院長)$/, '');
     const isPlace = v === s;
     if (!has(v) && !cands.has(v)) cands.set(v, isPlace ? 'other' : /先生|教授/.test(s) ? 'coresearcher' : 'person');
   }
-  return { names: [...cands].map(([real, kind]) => ({ real, kind })), numberCount: findHits(text, { entries: [] }).keep.length };
+  return { names: [...cands].map(([real, kind]) => ({ real, kind })), numberCount: findHits(text, { entries: [] }).keep.length, notes };
 }
 
 // もう1台の鍵帳を足す。同じ本名は今の仮名にそろえ、仮名がぶつかるときは新しい仮名を付ける。

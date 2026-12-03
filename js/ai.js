@@ -127,10 +127,13 @@ export function splitClaudeAnswer(text, jobs) {
   const urls = [...new Set((text.match(/https?:\/\/[^\s)）」』<>"]+/g) || []).map(u => u.replace(/[。、．，.,]+$/, '')))].map(url => ({ url, title: url }));
   if (jobs.length === 1) return [{ customId: jobs[0].customId, text: text.trim(), sources: urls, found: [], searches: 0 }];
   const out = [];
-  const parts = text.split(/^\s*(?:#+\s*)?[=＝]{2,}\s*([0-9０-９]+)\s*[=＝]{2,}\s*$/m);
-  for (let i = 1; i < parts.length; i += 2) {
-    const n = Number(parts[i].normalize('NFKC')) - 1;
-    if (jobs[n] && parts[i + 1].trim() && !out.some(o => o.customId === jobs[n].customId)) out.push({ customId: jobs[n].customId, text: parts[i + 1].trim() });
+  // 「=== 1 ===」のほか、「**=== 1 ===**」「## === 1 ===」「=== 1 === 要旨」「## 1」「【1】」も区切りとして読む
+  const parts = text.split(/^[ \t]*(?:#{1,4}[ \t]*)?\**[ \t]*(?:[=＝]{2,}[ \t]*([0-9０-９]{1,2})[ \t]*[=＝]{2,}|【([0-9０-９]{1,2})】)[ \t]*\**[^\n]*$/m);
+  for (let i = 1; i + 2 < parts.length + 2; i += 3) { // 区切り1つにつき [番号, 番号（別の形）, 中身]
+    const num = parts[i] || parts[i + 1]; const body = parts[i + 2];
+    if (num == null || body == null) continue;
+    const n = Number(num.normalize('NFKC')) - 1;
+    if (jobs[n] && body.trim() && !out.some(o => o.customId === jobs[n].customId)) out.push({ customId: jobs[n].customId, text: body.trim() });
   }
   if (!out.length) out.push({ customId: jobs[0].customId, text: '（番号の区切りが見つからなかったので、答えをまとめてここに入れました）\n\n' + text.trim() });
   return out;
@@ -158,7 +161,9 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
       </div>`;
     d.querySelector('.preview').textContent = prompt.slice(0, 200000) + (prompt.length > 200000 ? '\n…（つづきは省略して表示）' : '');
     const ta = d.querySelector('textarea'), take = d.querySelector('[data-a=take]');
-    ta.oninput = () => take.disabled = !ta.value.trim();
+    const found = d.querySelector('[data-s=pasted]');
+    const check = () => { take.disabled = !ta.value.trim(); if (jobs.length > 1 && ta.value.trim()) { const n = splitClaudeAnswer(ta.value, jobs).filter(r => !/^（番号の区切りが見つからなかった/.test(r.text)).length; found.textContent = n ? `${jobs.length}つの部分のうち、${n}つが見つかりました。${n < jobs.length ? '足りないぶんは、あとで「残りの章を頼む」から頼めます。答えが途中で切れていないか、Claudeの画面も見てください。' : ''}` : '番号の区切り（=== 1 === など）が見つかりません。このまま受け取ると、ぜんぶが最初の章に入ります。'; } };
+    ta.oninput = check;
     document.body.appendChild(d); d.showModal();
     const done = v => { d.close(); d.remove(); resolve(v); };
     d.addEventListener('click', async e => {
@@ -178,7 +183,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
         if (t === null) { say('このブラウザではボタンで貼れませんでした。下の欄に貼り付けてください。'); ta.focus(); }
         else if (!t.trim()) say('コピーされているものがありません。Claude の答えをコピーしてから押してください。');
         else if (t.trim() === prompt.trim()) say('まだ依頼文がコピーされたままです。Claude の答えをコピーしてから、もう一度押してください。');
-        else { ta.value = t; take.disabled = false; say(`${t.length.toLocaleString()}字を入れました。よければ「答えを受け取る」を押してください。`); }
+        else { ta.value = t; check(); if (jobs.length <= 1) say(`${t.length.toLocaleString()}字を入れました。よければ「答えを受け取る」を押してください。`); }
       }
       if (a === 'no') done(null);
       if (a === 'api') done('api');
