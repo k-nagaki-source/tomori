@@ -90,6 +90,11 @@ export async function renderHelp(view) {
 
     <div class="card"><h3>📖 画面ごとの使い方</h3>
       ${GUIDE.map(([h, href, xs]) => `<details><summary><b>${h}</b></summary><ul>${xs.map(x => `<li>${x}</li>`).join('')}</ul><a class="small" href="${href}">${h === '論文の部屋' ? '今日の机から開く' : 'この画面を開く'}</a></details>`).join('')}
+      <details><summary><b>ラジオの声を、もっと自然にする</b></summary><ul>
+        <li>声は「設定 → 声」で選べて、試し聴きできます。「おまかせ」は、その端末でいちばん自然な声を自動で選びます。</li>
+        <li><b>パソコン</b>：Microsoft Edge で開くと、「Microsoft Nanami Online (Natural)」など人に近い声が無料で使えます（オンラインの声。名前を伏せた文だけを送ります）。Chrome では「Google 日本語」になります。</li>
+        <li><b>iPhone</b>：iPhoneの「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で声を選ぶと、「拡張」などの高品質な声を無料でダウンロードできます（100MB以上になることがあるので Wi-Fi で）。入れたあと Tomori を開き直し、「設定 → 声」の一覧に出てくるか確かめてください。<small class="note">※ この手順はAppleの案内をもとに書いています。入れた声がTomoriの一覧に出るかどうかは、iPhoneの実機ではまだ確かめていません。</small></li>
+        <li>読む文をどこにも送りたくないときは、「端末の中の声だけ使う」にチェックを入れてください。</li></ul></details>
       <details><summary><b>戻りたいとき</b></summary><ul><li>左上の「← 戻る」で、ひとつ前の画面に戻れます。</li><li>左上のトモリを押すと、いつでも今日の机に戻れます。</li><li>データを前の状態に戻したいときは、「控え・修理」の「この時点に戻す」。</li></ul></details>
       <details><summary><b>お金がかかるのは、どこ？</b></summary><ul><li>AIに頼むとき（コメント下書き・科研費のたたき台・先回りのヒント）だけです。毎回、送る前に金額をお見せします。</li><li>機械チェック、名前の鍵、文献の確かめ（Crossref）、関連論文さがし（OpenAlex）、査読の部屋は0円です。</li><li>AIのキーを入れていないあいだは練習モードで、すべて0円です。</li></ul></details>
     </div>

@@ -7,7 +7,7 @@ import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
 import { splitChapters, mechanicalCheck, commentSystem, commentUser } from './check.js';
 import { readPaperFile } from './fileread.js';
-import { voiceStatus, installVoice, listen, speak, stopSpeak } from './voice.js';
+import { voiceStatus, installVoice, listen, speak, stopSpeak, initVoice, jaVoices, pickVoice, voicePref, voiceScore } from './voice.js';
 import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
 import { renderFactPane } from './factcheck.js';
 import './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
@@ -316,7 +316,7 @@ async function renderPaper(id) {
   $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') cheer('ここまで、おつかれさまでした'); };
   view.querySelectorAll('[data-speak]').forEach(btn => btn.onclick = () => {
     if (btn.dataset.on) { stopSpeak(); btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; return; }
-    if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
+    if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
   });
   if ($('#redo')) $('#redo').onclick = async () => {
     const jobs = p.chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400))
@@ -366,7 +366,7 @@ async function renderPaper(id) {
     const parts = [`${show(b, p.alias)}さんの論文、${show(b, p.title || '')}。${p.mode === 'grad' ? '院生' : '卒論'}モードです。全部で${p.chapters.length}章。機械チェックの気づきは${p.mech.length}件でした。`,
       ...p.chapters.filter(c => p.comments[c.no]).map(c => `${c.title}。${first(show(b, p.comments[c.no]))}`), '気になるところは、コメント下書きで確かめてください。以上です。'];
     let text = parts.join('\n'); if (text.length > 1000) text = text.slice(0, 1000) + '。続きは画面で。';
-    if (speak(text, () => { b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; })) { b2.textContent = '■ 止める'; b2.dataset.on = 1; }
+    if (speak(text, () => { b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { b2.textContent = '■ 止める'; b2.dataset.on = 1; }
   };
   const owl = $('#brand-owl .owl');
   if (tokens / DESK_SIZE_TOKENS >= 0.9) setMood(owl, 'worry');
@@ -563,9 +563,31 @@ async function renderSettings() {
     <div class="card"><h3>演出（トモリ・レン・リツの動き）</h3>
       ${[['full', 'たっぷり（運んでくる・走ってくる・灯る）'], ['quiet', 'ひかえめ（小さく知らせるだけ）'], ['off', 'なし']].map(([k, v]) => `<label><input type="radio" name="fx" value="${k}" ${k === (window.__TOMORI_FX || 'full') ? 'checked' : ''}> ${v}</label>`).join('')}
     </div>
-    <div class="card"><h3>声</h3><p class="note">音声入力：${vs.ok ? '使えます（端末の中で聞き取ります）' : esc(vs.why)}</p></div>
+    <div class="card" id="voice-card"><h3>声（論文ラジオ・要点ラジオ）</h3>
+      <label>読み上げる声<select id="s-voice"></select></label>
+      <p class="note" id="s-voice-note"></p>
+      <label>速さ <input id="s-rate" type="range" min="0.7" max="1.4" step="0.05" value="${voicePref().rate}"> <span id="s-rate-n"></span></label>
+      <div class="row"><button type="button" id="s-voice-try">▶ 試し聴き</button><button type="button" class="ghost" id="s-voice-stop">■ 止める</button></div>
+      <label class="row"><input type="checkbox" id="s-voice-local" ${voicePref().localOnly ? 'checked' : ''}> 端末の中の声だけ使う（読む文をどこにも送らない）</label>
+      <p class="note">「オンライン」と書かれた声は自然ですが、読む文がブラウザの会社のサーバーへ送られます。そのときは、名前を「学生A」などに伏せた文だけを送ります。もっと自然な声を入れる方法は「？ ヘルプ」にあります。</p>
+      <p class="note">音声入力：${vs.ok ? '使えます（端末の中で聞き取ります）' : esc(vs.why)}</p></div>
     <div class="row end"><button class="primary" id="s-save" type="button">保存</button></div>
   </section>`;
+  { // 声を選ぶ・試し聴き
+    const sel = $('#s-voice'), note = $('#s-voice-note'), loc = $('#s-voice-local'), rate = $('#s-rate');
+    const fill = () => {
+      const vsx = loc.checked ? jaVoices().filter(v => v.localService) : jaVoices(), auto = pickVoice({ localOnly: loc.checked, name: '' });
+      const cur = sel.value || voicePref().name;
+      sel.innerHTML = `<option value="">おまかせ（いちばん自然な声${auto ? '：' + esc(auto.name) : ''}）</option>` + vsx.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${esc(v.name)}${v.localService ? '（端末の中）' : '（オンライン）'}${voiceScore(v) >= 70 ? ' ★自然' : ''}</option>`).join('');
+      const v = pickVoice({ localOnly: loc.checked, name: sel.value });
+      note.textContent = !vsx.length ? 'この端末には日本語の声が見つかりませんでした。' : v ? `いま使う声：${v.name}（${v.localService ? '端末の中で読みます。どこにも送りません' : 'オンライン。名前を伏せた文だけを送ります'}）。この端末で使える日本語の声は${vsx.length}個です。` : '';
+    };
+    const showRate = () => $('#s-rate-n').textContent = `${Number(rate.value).toFixed(2)}倍`;
+    fill(); showRate(); speechSynthesis.addEventListener('voiceschanged', fill, { once: true });
+    sel.onchange = fill; loc.onchange = fill; rate.oninput = showRate;
+    $('#s-voice-try').onclick = () => speak('こんにちは、トモリです。服薬セルフマネジメントの論文、はじめにの章です。問いと目的が一文にまとまっていて、読み手が迷いません。', null, { voice: pickVoice({ localOnly: loc.checked, name: sel.value }), rate: Number(rate.value), test: true });
+    $('#s-voice-stop').onclick = stopSpeak;
+  }
   if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); renderSettings(); } catch {} };
   $('#s-add').onclick = async () => { const bb = await book(); addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); renderSettings(); };
   view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); bb.entries.splice(+x.dataset.del, 1); await db.setKV('nameBook', bb); renderSettings(); });
@@ -577,6 +599,7 @@ async function renderSettings() {
     await db.setKV('yenPerUsd', Number($('#s-yen').value));
     await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
     await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
+    await db.setKV('voiceName', $('#s-voice').value); await db.setKV('voiceRate', Number($('#s-rate').value)); await db.setKV('voiceLocalOnly', $('#s-voice-local').checked); await initVoice();
     window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX);
     await db.setKV('teacherName', $('#s-teacher').value.trim());
     const nl = {}; view.querySelectorAll('[data-label]').forEach(i => nl[i.dataset.label] = i.value.trim() || DEFAULT_LABELS[i.dataset.label]);
@@ -613,6 +636,7 @@ async function route() {
 async function boot() {
   $('#brand-owl').innerHTML = owlSVG({ size: 42 });
   window.__TOMORI_FX = await db.getKV('fx', 'full');
+  await initVoice();
   const seen = await db.getKV('openedOnce', false);
   const op = await db.getKV('opening', 'short');
   await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short');
