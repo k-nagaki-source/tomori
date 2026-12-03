@@ -25,13 +25,16 @@ export function setMood(el, mood) {
 
 // 下読みが終わったら、飛んでくる
 export function flyIn(message = '') {
-  if (window.__TOMORI_FX === 'off') return;
   document.querySelectorAll('.owl-flyer').forEach(x => x.remove());
+  const off = window.__TOMORI_FX === 'off';
+  if (off && !message) return;
   const wrap = document.createElement('div');
-  wrap.className = 'owl-flyer';
-  wrap.innerHTML = owlSVG({ size: 84, mood: 'fly' }) + (message ? `<div class="owl-say">${message}</div>` : '');
+  wrap.className = 'owl-flyer' + (off ? ' plain' : '');
+  wrap.setAttribute('role', 'status'); // 読み上げソフトにも知らせる
+  wrap.innerHTML = (off ? '' : owlSVG({ size: 84, mood: 'fly' })) + (message ? `<div class="owl-say"></div>` : '');
+  if (message) wrap.querySelector('.owl-say').textContent = message;
   document.body.appendChild(wrap);
-  setTimeout(() => setMood(wrap.querySelector('img'), 'idea'), 1300);
+  if (!off) setTimeout(() => setMood(wrap.querySelector('img'), 'idea'), 1300);
   setTimeout(() => wrap.classList.add('leave'), 5200);
   setTimeout(() => wrap.remove(), 6200);
 }

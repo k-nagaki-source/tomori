@@ -164,7 +164,7 @@ async function renderDesk() {
           ? `<details class="lane lane-done"><summary><span class="dot st-${st}"></span>${STATUS[st]}（${list.length}）</summary>${cards}</details>`
           : `<section class="lane"><h3><span class="dot st-${st}"></span>${STATUS[st]} <small>${list.length}</small></h3>${cards || '<p class="lane-empty">なし</p>'}</section>`;
       }).join('')}</div>`
-      : `<div class="empty">${owlSVG({ size: 70, mood: 'sleepy' })}<p>まだ論文はありません。左から入れてみてください。</p><a class="small" href="#help">🎒 練習セットで試してみる</a></div>`}
+      : `<div class="empty">${owlSVG({ size: 70, mood: 'sleepy' })}<p>まだ論文はありません。「論文を入れる」から入れてみてください。</p><a class="small" href="#help">🎒 練習セットで試してみる</a></div>`}
     </div>
   </section>`;
 
@@ -724,7 +724,7 @@ async function renderSettings() {
       <p class="note">文献の確かめは、世界の論文データベース Crossref に無料で照らしています。日本語の文献は Crossref に無いことが多いので、国立情報学研究所の CiNii にも照らしたいときは、<a href="https://support.nii.ac.jp/ja/cinii/api/developer" target="_blank" rel="noopener">CiNii のデベロッパー登録</a>（無料）でIDをもらい、ここに入れてください。IDは端末の中だけに置きます。入れない場合は、CiNii の検索ページを開くリンクが出ます。</p>
     </div>
     <div class="card"><h3>AIの聞き方（はじめに出る方）</h3>
-      ${[['claude', '<b>Claudeで聞く</b>（0円・おすすめ）　名前を伏せた依頼文をコピーして、ご自分のClaudeに貼り、答えを貼り戻します'], ['api', '<b>APIで聞く</b>（少額）　アプリの中だけで完結します。上のキーと上限額を使います']].map(([k, v]) => `<label><input type="radio" name="route" value="${k}" ${k === route0 ? 'checked' : ''}> ${v}</label>`).join('')}
+      ${[['claude', '<b>Claudeで聞く</b>（0円・おすすめ）　名前を伏せた依頼文をコピーして、ご自分のClaudeに貼り、答えを貼り戻します'], ['api', '<b>APIで聞く</b>（少額）　アプリの中だけで完結します。「くわしい設定」の中の「AI（Claude）」に、キーと上限額を入れて使います']].map(([k, v]) => `<label><input type="radio" name="route" value="${k}" ${k === route0 ? 'checked' : ''}> ${v}</label>`).join('')}
       <p class="note">どちらを選んでも、頼むたびにもう一方へ切りかえられます。「おまかせ」の自動ヒントと「やっといて」は、APIだけで動きます。査読の原稿は、どちらの方法でも送りません。</p>
     </div>
     <div class="card"><h3>演出（トモリ・レン・リツの動き）</h3>
@@ -767,6 +767,8 @@ async function renderSettings() {
     if (first) { const intro = document.createElement('div'); intro.className = 'card first-intro'; intro.innerHTML = '<b>ようこそ。</b>はじめに決めるのは、下の2つだけです。どちらもそのままで大丈夫なら、「保存してはじめる」を押してください。ほかの設定は、あとからいつでも変えられます。'; sec.insertBefore(intro, sec.querySelector('.card')); $('#s-save').textContent = '保存してはじめる'; }
     top.forEach(c => sec.insertBefore(c, saveRow)); sec.insertBefore(more, saveRow);
     sec.dataset.first = first ? '1' : '';
+    // 「APIで聞く」を選んだら、畳んである「くわしい設定」を開いて、キーの欄へ案内する
+    view.querySelectorAll('input[name=route]').forEach(r => r.addEventListener('change', () => { if (r.checked && r.value === 'api') { more.open = true; const k = by('AI（Claude）'); k?.scrollIntoView({ behavior: 'smooth', block: 'center' }); glow(k); } }));
   }
   // 鍵帳やフォルダをさわって描き直しても、保存前の入力が消えないようにする
   const redrawKeep = async () => {

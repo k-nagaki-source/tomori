@@ -164,11 +164,12 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
     d.addEventListener('click', async e => {
       const a = e.target.dataset?.a;
       if (a === 'copy') {
+        const win = window.open('https://claude.ai/new', '_blank', 'noopener'); // 先に開く（コピーを待ってからだと、開けないブラウザがある）
         let ok = true;
         try { await navigator.clipboard.writeText(prompt); } catch { ok = false; }
         d.querySelector('[data-s=copied]').textContent = ok ? 'コピーしました。開いた Claude に貼り付けてください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
         if (!ok) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
-        window.open('https://claude.ai/new', '_blank', 'noopener');
+        d.querySelector('[data-s=copied]').textContent += ' 貼り付けて送ったら、この画面（Tomori）に戻ってきてください。';
       }
       if (a === 'paste') { // コピーしてある答えを、ボタン1つで入れる（読むのは押したときだけ）
         const say = t => d.querySelector('[data-s=pasted]').textContent = t;
