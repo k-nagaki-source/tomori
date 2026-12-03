@@ -272,6 +272,8 @@ export async function renderReview(root) {
     const memoNow = await save(), type = q('#rv-type').value;
     if (cur) stash[cur.id] = { memo: memoNow, marks, type };
     else if (hasBody(memoNow, marks)) {
+      // 開こうとしている査読に、もうしまってあるメモがあるときは、上書きしない（どちらも消さずに止める）
+      if (hasBody(stash[id]?.memo, stash[id]?.marks)) { alert('いま下に書いてあるメモは、まだどの査読ともつながっていません。\n開こうとしている査読には、前に書いたメモがしまってあります。\n\n先に、いまのメモを「報告書の形に整える」で保存するか、「このメモを消す」で片づけてから、もう一度開いてください。（どちらのメモも、消していません）'); return; }
       if (!confirm('いま下に書いてあるメモと印は、この査読のものですか？\n\n「OK」… この査読のメモとしてつなぎます。\n「キャンセル」… 何もしません（先に、いまのメモを報告書にして保存するか、消してから開いてください）。')) return;
       stash[id] = { memo: memoNow, marks, type };
     }

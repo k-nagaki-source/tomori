@@ -118,8 +118,18 @@ function confirmDialog({ title, rows, preview, canSend, warn, sendLabel }) {
 
 // ---- Claudeで聞く（0円）：伏せた依頼文をコピー → Claudeを開く → 答えを貼り戻す ----
 // 依頼文は長く、論文の中身も入るので、アドレス（URL）には入れない。コピーして貼ってもらう。
-export function buildClaudePrompt(jobs, webSearch) {
+// 長い論文は、1回で貼れないことがあるので、章を切らずに束に分ける（字数は目安。Claudeの入力欄に入る長さは、契約や時期で変わる）
+export const CLAUDE_PART_CHARS = 30000;
+export function claudeBundles(jobs, limit = CLAUDE_PART_CHARS) {
+  const out = [[]]; let n = 0;
+  jobs.forEach((j, i) => { const len = (j.user || '').length; if (out.at(-1).length && n + len > limit) { out.push([]); n = 0; } out.at(-1).push(i); n += len; });
+  return out;
+}
+export function buildClaudePrompt(jobs, webSearch, idx = null) {
   const web = webSearch ? '\n\n【お願い】ウェブ検索を使って調べてください。使ったページは、題名とURLを必ず書いてください。' : '';
+  if (idx) { // 束のひとつ。番号は、全体を通した番号をそのまま使う（答えを、あとでまとめて番号で合わせる）
+    return `${jobs[0].system || ''}${web}\n\n【進め方】長い論文なので、何回かに分けてお願いしています。今回は、全部で ${jobs.length} 個ある部分のうち、${idx.map(i => i + 1).join('・')} 番です。部分ごとに、上の形で答えてください。それぞれの答えの前に、必ず1行で「=== ${idx[0] + 1} ===」のように、その部分の番号（下に書いてある番号のまま）を書いてください。\n\n${idx.map(i => `=== ${i + 1} ===\n${jobs[i].system !== jobs[0].system ? `【この部分だけは、次の指示に従ってください】\n${jobs[i].system}\n\n` : ''}${jobs[i].user}`).join('\n\n')}`.trim();
+  }
   if (jobs.length === 1) return `${jobs[0].system || ''}${web}\n\n――――――――\n${jobs[0].user}`.trim();
   return `${jobs[0].system || ''}${web}\n\n【進め方】下に ${jobs.length} 個の部分があります。部分ごとに、上の形で答えてください。それぞれの答えの前に、必ず1行で「=== 1 ===」のように、その部分の番号を書いてください。\n\n${jobs.map((j, i) => `=== ${i + 1} ===\n${j.system !== jobs[0].system ? `【この部分だけは、次の指示に従ってください】\n${j.system}\n\n` : ''}${j.user}`).join('\n\n')}`.trim();
 }
@@ -140,7 +150,11 @@ export function splitClaudeAnswer(text, jobs) {
 }
 function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
   return new Promise(resolve => {
-    const prompt = buildClaudePrompt(jobs, webSearch);
+    const bs = jobs.length > 1 ? claudeBundles(jobs) : [[0]];
+    const prompts = bs.length > 1 ? bs.map(ix => buildClaudePrompt(jobs, webSearch, ix)) : [buildClaudePrompt(jobs, webSearch)];
+    const prompt = prompts.join('\n\n＝＝＝＝＝＝（ここから次の回）＝＝＝＝＝＝\n\n');
+    const multi = prompts.length > 1;
+    const big = jobs.map((j, i) => [i, (j.user || '').length]).filter(([, n]) => n > CLAUDE_PART_CHARS);
     const d = document.createElement('dialog');
     d.className = 'cost-dialog claude-dialog';
     d.innerHTML = `
@@ -148,10 +162,11 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
       <p class="note">ご自分の Claude に聞きます。APIの料金はかかりません（Claude の契約の範囲で使えます）。名前は「学生A」などに伏せてあります。</p>
       ${maybe.length ? `<p class="warn">名前かもしれない言葉があります：${maybe.map(x => x.replace(/[&<>]/g, '')).join('、')}。伏せたいものは、やめてから名前の鍵帳に足してください。</p>` : ''}
       <ol class="claude-steps">
-        <li><button type="button" class="primary" data-a="copy">依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>
+        ${multi ? `<li><b>長い論文なので、${prompts.length}回に分けて聞きます。</b>1回めを送って答えを下に貼り、2回めへ、と順に進めてください（同じ Claude の画面に続けて貼ってかまいません）。<br>${prompts.map((p, i) => `<button type="button" class="${i ? '' : 'primary'}" data-a="copy" data-b="${i}">${i + 1}回めの依頼文をコピー${i ? '' : 'して、Claudeを開く'} <small>（${p.length.toLocaleString()}字）</small></button>`).join(' ')} <span class="note" data-s="copied"></span>${big.length ? `<br><span class="note">とても長い章があります（${big.length}つ）。1回で貼れないときは、Claudeの画面に知らせが出ます。そのときは「やめる」を押し、論文の部屋から章ごとに頼んでください。</span>` : ''}</li>`
+        : `<li><button type="button" class="primary" data-a="copy" data-b="0">依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>`}
         <li>Claude の入力欄に<b>貼り付けて</b>送る（Ctrl+V／長押しでペースト）</li>
         <li>Claude の答えを<b>コピー</b>する（答えの下のコピーのボタン）</li>
-        <li><button type="button" data-a="paste">答えを貼り付ける</button> <span class="note" data-s="pasted"></span><textarea rows="6" placeholder="ボタンで入らないときは、ここに貼り付け（Ctrl+V／長押しでペースト）"></textarea></li>
+        <li><button type="button" data-a="paste">${multi ? '答えを貼り足す（1回ごとに押す）' : '答えを貼り付ける'}</button> <span class="note" data-s="pasted"></span><textarea rows="6" placeholder="ボタンで入らないときは、ここに貼り付け（Ctrl+V／長押しでペースト）"></textarea></li>
       </ol>
       <details><summary>送る文章をのぞく（${prompt.length.toLocaleString()}字・名前が「学生A」などになっているか確認）</summary><pre class="preview"></pre></details>
       <div class="row end">
@@ -167,11 +182,13 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
     document.body.appendChild(d); d.showModal();
     const done = v => { d.close(); d.remove(); resolve(v); };
     d.addEventListener('click', async e => {
-      const a = e.target.dataset?.a;
+      const a = e.target.closest?.('[data-a]')?.dataset.a;
       if (a === 'copy') {
-        const win = window.open('https://claude.ai/new', '_blank', 'noopener'); // 先に開く（コピーを待ってからだと、開けないブラウザがある）
+        const bi = +(e.target.closest('[data-b]')?.dataset.b || 0), one = prompts[bi];
+        if (bi === 0) window.open('https://claude.ai/new', '_blank', 'noopener'); // 先に開く（コピーを待ってからだと、開けないブラウザがある）。2回めからは、同じ画面に続けて貼るので開かない
         let ok = true;
-        try { await navigator.clipboard.writeText(prompt); } catch { ok = false; }
+        try { await navigator.clipboard.writeText(one); } catch { ok = false; }
+        if (multi) e.target.closest('[data-b]').classList.add('did');
         d.querySelector('[data-s=copied]').textContent = ok ? 'コピーしました。開いた Claude に貼り付けてください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
         if (!ok) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
         d.querySelector('[data-s=copied]').textContent += ' 貼り付けて送ったら、この画面（Tomori）に戻ってきてください。';
@@ -182,8 +199,9 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
         try { t = await navigator.clipboard.readText(); } catch { /* 下へ */ }
         if (t === null) { say('このブラウザではボタンで貼れませんでした。下の欄に貼り付けてください。'); ta.focus(); }
         else if (!t.trim()) say('コピーされているものがありません。Claude の答えをコピーしてから押してください。');
-        else if (t.trim() === prompt.trim()) say('まだ依頼文がコピーされたままです。Claude の答えをコピーしてから、もう一度押してください。');
-        else { ta.value = t; check(); if (jobs.length <= 1) say(`${t.length.toLocaleString()}字を入れました。よければ「答えを受け取る」を押してください。`); }
+        else if (prompts.some(p => p.trim() === t.trim())) say('まだ依頼文がコピーされたままです。Claude の答えをコピーしてから、もう一度押してください。');
+        else if (multi && ta.value.includes(t.trim())) say('その答えは、もう入っています。次の回の答えをコピーしてから押してください。');
+        else { ta.value = multi && ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n\n' + t : t; check(); if (jobs.length <= 1) say(`${t.length.toLocaleString()}字を入れました。よければ「答えを受け取る」を押してください。`); }
       }
       if (a === 'no') done(null);
       if (a === 'api') done('api');

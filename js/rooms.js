@@ -182,7 +182,7 @@ async function lookup(el) {
   const { mask, guard } = await import('./anon.js');
   const bk = await db.getKV('nameBook', { entries: [] });
   const lkCinii = await db.getKV('ciniiAppId', '');
-  el.innerHTML = `<p class="note">論文を入れなくても、ここに本文や文献リストを貼れば、同じ裏取りの手がかりが出ます。論文の部屋では、開いたときに自動で出ます。</p>
+  el.innerHTML = `<p class="note">論文を入れなくても、ここに本文や文献リストを貼れば、同じ裏取りの手がかりが出ます。論文の部屋では、開いたときに自動で出ます。<b>査読で預かった原稿は、ここには貼らないでください</b>（確かめるときに、文献の行や探す言葉がデータベースへ送られます）。</p>
     <div class="card"><label>本文（数字や引用のある段落）<textarea id="lk-body" rows="4" placeholder="例：わが国の精神障害者数は約600万人とされる。セルフマネジメント支援が重要である（山田, 2020）。"></textarea></label>
     <label>文献リスト（1行に1つ）<textarea id="lk-refs" rows="4" placeholder="例：山田花子（2020）．地域で暮らす人のセルフマネジメント．○○看護学会誌，12(3)，1-10．"></textarea></label>
     <div class="row end"><button class="primary" id="lk-go" type="button">手がかりを出す</button></div></div>
@@ -261,7 +261,7 @@ async function growth(el) {
   const bookData = await db.getKV('nameBook', { entries: [] });
   const real = alias => (bookData.entries.find(e => e.alias === alias)?.real) || alias;
   const u = t => esc(unmask(t || '', bookData));
-  const mine = k => !['クロちゃん', 'トモリ'].includes(k.who) && !/^状態を「/.test(k.what || '') && !/^（読んで最初に感じたこと）/.test(k.what || '') && ((k.what || '').trim() || k.good || k.next);
+  const mine = k => !['クロちゃん', 'トモリ'].includes(k.who) && !/^状態を「/.test(k.what || '') && !/^（読んで最初に感じたこと）/.test(k.what || '') && ((k.what || '').trim() || k.good || k.next || k.grew || k.ask); // 稿くらべで書きとめた「できるようになったこと」や、問いだけのカルテも拾う
   const by = {};
   for (const p of papers) (by[/未登録/.test(p.alias || '') ? `${p.alias}｜${p.id}` : p.alias] ||= []).push(p); // 書いた人が未登録の論文は、1本ずつ別に並べる
   el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。同じ指摘が何度も出ていないか、前よりできるようになったことは何かを、見わたせます。名前は端末の中でだけ本名に戻しています。</p>
@@ -384,7 +384,7 @@ async function kaken(el) {
       <p class="note">押すと、聞き方を選ぶ画面が出ます（Claudeで聞く＝0円／APIで聞く＝先に金額をお見せします）。送るのは、名前を伏せた材料だけです。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
     <div id="kk-secs">${SECS.map(([k, h]) => `<div class="card kk-sec"><h3>${esc(h)}</h3>
       ${d.ai[k] ? `<details class="kk-ai" ${d.mine[k]?.trim() ? '' : 'open'}><summary><small class="note">🦉 トモリのたたき台（例に引っぱられないよう、書きはじめたら畳みます）</small></summary><div>${mdLite(d.ai[k])}</div></details>
-      <label class="kk-ans">問いへの答え・思いついたこと（メモ。どこにも送りません）<textarea data-ans="${k}" rows="2" placeholder="たたき台の「先生への問い」に、話し言葉で答えてみる">${esc((d.ans || {})[k] || '')}</textarea></label>
+      <label class="kk-ans">問いへの答え・思いついたこと（メモ。AIには送りません）<textarea data-ans="${k}" rows="2" placeholder="たたき台の「先生への問い」に、話し言葉で答えてみる">${esc((d.ans || {})[k] || '')}</textarea></label>
       <div class="row end"><button type="button" class="ghost small" data-ans-put="${k}">このメモを、下の欄へ写す</button></div>` : ''}
       <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
     <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;

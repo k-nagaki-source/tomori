@@ -467,7 +467,9 @@ async function renderPaper(id) {
     if (!['what', 'ask', 'good', 'next', 'grew'].some(val)) { flyIn('どれか1つ、書いてからどうぞ'); return; }
     // 写したAIの文のうち、直していない欄は、面談メモに入れない（先生の言葉に直した欄だけ入る）
     const copied = JSON.parse(e.target.dataset.copied || '{}');
-    const asIs = ['what', 'good', 'ask'].filter(n => copied[n] && copied[n].trim() && copied[n].trim() === val(n));
+    // 「写したまま」は、1〜2文字直しただけのものも含める（ほとんど同じなら、まだ先生の言葉になっていない）
+    const nearSame = (a, b) => { const k = s => s.normalize('NFKC').replace(/[\s　、。，．,.]/g, ''); const x = k(a), y = k(b); if (x === y) return true; if (Math.abs(x.length - y.length) > Math.max(4, x.length * 0.1)) return false; const g = s => { const o = new Set(); for (let i = 0; i + 2 <= s.length; i++) o.add(s.slice(i, i + 2)); return o; }; const A = g(x), B = g(y); let n = 0; for (const t of A) if (B.has(t)) n++; return A.size && B.size ? (2 * n) / (A.size + B.size) >= 0.92 : false; };
+    const asIs = ['what', 'good', 'ask'].filter(n => copied[n] && copied[n].trim() && val(n) && nearSame(copied[n].trim(), val(n)));
     if (asIs.length && !confirm(`トモリ（AI）の下書きを写したままの欄があります（${asIs.map(n => ({ what: '見立て', good: 'よかった点', ask: '問い' }[n])).join('・')}）。\nこのままカルテに書きますか？\n写したままの欄は、面談メモには入りません（カルテには残ります）。`)) return;
     const btn = e.target.querySelector('button[type=submit]'); if (btn.disabled) return; btn.disabled = true;
     const bb = await book();
@@ -820,7 +822,7 @@ async function renderSettings() {
     const by = t => cards.find(c => c.querySelector('h3')?.textContent.includes(t));
     const first = !(await db.getKV('setupDone', false));
     const top = [by('呼び名'), by('AIの聞き方')].filter(Boolean);
-    const more = document.createElement('details'); more.className = 'more-settings'; more.open = !first;
+    const more = document.createElement('details'); more.className = 'more-settings'; more.open = false; // はじめての設定が済んだあとも、くわしい設定は畳んで始める（長いページにしない）
     more.innerHTML = '<summary>くわしい設定（あとからでも変えられます）</summary>';
     cards.filter(c => !top.includes(c)).forEach(c => more.appendChild(c));
     const saveRow = $('#s-save').closest('.row');

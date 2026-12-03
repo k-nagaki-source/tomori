@@ -486,3 +486,9 @@ select { min-height: 2.4em; }
 .rv-memo-head { margin: 1.2em 0 .3em; scroll-margin-top: 4.5em; }
 details.kk-ai > summary { cursor: pointer; }
 .kk-ans textarea { background: var(--paper); }
+
+/* 使い込み会 第5周：スマホで押しやすく・分けて貼るボタン */
+@media (max-width: 820px) { details > summary { min-height: 44px; padding-top: .55em; box-sizing: border-box; } }
+.claude-steps [data-b] { margin: .25em .2em .25em 0; }
+.claude-steps [data-b].did { opacity: .65; }
+.claude-steps [data-b].did::after { content: ' ✓'; }

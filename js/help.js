@@ -74,8 +74,19 @@ export async function renderHelp(view) {
     <div class="card" id="letter-card" hidden><h3>💌 <span id="letter-title"></span></h3>
       <div class="row"><button type="button" class="primary" id="letter-open">手紙を見る</button></div><p class="note" id="letter-note"></p></div>
 
+    <div class="card"><h3>📖 画面ごとの使い方</h3>
+      ${GUIDE.map(([h, href, xs]) => `<details><summary><b>${h}</b></summary><ul>${xs.map(x => `<li>${x}</li>`).join('')}</ul><a class="small" href="${href}">${h === '論文の部屋' ? '今日の机から開く' : 'この画面を開く'}</a></details>`).join('')}
+      <details><summary><b>ラジオの声を、もっと自然にする</b></summary><ul>
+        <li>声は「設定 → 声」で選べて、試し聴きできます。「おまかせ」は、その端末でいちばん自然な声を自動で選びます。</li>
+        <li><b>パソコン</b>：Microsoft Edge で開くと、「Microsoft Nanami Online (Natural)」など人に近い声が無料で使えます（オンラインの声。名前を伏せた文だけを送ります）。Chrome では「Google 日本語」になります。</li>
+        <li><b>iPhone</b>：iPhoneの「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で声を選ぶと、「拡張」などの高品質な声を無料でダウンロードできます（100MB以上になることがあるので Wi-Fi で）。入れたあと Tomori を開き直し、「設定 → 声」の一覧に出てくるか確かめてください。<small class="note">※ この手順はAppleの案内をもとに書いています。入れた声がTomoriの一覧に出るかどうかは、iPhoneの実機ではまだ確かめていません。</small></li>
+        <li>読む文をどこにも送りたくないときは、「端末の中の声だけ使う」にチェックを入れてください。</li></ul></details>
+      <details><summary><b>戻りたいとき</b></summary><ul><li>左上の「← 戻る」で、ひとつ前の画面に戻れます。</li><li>左上のトモリを押すと、いつでも今日の机に戻れます。</li><li>データを前の状態に戻したいときは、「控え・修理」の「この時点に戻す」。</li></ul></details>
+      <details><summary><b>お金がかかるのは、どこ？</b></summary><ul><li>AIに頼むときは、聞き方を2つから選べます。「Claudeで聞く」は0円（ご自分のClaudeに貼って、答えを貼り戻します）。「APIで聞く」は少額で、送る前に金額をお見せします。</li><li>「やっといて」と、自動ヒントの「おまかせ」は、APIだけで動きます。</li><li>機械チェック、名前の鍵、文献の確かめ（Crossref）、関連論文さがし（OpenAlex）、査読の部屋は0円です。</li><li>AIのキーを入れていないあいだは練習モードで、すべて0円です。</li></ul></details>
+    </div>
+
     <div class="card"><h3>🎒 練習セット</h3>
-      <p>架空の卒論と修士論文、カルテ、査読の締め切り、科研費の材料をまとめて入れます。人の名前・学会誌・数字はすべて作りものです。いまのデータは消えません（先に控えをとります）。</p>
+      <p>架空の卒論と修士論文、カルテ、査読の締め切り、科研費の材料をまとめて入れます。人の名前・学会誌・数字は作りものです（文献の確かめを試せるよう、文献リストに実在の論文を少しだけ混ぜてあります。下の答え合わせの一覧に書いてあります）。いまのデータは消えません（先に控えをとります）。</p>
       <div class="row"><button type="button" id="pr-load" class="primary" ${loaded ? 'disabled' : ''}>${loaded ? '練習セットは入っています' : '練習セットを入れる'}</button>
         <button type="button" id="pr-remove" class="ghost" ${loaded ? '' : 'disabled'}>練習セットを片づける</button>
         <button type="button" id="pr-files">練習用ファイルを保存（2つ）</button></div>
@@ -95,16 +106,6 @@ export async function renderHelp(view) {
       <div class="row end"><button type="button" id="notes-copy">コピー</button></div>
     </div>
 
-    <div class="card"><h3>📖 画面ごとの使い方</h3>
-      ${GUIDE.map(([h, href, xs]) => `<details><summary><b>${h}</b></summary><ul>${xs.map(x => `<li>${x}</li>`).join('')}</ul><a class="small" href="${href}">${h === '論文の部屋' ? '今日の机から開く' : 'この画面を開く'}</a></details>`).join('')}
-      <details><summary><b>ラジオの声を、もっと自然にする</b></summary><ul>
-        <li>声は「設定 → 声」で選べて、試し聴きできます。「おまかせ」は、その端末でいちばん自然な声を自動で選びます。</li>
-        <li><b>パソコン</b>：Microsoft Edge で開くと、「Microsoft Nanami Online (Natural)」など人に近い声が無料で使えます（オンラインの声。名前を伏せた文だけを送ります）。Chrome では「Google 日本語」になります。</li>
-        <li><b>iPhone</b>：iPhoneの「設定」→「アクセシビリティ」→「読み上げコンテンツ」→「声」→「日本語」で声を選ぶと、「拡張」などの高品質な声を無料でダウンロードできます（100MB以上になることがあるので Wi-Fi で）。入れたあと Tomori を開き直し、「設定 → 声」の一覧に出てくるか確かめてください。<small class="note">※ この手順はAppleの案内をもとに書いています。入れた声がTomoriの一覧に出るかどうかは、iPhoneの実機ではまだ確かめていません。</small></li>
-        <li>読む文をどこにも送りたくないときは、「端末の中の声だけ使う」にチェックを入れてください。</li></ul></details>
-      <details><summary><b>戻りたいとき</b></summary><ul><li>左上の「← 戻る」で、ひとつ前の画面に戻れます。</li><li>左上のトモリを押すと、いつでも今日の机に戻れます。</li><li>データを前の状態に戻したいときは、「控え・修理」の「この時点に戻す」。</li></ul></details>
-      <details><summary><b>お金がかかるのは、どこ？</b></summary><ul><li>AIに頼むときは、聞き方を2つから選べます。「Claudeで聞く」は0円（ご自分のClaudeに貼って、答えを貼り戻します）。「APIで聞く」は少額で、送る前に金額をお見せします。</li><li>「やっといて」と、自動ヒントの「おまかせ」は、APIだけで動きます。</li><li>機械チェック、名前の鍵、文献の確かめ（Crossref）、関連論文さがし（OpenAlex）、査読の部屋は0円です。</li><li>AIのキーを入れていないあいだは練習モードで、すべて0円です。</li></ul></details>
-    </div>
   </section>`;
 
   const $ = s => view.querySelector(s);
