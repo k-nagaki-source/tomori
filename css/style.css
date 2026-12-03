@@ -63,7 +63,7 @@ main { padding: 1em; max-width: 1400px; margin: 0 auto; }
 .paper-head { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; margin-bottom: .6em; }
 .paper-head h2 { margin: 0; }
 .paper-head select { width: auto; }
-.three { display: grid; grid-template-columns: 1.1fr 1.2fr .7fr; gap: 1em; height: calc(100vh - 150px); }
+.three { display: grid; grid-template-columns: 1fr 1.15fr; gap: 1em; height: calc(100vh - 150px); }
 .pane { background: var(--paper); border: 1px solid var(--edge); border-radius: 14px; padding: .9em 1em; overflow: auto; }
 .chap-nav { display: flex; flex-wrap: wrap; gap: .3em; margin-bottom: .6em; }
 .chap-nav a { font-size: .8rem; background: var(--green-l); border-radius: 6px; padding: .05em .5em; text-decoration: none; }
@@ -447,3 +447,12 @@ select { min-height: 2.4em; }
 .kt-more { margin: .3em 0 .6em; } .kt-more > summary { cursor: pointer; color: var(--green-d); font-size: .9rem; }
 .first-said { background: var(--green-l); border-radius: 8px; padding: .3em .7em; margin: 0 0 .5em; font-size: .9rem; }
 .chap-drafts > summary { cursor: pointer; padding: .5em 0; }
+
+/* v1.26 使い込み会 第2周：調べ物をまん中のタブに */
+.fc-top { background: var(--akari-l); border-radius: 10px; padding: .4em .8em; margin: 0 0 .6em; font-size: .92rem; }
+.fc-head { margin-bottom: .4em; }
+.fc-st.net { background: #e9e6df; color: #4a453e; }
+.fc-next { font-size: .85rem; color: var(--mute); margin: .2em 0; }
+.fc-more { margin: 0 0 .4em; } .fc-more > summary { cursor: pointer; }
+.fc-res:empty { display: none; }
+.pane.mid .tabs { flex-wrap: wrap; }

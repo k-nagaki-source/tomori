@@ -326,7 +326,7 @@ async function renderPaper(id) {
       <div class="paper-text">${p.chapters.map(c => `<h4 id="c${c.no}">${esc(c.title)}</h4><p>${esc(show(b, c.text)).replace(/\n/g, '<br>')}</p>`).join('')}</div>
     </section>
     <section class="pane mid">
-      <div class="tabs"><button class="tab on" data-t="cm">コメント下書き</button><button class="tab" data-t="mc">機械チェック（${p.mech.length}）</button><button class="tab" data-t="kt">カルテ</button></div>
+      <div class="tabs"><button class="tab on" data-t="cm">コメント下書き</button><button class="tab" data-t="mc">機械チェック（${p.mech.length}）</button><button class="tab" data-t="kt">カルテ</button><button class="tab" data-t="fc">調べ物</button></div>
       <div class="tabpane" data-p="cm">
         ${Object.keys(p.comments).length ? `<div class="card first-word"><label>先に、ご自分の目で読んで感じたこと（一言でも）<textarea id="first-word" rows="2" placeholder="AIの下書きを読む前に書いておくと、見立てに引っぱられません。カルテに入ります"></textarea></label><div class="row end">${p.seenDraft ? '' : '<button type="button" class="ghost small" id="draft-open">書かずに下書きを見る</button>'}<button type="button" class="small" id="first-word-save">${p.seenDraft ? 'カルテに書く' : 'カルテに書いて、下書きを見る'}</button></div></div>` : ''}
         <div id="drafts" ${Object.keys(p.comments).length && !p.seenDraft ? 'hidden' : ''}>
@@ -365,12 +365,11 @@ async function renderPaper(id) {
         </form>
         <button type="button" id="student-ver">📋 面談メモをつくる（先生用）</button>
       </div>
-    </section>
-    <section class="pane right"><h3>調べ物の窓</h3>
-      <p class="note">裏取りの手がかりを、開いたときに端末の中で自動で集めています。確かめられないものは、必ず「未確認」と表示します。</p>
-      <div id="fact"></div>
-      <p class="note">本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。</p>
-      <div class="row"><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 成長ノート</a><button type="button" class="small" id="to-hint">💡 この論文で先回りのヒント</button></div>
+      <div class="tabpane" data-p="fc" hidden>
+        <div class="row fc-head"><button type="button" class="small" id="to-hint">💡 この論文で先回りのヒント</button><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 成長ノート</a></div>
+        <p class="note">文献や数字の裏取りの手がかりを、端末の中で集めています。確かめられないものは「未確認」と出します。本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。</p>
+        <div id="fact"></div>
+      </div>
     </section>
   </div>`;
 
@@ -497,14 +496,16 @@ async function renderPaper(id) {
       } if (a === 'close') { d.close(); d.remove(); } };
   };
   $('#to-hint').onclick = async () => {
-    const { keywords } = await import('./factcheck.js');
-    const body = p.chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title)).map(c => c.text).join('\n');
-    await db.setKV('hintSeed', `${p.title ? p.title + '（' + (p.mode === 'grad' ? '院生' : '卒論') + '）\n' : ''}手がかりの言葉：${keywords(body, 8)}`);
+    const { safeWords } = await import('./factcheck.js');
+    // 学生の独自の結果（カテゴリー名など）が外へ出ないよう、要旨・序論・目的のあたりだけから言葉を拾う
+    const body = p.chapters.filter(c => /要旨|要約|抄録|はじめに|序|緒言|背景|目的/.test(c.title)).map(c => c.text).join('\n') || p.chapters.filter(c => !isRefHead(c.title) && !/結果|考察|結論|方法|謝辞/.test(c.title)).map(c => c.text).join('\n');
+    await db.setKV('hintSeed', `手がかりの言葉：${safeWords(body, 6)}`);
     location.hash = '#room/hint';
   };
   $('#student-ver').onclick = openMemo; view.querySelectorAll('[data-memo]').forEach(x => x.onclick = openMemo);
   markTerms($('.paper-text'));
-  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b), ciniiId: await db.getKV('ciniiAppId', '') });
+  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b), ciniiId: await db.getKV('ciniiAppId', ''), save: x => db.put('papers', x),
+    toAsk: text => { const t = $('#kform [name=ask]'); t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + text; t.dispatchEvent(new Event('input', { bubbles: true })); view.querySelector('[data-t=kt]').click(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.focus(); flyIn('カルテの「学生への問い」に入れました。先生の言葉に直してどうぞ'); } });
   $('#radio3').onclick = () => {
     const b2 = $('#radio3');
     if (b2.dataset.on) { stopSpeak(); b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; return; }

@@ -39,14 +39,16 @@ export function numberClaims(chapters) {
   for (const c of chapters) {
     if (REF_HEAD.test(c.title)) continue;
     for (const s of (c.text.replace(/\n/g, '').match(/[^。]*。|[^。]+$/g) || [])) {
-      if (!/[0-9０-９]+(?:[.．][0-9０-９]+)?\s*(?:%|％|割|人|名|倍|件|万|億|ポイント)/.test(s)) continue;
+      if (!/[0-9０-９]+(?:[.．][0-9０-９]+)?\s*(?:%|％|割|人|名|倍|件|万|億|兆|ポイント|歳|円|床)|(?:およそ|約|ほぼ)?(?:半数|過半数|大半|大多数)|[0-9０-９一二三四五六七八九十]+分の[0-9０-９一二三四五六七八九十]+|[数何]割/.test(s)) continue;
       if (/[（(][^）)]*(?:19|20)[\d０-９]{2}[a-z]?[^（(]*[）)]/.test(hanDigits(s))) continue;
       if (/\[\d{1,3}(?:[,\-–]\d{1,3})*\]|[^\d\s(（]\d{1,3}[)）][。、，,]?$|[^\d\s(（]\d{1,3}[)）](?=[。、，,])/.test(hanDigits(s))) continue; // 番号で出典を示している文
       if (/本研究|本調査|対象者|回答者|参加者|分析の結果|結果[、,]/.test(s)) continue; // 自分の研究の結果はのぞく
+      if (/方法|対象|倫理|結果/.test(c.title) || /面接|インタビュー|質問紙|に勤務|を対象|逐語|配布|回収|有効回答|承認/.test(s)) continue; // 自分の研究の進め方・人数
       out.push({ chapter: c.title, text: s.trim() });
     }
   }
-  return out.slice(0, 20);
+  out.more = Math.max(0, out.length - 20); // 20件をこえたぶん（黙って捨てず、件数を見せる）
+  const top = out.slice(0, 20); top.more = out.more; return top;
 }
 
 // 文の中の、調べるときの手がかりになる言葉
@@ -56,7 +58,11 @@ export function keywords(s, n = 4) {
 }
 
 // 調べ先へ渡す言葉は、名前を伏せたままの文から作る（本名に戻した文からは作らない）。仮名（学生A など）も除く。
-const safeWords = (masked, n) => keywords(masked.replace(/[一-鿿ぁ-んァ-ヶ]{1,6}[A-Z]{1,2}(?![a-zA-Z])/g, ' '), n);
+export const safeWords = (masked, n) => keywords(masked
+  .replace(/[一-鿿ぁ-んァ-ヶ]{1,6}[A-Z]{1,2}(?![a-zA-Z])/g, ' ')                                                   // 仮名（学生A など）
+  .replace(/[一-鿿々ァ-ヶー]{1,8}(?:ら|他|ほか)?\s*[（(]\s*(?:19|20)\d{2}[a-z]?\s*[）)]/g, ' ')                      // 山田ら（2019）
+  .replace(/[A-Z][A-Za-z\-]+(?:\s*(?:&|and)\s*[A-Z][A-Za-z\-]+)?(?:\s*et al\.?)?\s*[,，]?\s*[（(]?\s*(?:19|20)\d{2}[a-z]?\s*[）)]?/g, ' ') // Lorig & Holman (2003)
+  .replace(/本研究|本調査|本稿|同様|以下|以上|[一-鿿]*(?:学部|学科|研究科|大学院|大学)|博士前期課程|博士後期課程|サブカテゴリー|カテゴリー/g, ' '), n);
 
 // 引用の書き方のそろい（端末の中だけ）。特定の学会の規定ではなく「同じ論文の中でそろっているか」を見る。
 export function styleCheck(refs, body) {
@@ -178,68 +184,112 @@ async function verifyOnce(line) {
 }
 
 // 論文の部屋の「調べ物の窓」に出す
+// 確かめた結果の印（保存してあるものも、同じ形で描く）
+function refMark(v) {
+  if (!v) return { cls: '', text: '—', tip: '' };
+  if (v.why) return { cls: 'net', text: 'つながらず', tip: 'データベースにつながりませんでした。見つからなかったのではありません。もう一度確かめられます' };
+  if (v.status === 'ok') return { cls: 'ok', text: '確認できた', tip: '題名・1人目の著者・年が、データベースと合いました。巻号・ページは目で確かめてください' };
+  if (v.status === 'year') return { cls: 'year', text: '年がちがう？', tip: '' };
+  return { cls: 'unk', text: '未確認', tip: 'データベースで確かめられませんでした。本・報告書・ウェブ資料・学位論文は、もともと載っていないことが多く、「存在しない」という意味ではありません' };
+}
+function refDetail(v) {
+  if (!v) return '';
+  if (v.url && !v.doi) return `<div class="fc-doi">${v.status === 'year' ? `CiNiiでは${esc(v.year)}年。` : ''}CiNiiで見つかりました：<a href="${safeHref(v.url)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`;
+  if (v.doi) return `<div class="fc-doi">${v.status === 'year' ? `データベースでは${esc(v.year)}年。` : ''}<a href="https://doi.org/${esc(v.doi)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`;
+  if (v.candUrl) return `<div class="fc-doi">CiNiiに似た候補：<a href="${safeHref(v.candUrl.url)}" target="_blank" rel="noopener">${esc(v.candUrl.title).slice(0, 80)}</a>（著者や年は確かめられていません。同じものかは目で確かめてください）</div>`;
+  if (v.cand) return `<div class="fc-doi">似た候補：<a href="https://doi.org/${esc(v.cand.doi)}" target="_blank" rel="noopener">${esc(v.cand.title).slice(0, 80)}</a>（同じものかは目で確かめてください）</div>`;
+  if (v.why) return `<div class="fc-doi note">${esc(v.why)}</div>`;
+  return '';
+}
+
+// 論文の部屋の「調べ物」に出す。opts：guard（名前の見張り）、ciniiId、save(p)（確かめた結果を論文に保存）、toAsk(文)（カルテの「学生への問い」に写す）
 export function renderFactPane(el, p, show, opts = {}) {
   const refs = extractRefs(p.chapters);
   const noYear = refsNoYear(p.chapters);
-  const nums = numberClaims(p.chapters);
+  const skip = new Set(p.numSkip || []);
+  const numsAll = numberClaims(p.chapters);
+  const nums = numsAll.filter(n => !skip.has(n.text));
   const cites = (p.mech || []).filter(m => m.kind === '引用');
   const body = p.chapters.filter(c => !REF_HEAD.test(c.title) && c.text.trim().length > 40);
   const sty = styleCheck(refs, p.chapters.filter(c => !REF_HEAD.test(c.title)).map(c => c.text).join('\n'));
+  const chk = p.refChk || {}; // 確かめた結果（文献の行がキー。行が変われば、もう一度確かめる）
+  const ask = (label, text) => opts.toAsk ? `<button type="button" class="ghost small fc-ask" data-ask="${esc(text)}">${label}</button>` : '';
+  const short = (t, n = 36) => { const x = show(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n) + '…' : x; };
+  const nextStep = r => `<div class="fc-next">つぎの一手：①下のリンクで題名を探す ②なければ、学生に現物（表紙・奥付・URL）を見せてもらう。本・報告書・ウェブ資料は、データベースに載らないことが多いです。 ${ask('問いにする', `文献「${short(refQuery(r) || r)}」は、どこで読みましたか。現物（表紙や奥付）を見せてもらえますか。`)}</div>`;
+  const topLine = () => { const st = refs.map(r => chk[r]); const u = st.filter(v => v && !v.why && v.status === 'unk').length, net = st.filter(v => v && v.why).length, not = st.filter(v => !v).length;
+    return `一緒に確かめること：${not === refs.length && refs.length ? `文献 ${refs.length}件（まだ確かめていません）` : `文献 ${u}件`}${net ? `（つながらず ${net}件）` : ''}・数字 ${nums.length}件・本文と文献の食い違い ${cites.length}件`; };
   el.innerHTML = `
+    <p class="fc-top" role="status">${topLine()}</p>
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
-      ${refs.length ? `<p class="note">「確かめる」を押すと、文献の行だけを公開の論文データベース（Crossref）に照らします。AIではなく、本文も送りません。日本語の文献は見つからないことが多いです。${opts.ciniiId ? 'そのときは、国内の論文データベース CiNii にも題名だけを照らします。' : '「設定」に CiNii の登録ID（無料）を入れると、国内の論文データベースにも自動で照らせます。'}どちらでも見つからないものは「未確認」と出します。「確認できた」は題名・1人目の著者・年が合ったという意味で、巻号やページは目で確かめてください。本・報告書・ウェブ資料は載っていないことが多く、「未確認」は「存在しない」という意味ではありません。</p>${noYear.length ? `<p class="note">年が読めない行が${noYear.length}件あり、下の一覧に入っていません（未確認）：${noYear.slice(0, 3).map(x => esc(show(x)).slice(0, 30) + '…').join('／')}</p>` : ''}
-      <button type="button" class="small" id="fc-run">文献をまとめて確かめる</button>
-      <ol class="fc-refs">${refs.map((r, i) => `<li data-i="${i}"><span class="fc-st">—</span> ${esc(show(r))}<div class="fc-links">${linkRow(refQuery(r), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div></li>`).join('')}</ol>`
+      ${refs.length ? `<div class="row"><button type="button" class="primary small" id="fc-run">${refs.some(r => !chk[r] || chk[r].why) ? (refs.some(r => chk[r] && !chk[r].why) ? '残りを確かめる' : '文献をまとめて確かめる') : 'もう一度ぜんぶ確かめる'}</button></div>
+      <p class="note">文献の行だけを、公開の論文データベース（Crossref${opts.ciniiId ? '。見つからない日本語の文献は、題名だけを CiNii にも' : ''}）に送って照らします。AIではなく0円で、本文は送りません。</p>
+      <details class="fc-more"><summary class="note">くわしく（印の意味）</summary><p class="note">「確認できた」は、題名・1人目の著者・年がデータベースと合ったという意味で、巻号やページは目で確かめてください。「未確認」は「存在しない」という意味ではありません。日本語の文献、本・報告書・ウェブ資料は、データベースに載っていないことが多いです。「つながらず」は、通信がうまくいかなかっただけです。${opts.ciniiId ? '' : '「設定」に CiNii の登録ID（無料）を入れると、国内の論文データベースにも自動で照らせます。'}</p></details>
+      ${noYear.length ? `<p class="note">年が読めない行が${noYear.length}件あり、下の一覧に入っていません（未確認）：${noYear.slice(0, 3).map(x => esc(show(x)).slice(0, 30) + '…').join('／')}</p>` : ''}
+      <ol class="fc-refs">${refs.map((r, i) => { const m = refMark(chk[r]); return `<li data-i="${i}"><span class="fc-st ${m.cls}" title="${esc(m.tip)}">${m.text}</span> ${esc(show(r))}<div class="fc-res">${refDetail(chk[r])}${chk[r] && !chk[r].why && chk[r].status === 'unk' ? nextStep(r) : ''}</div><div class="fc-links">${linkRow(refQuery(r), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div></li>`; }).join('')}</ol>
+      <p class="note">リンクを押すと、文献の題名らしい部分が、その検索サイトに送られます。</p>`
       : '<p class="note">「引用文献」「参考文献」の見出しが見つかりませんでした。</p>'}
     </details>
-    <details class="fc" ${sty.length ? 'open' : ''}><summary><b>✍ 引用の書き方のそろい ${sty.length}件</b></summary>
+    <details class="fc"><summary><b>🔢 出典を確かめたい数字 ${nums.length}件</b></summary>
+      ${nums.length ? `<p class="note">出典がついていないかもしれない文です（機械が拾ったので、学生自身の結果が混じることがあります。そのときは「これは学生自身の結果」で外せます）。リンクを押すと、「手がかり」の言葉がその検索サイトに送られます。</p>
+      <ul class="fc-list">${nums.map((n, i) => { const s = show(n.text); const k = safeWords(n.text); return `<li>${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small><div class="fc-links">${linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div><div class="row">${ask('問いにする', `「${short(n.text, 40)}」の数字とは、どこで出会いましたか。`)}${opts.save ? `<button type="button" class="ghost small fc-mine" data-n="${i}">これは学生自身の結果</button>` : ''}</div></li>`; }).join('')}</ul>${numsAll.more ? `<p class="note">ほかに${numsAll.more}件あります（はじめの20件だけ出しています）。</p>` : ''}` : '<p class="note">見つかりませんでした。</p>'}
+    </details>
+    <details class="fc"><summary><b>🔗 本文と文献リストの食い違い ${cites.length}件</b></summary>
+      ${cites.length ? `<p class="note">入れ忘れか、読んだけれど使わなかったのか。本人に聞いてみると早いところです。</p><ul class="fc-list">${cites.map(c => `<li>${esc(c.hint)}<br><small>${esc(show(c.snippet || ''))}</small> ${c.snippet ? ask('問いにする', `「${short(c.snippet, 30)}」は、文献リストへの入れ忘れでしょうか。それとも、読んだけれど本文では使わなかったのでしょうか。`) : ''}</li>`).join('')}</ul>` : '<p class="note">見つかりませんでした（端末の中で照らしています）。</p>'}
+    </details>
+    <details class="fc"><summary><b>✍ 引用の書き方のそろい ${sty.length}件</b></summary>
       ${sty.length ? `<p class="note">学会ごとの規定ではなく、「この論文の中でそろっているか」を見ています。どの書式に合わせるかは、先生の指定に従ってください。</p><ul class="fc-list">${sty.map(x => `<li>${esc(x.hint)}${x.list.length ? `<br>${x.list.map(r => `<small>・${esc(show(r)).slice(0, 70)}</small>`).join('<br>')}` : ''}</li>`).join('')}</ul>` : '<p class="note">気になるずれは見つかりませんでした（端末の中で見ています）。</p>'}
     </details>
-    <details class="fc" ${cites.length ? 'open' : ''}><summary><b>🔗 本文と文献リストの食い違い ${cites.length}件</b></summary>
-      ${cites.length ? `<ul class="fc-list">${cites.map(c => `<li>${esc(c.hint)}<br><small>${esc(show(c.snippet || ''))}</small></li>`).join('')}</ul>` : '<p class="note">見つかりませんでした（端末の中で照らしています）。</p>'}
-    </details>
-    <details class="fc" ${nums.length ? 'open' : ''}><summary><b>🔢 出典が書かれていない数字 ${nums.length}件</b></summary>
-      ${nums.length ? `<p class="note">学生自身の結果ではない数字に、出典がついていないかもしれない文です。調べ先の候補を出しています（どれも検索ページを開くだけ）。</p>
-      <ul class="fc-list">${nums.map(n => { const s = show(n.text); const k = safeWords(n.text); return `<li>${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small><div class="fc-links">${linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div></li>`; }).join('')}</ul>` : '<p class="note">見つかりませんでした。</p>'}
-    </details>
     <details class="fc"><summary><b>📖 章ごとの関連しそうな論文</b></summary>
-      <p class="note">章の中の言葉（4つほど）だけを、公開の論文データベース OpenAlex で探します。本文は送りません。AIではなく0円です。出てきた論文は<b>読んで確かめるまで「未確認」</b>です。学生に「読んでみたら？」と渡す手がかりにどうぞ。大学の図書館で契約があれば、<a href="https://search.jamas.or.jp/" target="_blank" rel="noopener">医中誌Web</a>（国内の医学・看護）や <a href="https://www.medicalonline.jp/" target="_blank" rel="noopener">メディカルオンライン</a>（本文）も使えます（有料・ログインが要ります）。</p>
-      <ul class="fc-list fc-rel">${body.map((c, i) => { const k = safeWords(c.text, 4); return `<li data-ch="${i}"><b>${esc(c.title)}</b><br><small class="note">探す言葉：<input class="fc-kw" value="${esc(k)}"></small> <button type="button" class="small fc-rel-go">探す</button><div class="fc-links">${linkRow(k, ['cinii', 'jstage'])}</div><div class="fc-rel-out"></div></li>`; }).join('')}</ul>
+      <p class="note">「探す言葉」だけを、公開の論文データベース OpenAlex に送って探します（本文は送りません。AIではなく0円）。学生の独自の結果にあたる言葉は、送る前に消してください。出てきた論文は<b>読んで確かめるまで「未確認」</b>です。先生が先に目を通し、学生には「どんな言葉で探しましたか」と聞く手がかりにどうぞ。</p>
+      <ul class="fc-list fc-rel">${body.map((c, i) => { const k = /結果|考察/.test(c.title) ? '' : safeWords(c.text, 4); return `<li data-ch="${i}"><b>${esc(c.title)}</b><br><small class="note">探す言葉：<input class="fc-kw" value="${esc(k)}" placeholder="${/結果|考察/.test(c.title) ? '（学生の結果が入る章なので、空にしてあります）' : ''}"></small> <button type="button" class="small fc-rel-go">探す</button><div class="fc-links"></div><div class="fc-rel-out"></div></li>`; }).join('')}</ul>
+      <p class="note">大学の図書館で契約があれば、<a href="https://search.jamas.or.jp/" target="_blank" rel="noopener">医中誌Web</a>（国内の医学・看護）や <a href="https://www.medicalonline.jp/" target="_blank" rel="noopener">メディカルオンライン</a>（本文）も使えます（有料・ログインが要ります）。</p>
     </details>`;
+  // 「探す言葉」を直すと、下のリンクも同じ言葉になる
+  el.querySelectorAll('.fc-rel li[data-ch]').forEach(li => { const kw = li.querySelector('.fc-kw'), box = li.querySelector('.fc-links'); const draw = () => { box.innerHTML = kw.value.trim() ? linkRow(kw.value.trim(), ['cinii', 'jstage']) : ''; }; kw.addEventListener('input', draw); draw(); });
+  el.querySelectorAll('.fc-ask').forEach(b => b.onclick = () => opts.toAsk(b.dataset.ask));
+  el.querySelectorAll('.fc-mine').forEach(b => b.onclick = async () => { (p.numSkip ||= []).push(nums[+b.dataset.n].text); await opts.save(p); const open = [...el.querySelectorAll('details.fc')].map(d => d.open); renderFactPane(el, p, show, opts); el.querySelectorAll('details.fc').forEach((d, i) => d.open = open[i]); });
   el.querySelectorAll('.fc-rel-go').forEach(b => b.onclick = async () => {
     const li = b.closest('li'); const out = li.querySelector('.fc-rel-out'); const q = li.querySelector('.fc-kw').value.trim();
-    if (!q) return;
+    if (!q) { out.innerHTML = '<p class="note">探す言葉を入れてください。</p>'; return; }
     if (opts.guard && opts.guard(q).length) { out.innerHTML = '<p class="note">名前らしい言葉が入っているので送りませんでした。探す言葉をなおしてください。</p>'; return; }
     b.disabled = true; out.innerHTML = '<p class="note">探しています…</p>';
     try {
       const r = await fetch(`https://api.openalex.org/works?search=${enc(q)}&per-page=3&sort=relevance_score:desc&select=title,doi,publication_year,id,primary_location`);
       if (!r.ok) throw new Error(r.status === 429 ? '今日の無料の回数を使い切ったようです。明日また試してください' : `つながりませんでした（${r.status}）`);
       const items = (await r.json()).results || [];
-      out.innerHTML = items.length ? `<ul>${items.map(w => `<li><span class="fc-st unk">未確認</span> <a href="${esc(w.doi || w.id)}" target="_blank" rel="noopener">${esc(w.title || '（題名なし）').slice(0, 90)}</a> <small>${esc(w.publication_year)}${w.primary_location?.source?.display_name ? '・' + esc(w.primary_location.source.display_name) : ''}</small></li>`).join('')}</ul>` : '<p class="note">見つかりませんでした。日本語の論文は上の CiNii・J-STAGE から探してください。</p>';
-    } catch (e) { out.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
+      out.innerHTML = items.length ? `<ul>${items.map(w => `<li><span class="fc-st unk">未確認</span> <a href="${safeHref(w.doi || w.id)}" target="_blank" rel="noopener">${esc(w.title || '（題名なし）').slice(0, 90)}</a> <small>${esc(w.publication_year)}${w.primary_location?.source?.display_name ? '・' + esc(w.primary_location.source.display_name) : ''}</small></li>`).join('')}</ul>` : '<p class="note">見つかりませんでした。日本語の論文は上の CiNii・J-STAGE から探してください。</p>';
+    } catch (e) { out.innerHTML = `<p class="note">${/[぀-ヿ一-鿿]/.test(e.message) ? esc(e.message) : 'つながりませんでした（通信が切れているか、今日の無料の回数を使い切ったのかもしれません）。少し待って、もう一度お試しください'}</p>`; }
     b.disabled = false;
   });
   const run = el.querySelector('#fc-run');
   if (run) run.onclick = async () => {
-    if (!confirm(`文献リストの${refs.length}行を、公開の論文データベース（Crossref）に照らします。\n送るのは文献の行だけです（名前の鍵を通したもの）。本文は送りません。AIは使いません。0円です。\n\nよろしいですか？`)) return;
+    const redoAll = !refs.some(r => !chk[r] || chk[r].why);
+    const todo = refs.map((r, i) => [i, r]).filter(([, r]) => redoAll || !chk[r] || chk[r].why);
+    if (!confirm(`文献リストの${todo.length}行を、公開の論文データベース（Crossref${opts.ciniiId ? '。見つからない日本語の文献は、題名だけを CiNii にも' : ''}）に送って照らします。\n送るのは文献の行だけです（名前の鍵を通したもの）。本文は送りません。AIは使いません。0円です。\n\nよろしいですか？`)) return;
     run.disabled = true; run.textContent = '確かめています…';
-    for (const [i, r] of refs.entries()) {
-      const li = el.querySelector(`li[data-i="${i}"]`); const st = li.querySelector('.fc-st');
-      if (opts.guard && opts.guard(r).length) { st.className = 'fc-st unk'; st.textContent = '送らず'; continue; }
-      st.textContent = '…';
+    let fail = 0, stopped = false;
+    for (const [i, r] of todo) {
+      if (!el.isConnected) return; // 別の画面へ行ったら、そこでやめる（残りは送らない）
+      const li = el.querySelector(`li[data-i="${i}"]`); const st = li.querySelector('.fc-st'), res = li.querySelector('.fc-res');
+      if (opts.guard && opts.guard(r).length) { st.className = 'fc-st unk'; st.textContent = '送らず'; res.innerHTML = '<div class="fc-doi note">名前らしい言葉が入っているので、送りませんでした。</div>'; continue; }
+      st.className = 'fc-st'; st.textContent = '…';
       const v = await verifyRef(r, 1, opts.ciniiId || '');
-      st.className = 'fc-st ' + v.status;
-      st.textContent = v.status === 'ok' ? '確認できた' : v.status === 'year' ? '年がちがう？' : '未確認';
-      st.title = v.status === 'ok' ? '題名・1人目の著者・年が、データベースと合いました。巻号・ページは目で確かめてください' : v.status === 'unk' ? 'データベースで確かめられませんでした。本・報告書・ウェブ資料・学位論文は、もともと載っていないことが多く、「存在しない」という意味ではありません' : '';
-      if (v.url && !v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `CiNiiでは${esc(v.year)}年。` : ''}CiNiiで見つかりました：<a href="${safeHref(v.url)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
-      else if (v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `データベースでは${esc(v.year)}年。` : ''}<a href="https://doi.org/${esc(v.doi)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
-      else if (v.candUrl) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">CiNiiに似た候補：<a href="${safeHref(v.candUrl.url)}" target="_blank" rel="noopener">${esc(v.candUrl.title).slice(0, 80)}</a>（著者や年は確かめられていません。同じものかは目で確かめてください）</div>`);
-      else if (v.cand) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">似た候補：<a href="https://doi.org/${esc(v.cand.doi)}" target="_blank" rel="noopener">${esc(v.cand.title).slice(0, 80)}</a>（同じものかは目で確かめてください）</div>`);
-      else if (v.why) li.insertAdjacentHTML('beforeend', `<div class="fc-doi note">${esc(v.why)}</div>`);
+      const keep = { status: v.status, doi: v.doi, url: v.url, title: v.title, year: v.year, journal: v.journal, cand: v.cand ? { doi: v.cand.doi, title: v.cand.title } : null, candUrl: v.candUrl ? { url: v.candUrl.url, title: v.candUrl.title } : null, why: v.why, at: new Date().toISOString() };
+      (p.refChk ||= {})[r] = keep; chk[r] = keep;
+      const m = refMark(keep); st.className = 'fc-st ' + m.cls; st.textContent = m.text; st.title = m.tip;
+      res.innerHTML = refDetail(keep) + (!keep.why && keep.status === 'unk' ? nextStep(r) : '');
+      res.querySelectorAll('.fc-ask').forEach(b => b.onclick = () => opts.toAsk(b.dataset.ask));
+      if (opts.save && !keep.why) await opts.save(p); // つながらなかったものは残さない（次にまた確かめる）
+      fail = keep.why ? fail + 1 : 0;
+      if (fail >= 2) { stopped = true; break; } // 2件つづけてつながらなければ、いったん止める（混んでいる・オフライン）
       await new Promise(r => setTimeout(r, 400)); // 相手のサーバーにやさしく
     }
-    run.textContent = '確かめ終わりました';
-    const okN = el.querySelectorAll('.fc-st.ok').length; import('./owl.js').then(o => o.flyIn(`${refs.length}件のうち${okN}件、確かめられました`));
+    if (!el.isConnected) return;
+    for (const r of refs) if (chk[r]?.why) delete p.refChk[r];
+    run.disabled = false; run.textContent = stopped || refs.some(r => !chk[r] || chk[r].why) ? '残りを確かめる' : 'もう一度ぜんぶ確かめる';
+    el.querySelector('.fc-top').textContent = topLine();
+    const okN = refs.filter(r => chk[r] && !chk[r].why && chk[r].status === 'ok').length;
+    import('./owl.js').then(o => o.flyIn(stopped ? 'データベースにつながりにくいようです。少し待って「残りを確かめる」をどうぞ' : `${refs.length}件のうち${okN}件、確かめられました`));
   };
 }
 // リンク先は http(s) だけ
