@@ -396,3 +396,14 @@ body { padding-bottom: env(safe-area-inset-bottom); }
   .pane.right { display: block; }                            /* スマホでも「調べ物の窓」を下に出す */
 }
 [hidden] { display: none !important; }
+
+/* v1.18 指導の質（点検会 第3便） */
+.first-word { border-left: 4px solid var(--green); }
+.comment.overall { border: 1.5px solid var(--akari); background: #fffaf2; border-radius: 12px; padding: .7em .9em; }
+.comment header .row { gap: .3em; }
+.karte .next.good, .timeline .good { color: var(--green-d); }
+.karte .next.grew { color: var(--akari-d); }
+.fc-st.has { background: var(--green-l); color: var(--green-d); border: 1px dashed var(--green); }
+.grow-grew { background: var(--green-l); border-radius: 10px; padding: .5em .8em; }
+.grow-rep { background: var(--akari-l); border-radius: 10px; padding: .5em .8em; }
+#stg { width: auto; font-size: .85rem; padding: .2em .4em; }

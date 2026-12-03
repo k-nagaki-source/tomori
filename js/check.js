@@ -49,7 +49,7 @@ export function mechanicalCheck(text) {
 
   // 文体（である調・です/ます調）の混在
   const desu = (text.match(/(です|ます|でした|ました)。/g) || []).length;
-  const dearu = (text.match(/(である|た|だ|ない|れる|る)。/g) || []).length;
+  const dearu = (text.replace(/(です|ます|でした|ました|ません|でしょう|ましょう)。/g, '。').match(/(である|た|だ|ない|れる|る)。/g) || []).length;
   if (desu > 3 && dearu > 3) add('文体', 0, `です・ます調（${desu}か所）とである調（${dearu}か所）が混ざっています`, '');
 
   out.push(...citationCheck(text));
@@ -94,12 +94,13 @@ export function citationCheck(text) {
 }
 
 // ② 内容コメントの下書きを頼むときの指示（Tomoriの考え方をここに込める）
-export function commentSystem(mode) {
+export const STAGES = { first: '初稿（まず大きな筋を）', mid: '中間稿（筋は見えてきた）', last: '最終稿に近い（仕上げ）' };
+export function commentSystem(mode, stage = 'first') {
   const base = `あなたは「Tomori」。看護学の大学教員が学生の論文を指導するのを支える、もうひとりの読み手です。
 大切にすること：答えを渡すのではなく、足元を照らす。学生の代わりに書き直さない。学生が自分で考えて直せるよう、気づきと問いを渡す。弱い優しさではなく、強い優しさで。
 厳守：
 - 文章を書き換えた完成版は出さない。直す方向と理由だけを示す。
-- 文献・数字・事実は、本文に根拠がなければ「未確認」と明記する。存在を確かめられない文献を作らない。
+- 文献・数字・事実は、本文に根拠がなければ「未確認」と明記する。本文に書かれていない著者名・年・題名・統計値を、新しく挙げない（あなたには文献の存在を確かめられない）。
 - 名前は「学生A」などの仮名のまま扱い、本名を推測しない。
 - これは先生が仕上げるための下書き。言い切りすぎず、先生が選べる形で出す。
 出力（日本語・見出しはこのとおり）：
@@ -110,11 +111,45 @@ export function commentSystem(mode) {
   const m = mode === 'grad'
     ? `\n今回は【大学院生】の論文。見る観点：新しさ（先行研究との違いが明確か）、厳密さ（方法の妥当性、尺度の信頼性・妥当性、統計の使い方、限界の書き方）、倫理的配慮。`
     : `\n今回は【卒業論文】。見る観点：基本ができているか（問い・目的・方法・結果・考察の対応、引用の作法、倫理的配慮、結果と考察の区別）。高度すぎる要求はしない。`;
-  return base + m;
+  const st = stage === 'last' ? `
+稿の段階：【最終稿に近い】。大きな組み替えは求めず、対応のずれ・言いすぎ・書式など、仕上げで直せる点を中心に。`
+    : stage === 'mid' ? `
+稿の段階：【中間稿】。筋の通り方と、足りない根拠・説明を中心に。細かな表現は後でよい。`
+    : `
+稿の段階：【初稿】。細かな表現より、問い・目的・方法の筋が通っているかを先に。指摘は少なく、大事なものから。`;
+  return base + m + st + `
+この章だけでなく、添えられた【要旨・研究目的】と照らして、章どうしの対応も見る。ただし、渡されていない章の中身は推測しない（見えないことは「ほかの章で確かめてください」と書く）。`;
 }
 
-export function commentUser(chapter, paperAlias) {
-  return `論文（${paperAlias}）の「${chapter.title}」の部分です。この部分について、上の形でコメントの下書きをください。\n\n----\n${chapter.text}`;
+// 章をまたぐ対応を見られるよう、各章に「要旨」と「研究目的」を添える（短く切る）
+export function paperContext(chapters) {
+  const pick = re => chapters.find(c => re.test(c.title))?.text || '';
+  const ab = pick(/要旨|要約|抄録|Abstract/i), aim = pick(/目的/);
+  return [ab && `＜要旨＞\n${ab.slice(0, 700)}`, aim && `＜研究目的＞\n${aim.slice(0, 400)}`].filter(Boolean).join('\n\n');
+}
+export function commentUser(chapter, paperAlias, context = '') {
+  const ctx = context && !/要旨|要約|抄録|目的/.test(chapter.title) ? `\n\n【要旨・研究目的】（照らすための参考。ここへのコメントは不要）\n${context}` : '';
+  return `論文（${paperAlias}）の「${chapter.title}」の部分です。この部分について、上の形でコメントの下書きをください。${ctx}\n\n----\n${chapter.text}`;
+}
+
+// 全体を通した1回：章ごとの指摘が多くなりすぎないよう、「今回直す3点」に絞る
+export function overallSystem(mode, stage = 'first') {
+  return `あなたは「Tomori」。看護学の大学教員が学生の論文を指導するのを支える、もうひとりの読み手です。
+大切にすること：答えを渡すのではなく、足元を照らす。学生が「これならできそう」と思える数に絞る。弱い優しさ（ただほめる）でも冷たい指摘でもなく、学生の力を信じた強い優しさで。
+いまは${mode === 'grad' ? '大学院生の論文' : '卒業論文'}の、${STAGES[stage] || STAGES.first}です。
+渡されるのは、論文の骨組み（各章の見出しと書き出し、要旨、目的、結論）です。全文ではないので、見えない部分は推測しない。
+出力（日本語・見出しはこのとおり・全体で400字以内）：
+## 今回、まず直す3点（大事な順）
+（1点ずつ「どこの／何が／なぜ大事か」を1〜2文で。直し方の答えは書かず、方向だけ）
+## 章どうしの対応で気になること（あれば1〜2点）
+（問い・目的・方法・結果・考察・結論のつながり。なければ「大きなずれは見当たりません」）
+## この論文のよいところ（1点）
+（本文に根拠のある、具体的なこと。なければ書かない）
+厳守：本文に書かれていない著者名・年・題名・統計値を挙げない。文章の書き直し案を出さない。名前は仮名のまま扱う。`;
+}
+export function overallUser(chapters, paperAlias) {
+  const outline = chapters.filter(c => !isRefHead(c.title) && !/謝辞/.test(c.title)).map(c => `■ ${c.title}\n${/要旨|要約|抄録|目的|結論|おわりに/.test(c.title) ? c.text.slice(0, 900) : c.text.slice(0, 260) + (c.text.length > 260 ? '…' : '')}`).join('\n\n');
+  return `論文（${paperAlias}）の骨組みです。上の形で、全体を通した見立てをください。\n\n----\n${outline}`;
 }
 
 // ③ ふたつの目：別の観点のAIが、①のコメント下書きを本文と照らして見直す（確か／要確認の印をつけるだけ。書き直さない）

@@ -164,7 +164,7 @@ export async function loadPractice() {
   const k = async (paperId, daysAgo, who, what, extra = {}) => { const id = db.uid(); kIds.push(id); await db.put('karte', { id, paperId, at: ago(daysAgo), who, what, ...extra }); };
   await k(p1.id, 9, 'トモリ', `論文を受け取り、${p1.chapters.length}つの章に分けました。機械チェックで${p1.mech.length}件の気づき。`);
   await k(p1.id, 8, 'teacher', '数字には出典をつけましょう。\n目的と結論が対応しているか、見直しましょう。', { next: '「約6割」「3倍」の出どころを探す', share: true });
-  await k(p1.id, 3, 'teacher', '数字には出典をつけましょう。\n「待つ」の場面はとてもよく書けています。', { next: '考察の言いすぎを直す', share: true });
+  await k(p1.id, 3, 'teacher', '数字には出典をつけましょう。\n「待つ」の場面はとてもよく書けています。', { next: '考察の言いすぎを直す', good: '【待つ】の場面が具体的で、看護師の迷いまで伝わる', ask: '「待つ」と「何もしない」は、どこがちがうと考えますか？', grew: '目的が一文で書けるようになった', share: true });
   await k(p2.id, 2, 'トモリ', `論文を受け取り、${p2.chapters.length}つの章に分けました。機械チェックで${p2.mech.length}件の気づき。`);
   await k(p2.id, 1, 'teacher', '目的と結論が対応しているか、見直しましょう。', { next: '確認的因子分析を行うか、限界に書く', share: true });
 

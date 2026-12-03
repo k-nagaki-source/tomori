@@ -259,14 +259,23 @@ async function growth(el) {
   const karte = await db.all('karte');
   const bookData = await db.getKV('nameBook', { entries: [] });
   const real = alias => (bookData.entries.find(e => e.alias === alias)?.real) || alias;
+  const u = t => esc(unmask(t || '', bookData));
+  const mine = k => !['クロちゃん', 'トモリ'].includes(k.who) && !/^状態を「/.test(k.what) && !/^（読んで最初に感じたこと）/.test(k.what);
   const by = {};
   for (const p of papers) (by[p.alias] ||= []).push(p);
-  el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。名前は端末の中でだけ本名に戻しています。</p>
-    ${Object.keys(by).length ? Object.entries(by).map(([alias, ps]) => `<div class="card"><h3>${esc(real(alias))} <small class="note">（${esc(alias)}）</small></h3>
+  el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。同じ指摘が何度も出ていないか、前よりできるようになったことは何かを、見わたせます。名前は端末の中でだけ本名に戻しています。</p>
+    ${Object.keys(by).length ? Object.entries(by).map(([alias, ps]) => {
+      const ids = new Set(ps.map(p => p.id)), ks = karte.filter(k => ids.has(k.paperId) && mine(k));
+      const cnt = new Map(); for (const k of ks) for (const line of new Set((k.what || '').split(/\n/).map(x => x.trim()).filter(x => x.length >= 4))) cnt.set(line, (cnt.get(line) || 0) + 1);
+      const rep = [...cnt].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const grew = ks.filter(k => (k.grew || '').trim());
+      return `<div class="card"><h3>${esc(real(alias))} <small class="note">（${esc(alias)}）</small></h3>
+      ${grew.length ? `<p class="grow-grew"><b>🌱 できるようになったこと</b><br>${grew.map(k => `${new Date(k.at).toLocaleDateString('ja-JP')}　${u(k.grew)}`).join('<br>')}</p>` : ''}
+      ${rep.length ? `<p class="grow-rep"><b>くり返し出ている指摘</b>（伝え方を変えてみる合図かもしれません）<br>${rep.map(([t, n]) => `${n}回　${u(t)}`).join('<br>')}</p>` : ''}
       <ol class="timeline">${ps.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')).map(p => {
-        const ks = karte.filter(k => k.paperId === p.id && !['クロちゃん', 'トモリ'].includes(k.who));
-        return `<li><time>${new Date(p.createdAt || Date.now()).toLocaleDateString('ja-JP')}</time> <a href="#paper/${p.id}">${esc(unmask(p.title || '論文', bookData))}</a><ul>${ks.map(k => `<li>${esc(unmask(k.what, bookData))}${k.next ? ` → <i>${esc(unmask(k.next, bookData))}</i>` : ''}</li>`).join('') || '<li class="note">先生の指摘はまだありません</li>'}</ul></li>`;
-      }).join('')}</ol></div>`).join('') : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>論文を入れると、ここに学生ごとのノートができます。</p></div>`}`;
+        const pk = karte.filter(k => k.paperId === p.id && mine(k));
+        return `<li><time>${new Date(p.createdAt || Date.now()).toLocaleDateString('ja-JP')}</time> <a href="#paper/${p.id}">${u(p.title || '論文')}</a><ul>${pk.map(k => `<li>${u(k.what)}${k.good ? ` ／ <span class="good">よかった点：${u(k.good)}</span>` : ''}${k.next ? ` → <i>${u(k.next)}</i>` : ''}</li>`).join('') || '<li class="note">まだ指摘はありません</li>'}</ul></li>`;
+      }).join('')}</ol></div>`; }).join('') : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>論文を入れると、ここに学生ごとのノートができます。</p></div>`}`;
 }
 
 // ---------- 英訳の部屋 ----------
@@ -442,7 +451,7 @@ Tomoriは、誤字や引用の形を確かめたり、コメントの下書き�
 ・みなさんの名前や学籍番号は、AIに送る前に、わたしの端末の中で「学生A」などに置き換えます。AIには本名が届きません。
 ・AIに送るのは、名前を伏せた本文だけです。
 ・データは、わたし自身のアカウントにだけ保管します。
-・AIの会社の学習に使われない設定で使います。
+・みなさんの論文がAIの学習に使われないよう、設定を確かめたうえで使います。（先生へ：配る前に、お使いのAI（Claudeなど）の設定画面で、会話が学習に使われない設定になっているかを確かめ、この行を実際のとおりに直してください。アプリからは確かめられません）
 ・AIを使ってほしくない人は、遠慮なく伝えてください。その場合は、AIを使わずに読みます。成績には一切関係しません。
 
 わからないことがあれば、いつでも聞いてください。`;

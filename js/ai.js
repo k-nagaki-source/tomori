@@ -110,7 +110,7 @@ function confirmDialog({ title, rows, preview, canSend, warn, sendLabel }) {
 export function buildClaudePrompt(jobs, webSearch) {
   const web = webSearch ? '\n\n【お願い】ウェブ検索を使って調べてください。使ったページは、題名とURLを必ず書いてください。' : '';
   if (jobs.length === 1) return `${jobs[0].system || ''}${web}\n\n――――――――\n${jobs[0].user}`.trim();
-  return `${jobs[0].system || ''}${web}\n\n【進め方】下に ${jobs.length} 個の部分があります。部分ごとに、上の形で答えてください。それぞれの答えの前に、必ず1行で「=== 1 ===」のように、その部分の番号を書いてください。\n\n${jobs.map((j, i) => `=== ${i + 1} ===\n${j.user}`).join('\n\n')}`.trim();
+  return `${jobs[0].system || ''}${web}\n\n【進め方】下に ${jobs.length} 個の部分があります。部分ごとに、上の形で答えてください。それぞれの答えの前に、必ず1行で「=== 1 ===」のように、その部分の番号を書いてください。\n\n${jobs.map((j, i) => `=== ${i + 1} ===\n${j.system !== jobs[0].system ? `【この部分だけは、次の指示に従ってください】\n${j.system}\n\n` : ''}${j.user}`).join('\n\n')}`.trim();
 }
 export function splitClaudeAnswer(text, jobs) {
   const urls = [...new Set((text.match(/https?:\/\/[^\s)）」』<>"]+/g) || []).map(u => u.replace(/[。、．，.,]+$/, '')))].map(url => ({ url, title: url }));
@@ -332,12 +332,13 @@ function practiceAnswer(jobs, batch) {
   if (jobs[0]?.system?.includes('ふたつめの目')) {
     return { mode: 'now', results: jobs.map(j => ({ customId: j.customId, text: '[確か] 問いと目的が一文にまとまっている ― （練習の見本：ここに本文の言葉が入ります）\n[要確認] 数字に出典がないという指摘 ― 出典を確かめる必要あり（練習の見本）\n[要確認] 「言いすぎ」という指摘 ― 本文のどの文か、先生の目で確かめてください（練習の見本）\n[追加の気づき] 倫理的配慮の記述 ― （練習の見本：見落としていそうな点が1つ入ります）' })) };
   }
+  const allSample = '## 今回、まず直す3点（大事な順）\n1. はじめに：数字（約6割・3倍）の出どころが書かれていません。読み手が確かめられる形にしましょう。\n2. 考察：「すべての訪問看護師に当てはまる」は、5名の語りから言える範囲をこえていないでしょうか。\n3. 研究目的と結論：目的で立てた問いに、結論がそのまま答えているか、並べて見てみましょう。\n## 章どうしの対応で気になること\n方法の「分析」と結果のカテゴリーのつながりが、読み手に追えるか確かめてください。\n## この論文のよいところ\n【待つ】の場面が具体的で、看護師の迷いまで伝わります。\n（練習の見本です。本物のAIの答えではありません）';
   if (jobs[0]?.customId?.startsWith('hint')) {
     const views = (jobs[0].user.match(/^・.+$/gm) || []).map(x => x.slice(1).split('：')[0]);
     const text = '【練習の見本です。本物のAIの答えでも、本当の検索結果でもありません】\n\n' + views.map(v => `## ${v}\n- 見つけたこと：（ここに、検索で見つけたことが出典つきで1〜2文入ります）[1]\n- 役に立ちそうな理由：テーマとのつながりを一言で。\n- 先生への問い：この見方を入れると、研究の問いはどう変わりそうですか？`).join('\n\n');
     return { mode: 'now', results: [{ customId: jobs[0].customId, text, sources: [{ url: 'https://example.com/', title: '（見本）出典のページがここに並びます' }], found: [], searches: 0 }] };
   }
-  const results = jobs.map(j => ({
+  const results = jobs.map(j => j.customId.endsWith('-all') ? { customId: j.customId, text: allSample } : ({
     customId: j.customId,
     text: `【練習の見本です。本物のAIの答えではありません】\n\n## よいところ\n- 問いと目的が、はじめにの最後で一文にまとまっています。\n\n## 気になる点（大事な順）\n1. 方法で使った尺度の信頼性・妥当性の説明が見当たりません。どこで確かめたかを書けそうでしょうか。\n2. 考察の2段落目は、結果で示していない内容に触れているように読めます。\n\n## 学生への問いかけ\n- この研究で「新しく分かったこと」を一文で言うと、何になりますか？\n\n## 確かめが必要なこと\n- 文中の「先行研究では7割」という数字 → 未確認（出典が書かれていません）`,
   }));
