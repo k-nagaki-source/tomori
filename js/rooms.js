@@ -363,29 +363,34 @@ async function kaken(el) {
   const SECS = form.sections;
   const mdLite = t => esc(t).replace(/〔[^〕]*未確認[^〕]*〕/g, m => `<mark>${m}</mark>`).replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
   el.innerHTML = `<p class="note">材料を少し書くと、トモリが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。</p>
-    <details class="card kk-form"><summary><b>📄 様式：${esc(form.year)} ${esc(form.kind)}</b> <small class="note">見出し${SECS.length}個・${esc(form.checked || '')}に確認</small> <span class="small kk-change">変える</span></summary>
+    <details class="card kk-form"><summary><b>📄 様式：${esc(form.year)} ${esc(form.kind)}</b> <small class="note">見出し${SECS.length}個・${form.checked ? `${esc(form.checked)}に原本で確認` : '原本での確認はまだ'}</small> <span class="small kk-change">変える</span></summary>
       <p class="note">種目や年度が変わったら、ここで更新します。日本学術振興会の<a href="https://www.jsps.go.jp/j-grantsinaid/" target="_blank" rel="noopener">科研費のページ</a>から、その年の公募要領と研究計画調書（様式）を開いてください。${form.url ? `いまの様式は<a href="${esc(form.url)}" target="_blank" rel="noopener">こちら</a>。` : ''}</p>
       <div class="kf-grid"><label>種目<input id="kf-kind" value="${esc(form.kind)}" placeholder="例：基盤研究(B)（一般）"></label><label>年度<input id="kf-year" value="${esc(form.year)}" placeholder="例：令和10(2028)年度"></label></div>
       <label>様式のアドレス（なくても大丈夫）<input id="kf-url" value="${esc(form.url || '')}"></label>
       <label>様式の「記述すること」の文を貼る<textarea id="kf-paste" rows="4" placeholder="研究計画調書の「(1)〜について記述すること」などの文を、そのまま貼り付けてください"></textarea></label>
       <div class="row"><button type="button" id="kf-pick" class="small">貼った文から見出しを拾う</button></div>
       <label>見出し（1行に1つ。直接なおしてもOK）<textarea id="kf-heads" rows="9">${esc(SECS.map(([, h]) => h).join('\n'))}</textarea></label>
+      <label class="row"><input type="checkbox" id="kf-ok"> その年の様式（原本）を開いて、見出しを確かめた</label>
       <div class="row end"><button type="button" id="kf-reset" class="ghost small">はじめの様式に戻す</button><button type="button" id="kf-save" class="primary">この様式にする</button></div>
       <p class="note">見出しを変えても、同じ見出しのところに書いた文は残ります。新しい見出しのたたき台は、もう一度トモリに頼んでください。</p>
     </details>
     <details class="card" ${d.ai.s1 ? '' : 'open'}><summary><b>① 材料（短くて大丈夫）</b></summary>
       <div class="rm-box"><b>これまでの研究を researchmap から写す</b>
         <div class="row"><input id="kk-rm" placeholder="researchmap のページのアドレス（例：https://researchmap.jp/xxxx）" value="${esc(await db.getKV('researchmapId', ''))}"><button type="button" id="kk-rm-open" class="small">業績のページを開く</button></div>
-        <small class="note">開いたページの「論文」の一覧を選んでコピーし、下の「これまでの研究」の欄に貼ってから「整える」を押すと、年と題名の行にそろえます。researchmap の自動取り込み（Web API）は科学技術振興機構（JST）への利用申請と承認が要る決まりなので、使っていません。</small>
+        <small class="note">開いたページの「論文」の一覧を選んでコピーし、下の「これまでの研究」の欄に貼ってから「整える」を押すと、見出しなどの余分な行を除き、重なった行をまとめます（60行まで）。共著の方の名前は、名前の鍵帳にないものは伏せられません。貼ったあと、著者名の行を消しておくと安心です。researchmap の自動取り込み（Web API）は科学技術振興機構（JST）への利用申請と承認が要る決まりなので、使っていません。</small>
         <div class="row"><button type="button" id="kk-rm-tidy" class="small ghost">貼った業績を整える</button></div></div>
       ${MAT.map(([k, l, ph]) => `<label>${l}<textarea data-mat="${k}" rows="${k === 'past' ? 5 : 2}" placeholder="${ph}">${esc(d.mat[k] || '')}</textarea></label>`).join('')}
       <div class="row end"><button class="primary" id="kk-go" type="button">トモリにたたき台を頼む</button></div>
-      <p class="note">送る前に、いつものように金額をお見せします。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
+      <p class="note">押すと、聞き方を選ぶ画面が出ます（Claudeで聞く＝0円／APIで聞く＝先に金額をお見せします）。送るのは、名前を伏せた材料だけです。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
     <div id="kk-secs">${SECS.map(([k, h]) => `<div class="card kk-sec"><h3>${esc(h)}</h3>
-      ${d.ai[k] ? `<div class="kk-ai"><small class="note">🦉 トモリのたたき台</small><div>${mdLite(d.ai[k])}</div></div>` : ''}
+      ${d.ai[k] ? `<details class="kk-ai" ${d.mine[k]?.trim() ? '' : 'open'}><summary><small class="note">🦉 トモリのたたき台（例に引っぱられないよう、書きはじめたら畳みます）</small></summary><div>${mdLite(d.ai[k])}</div></details>
+      <label class="kk-ans">問いへの答え・思いついたこと（メモ。どこにも送りません）<textarea data-ans="${k}" rows="2" placeholder="たたき台の「先生への問い」に、話し言葉で答えてみる">${esc((d.ans || {})[k] || '')}</textarea></label>
+      <div class="row end"><button type="button" class="ghost small" data-ans-put="${k}">このメモを、下の欄へ写す</button></div>` : ''}
       <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
     <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;
   el.querySelectorAll('[data-mat]').forEach(t => t.oninput = () => { d.mat[t.dataset.mat] = t.value; save(); });
+  el.querySelectorAll('[data-ans]').forEach(t => t.oninput = () => { (d.ans ||= {})[t.dataset.ans] = t.value; save(); });
+  el.querySelectorAll('[data-ans-put]').forEach(b => b.onclick = () => { const k = b.dataset.ansPut, a = el.querySelector(`[data-ans="${k}"]`).value.trim(), m = el.querySelector(`[data-mine="${k}"]`); if (!a) return; m.value = (m.value.trim() ? m.value.replace(/\s+$/, '') + '\n' : '') + a; m.dispatchEvent(new Event('input')); m.focus(); });
   $('#kk-rm-open', el).onclick = async () => {
     const v = $('#kk-rm', el).value.trim();
     const id = v.match(/researchmap\.jp\/([A-Za-z0-9_\-]+)/)?.[1] || v;
@@ -399,7 +404,7 @@ async function kaken(el) {
     t.value = [...new Set(lines)].slice(0, 60).join('\n'); d.mat.past = t.value; await save();
   };
   el.querySelectorAll('[data-mine]').forEach(t => { const upd = () => t.nextElementSibling.textContent = `${t.value.length}文字`; upd(); t.oninput = () => { upd(); d.mine[t.dataset.mine] = t.value; save(); }; });
-  $('#kk-copy', el).onclick = () => navigator.clipboard.writeText(SECS.map(([k, h]) => `■ ${h}\n${d.mine[k] || ''}`).join('\n\n')).catch(() => {});
+  $('#kk-copy', el).onclick = async () => { const text = SECS.map(([k, h]) => `■ ${h}\n${d.mine[k] || ''}`).join('\n\n'); await navigator.clipboard.writeText(text).catch(() => {}); const n = (text.match(/未確認/g) || []).length, empty = SECS.filter(([k]) => !(d.mine[k] || '').trim()).length; (await import('./owl.js')).flyIn(`コピーしました${n ? `。「未確認」が${n}か所残っています` : ''}${empty ? `。まだ書いていない見出しが${empty}つあります` : ''}`); };
   $('#kf-pick', el).onclick = () => {
     const hs = pickHeadings($('#kf-paste', el).value);
     if (!hs.length) { alert('見出しを拾えませんでした。下の欄に、1行に1つずつ直接書いてください。'); return; }
@@ -411,7 +416,7 @@ async function kaken(el) {
     if (!heads.length) { alert('見出しが空です。'); return; }
     const old = new Map(SECS.map(([k, h]) => [h, k]));
     const sections = heads.map((h, i) => [old.get(h) || 'h' + Date.now().toString(36) + i, h]);
-    await db.setKV('kakenForm', { kind: $('#kf-kind', el).value.trim(), year: $('#kf-year', el).value.trim(), url: $('#kf-url', el).value.trim(), checked: new Date().toLocaleDateString('ja-JP'), sections });
+    await db.setKV('kakenForm', { kind: $('#kf-kind', el).value.trim(), year: $('#kf-year', el).value.trim(), url: $('#kf-url', el).value.trim(), checked: $('#kf-ok', el).checked ? new Date().toLocaleDateString('ja-JP') : '', sections });
     kaken(el);
   };
   $('#kk-go', el).onclick = async () => {

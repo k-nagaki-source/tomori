@@ -476,3 +476,13 @@ select { min-height: 2.4em; }
 .cmp-removed { text-decoration: line-through; text-decoration-color: var(--mute); color: var(--mute); }
 .cmp-nums, .cmp-refs { list-style: none; padding: 0; margin: 0; }
 .cmp-nums li, .cmp-refs li { margin: .35em 0; line-height: 1.8; }
+
+/* 使い込み会 第4周：査読は1本ずつメモを分ける・科研費はたたき台を畳む */
+.rv-note-row { display: flex; gap: .4em; }
+.rv-note-row .rv-loc { flex: 0 0 6.5em; width: 6.5em; }
+.rv-note-row .rv-note { flex: 1; min-width: 0; }
+.rv-dl li.cur { border-left: 4px solid var(--akari); padding-left: .5em; }
+.rv-cur { color: var(--akari-d); font-weight: 600; font-size: .88rem; }
+.rv-memo-head { margin: 1.2em 0 .3em; scroll-margin-top: 4.5em; }
+details.kk-ai > summary { cursor: pointer; }
+.kk-ans textarea { background: var(--paper); }

@@ -711,7 +711,7 @@ async function shareBackup() {
 const EXPORT_SKIP = ['nameBook', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId']; // 「この端末の中だけ」と書いたものも外へ出さない
 async function exportable() {
   const d = await db.dumpAll();
-  d.kv = d.kv.filter(r => !EXPORT_SKIP.includes(r.id));
+  d.kv = d.kv.filter(r => !EXPORT_SKIP.includes(r.id) && !String(r.id).startsWith('review')); // 査読の部屋の置き場（review で始まるもの）は、名前を足し忘れても外へ出ないように、頭の文字で止める
   return d;
 }
 

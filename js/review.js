@@ -68,27 +68,37 @@ const MARKS = [['o', '◯', 'よい'], ['d', '△', '補足がほしい'], ['x',
 // ◯・△・× と一言メモから、決まった言い回しで下書きを組み立てる（端末の中だけ。原稿は読まない）
 export function buildDraft(type, marks, lang) {
   const c = CHECKS[type];
-  const rows = c.items.map(([, ja, en], i) => ({ ja, en, m: marks[`${type}-${i}`]?.m || '', note: (marks[`${type}-${i}`]?.note || '').trim() })).filter(r => r.m);
+  const rows = c.items.map(([, ja, en], i) => ({ ja, en, m: marks[`${type}-${i}`]?.m || '', note: (marks[`${type}-${i}`]?.note || '').trim(), loc: (marks[`${type}-${i}`]?.loc || '').trim() })).filter(r => r.m);
+  // △と×は、理由（一言メモ）がないと著者が直せない。メモのないものは定型文で埋めず、「未記入」と出す。
+  const missing = rows.filter(r => r.m !== 'o' && !r.note).length;
+  const counts = `つけた印：◯ ${rows.filter(r => r.m === 'o').length}・△ ${rows.filter(r => r.m === 'd').length}・× ${rows.filter(r => r.m === 'x').length}`;
   const by = k => rows.filter(r => r.m === k);
   const o = by('o'), d = by('d'), x = by('x');
   if (!rows.length) return null;
   if (lang === 'en') {
     const note = r => r.note ? ` [Reviewer's note: ${r.note}]` : '';
+    const loc = r => r.loc ? `(${r.loc}) ` : '';
     return {
-      overall: `This manuscript reports ${/^[aeiou]/i.test(c.en) ? 'an' : 'a'} ${c.en}. Of the ${rows.length} aspects I reviewed, ${o.length} ${o.length === 1 ? 'was' : 'were'} adequately addressed, ${d.length} would benefit from clarification, and ${x.length} ${x.length === 1 ? 'requires' : 'require'} substantial revision.`,
-      strengths: o.map(r => `The manuscript clearly describes ${r.en}.${note(r)}`),
-      major: x.map(r => `The manuscript does not adequately describe ${r.en}.${note(r)} Please address this point in the revision.`),
-      minor: d.map(r => `The description of ${r.en} would benefit from further detail.${note(r)}`),
+      missing, counts,
+      overall: `This manuscript reports ${/^[aeiou]/i.test(c.en) ? 'an' : 'a'} ${c.en}. [Overall assessment: to be written in the reviewer's own words]`,
+      strengths: o.map(r => `${loc(r)}The manuscript clearly describes ${r.en}.${note(r)}`),
+      major: x.map(r => r.note ? `${loc(r)}The manuscript does not adequately describe ${r.en}.${note(r)} Please address this point in the revision.` : `${loc(r)}Regarding ${r.en}: [where and why — not yet written]`),
+      minor: d.map(r => r.note ? `${loc(r)}The description of ${r.en} would benefit from further detail.${note(r)}` : `${loc(r)}Regarding ${r.en}: [where and why — not yet written]`),
     };
   }
   const note = r => r.note ? `${r.note.replace(/[。．.]$/, '')}。` : '';
+  const loc = r => r.loc ? `（${r.loc}）` : '';
   return {
-    overall: `本論文は${c.name}として報告されている。確認した${rows.length}の観点のうち、${o.length}項目は適切に記述されていた。一方、${d.length}項目に補足が、${x.length}項目に大きな修正が必要と考える。`,
-    strengths: o.map(r => `${r.ja}が、適切に記述されている。${note(r)}`),
-    major: x.map(r => `${r.ja}について、記述が不十分である。${note(r)}追記または修正をお願いしたい。`),
-    minor: d.map(r => `${r.ja}について、もう少し説明を加えると、読者に伝わりやすくなる。${note(r)}`),
+    missing, counts,
+    overall: `本論文は${c.name}として報告されている。（全体の見立てを、先生の言葉でここに書きます）`,
+    strengths: o.map(r => `${loc(r)}${r.ja}が、適切に記述されている。${note(r)}`),
+    major: x.map(r => r.note ? `${loc(r)}${r.ja}について、記述が不十分である。${note(r)}追記または修正をお願いしたい。` : `${loc(r)}${r.ja}について：（どこが・なぜ：未記入）`),
+    minor: d.map(r => r.note ? `${loc(r)}${r.ja}について、もう少し説明を加えると、読者に伝わりやすくなる。${note(r)}` : `${loc(r)}${r.ja}について：（どこが・なぜ：未記入）`),
   };
 }
+
+// どの型にも、研究に協力した人を守る観点を1つ足す（番号は最後に足すので、前につけた印はずれない）
+for (const c of Object.values(CHECKS)) c.items.push(['研究に協力した人への配慮（倫理審査・同意・匿名性）が書かれている', '倫理審査、同意の手続き、匿名性への配慮', "ethical approval, the consent procedure, and the protection of participants' anonymity"]);
 
 // 言い回し帳（分野別）。よく使われる査読の言い回しを、やさしい形にしたもの。特定の本や論文誌からの引用ではない。
 const PHRASES = {
@@ -142,6 +152,12 @@ export async function renderReview(root) {
   window.__TOMORI_ROOM = 'review';
   const memo = await getKV('reviewMemo', {});
   const mine = await getKV('myPhrases', []);
+  // 預かっている査読ごとに、メモと印を分けて置く。いま開いている1本が reviewMemo／reviewMarks、ほかは reviewStash にしまう。
+  // （置き場の名前はすべて review で始める。review で始まるものは、外へ出す控えに入れない決まり）
+  const list = await getKV('reviewList', []);
+  { let ch = false; for (const r of list) if (!r.id) { r.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); ch = true; } if (ch) await setKV('reviewList', list); }
+  const curId = await getKV('reviewCur', null);
+  const cur = list.find(r => r.id === curId) || null;
   const q = s => root.querySelector(s);
   root.innerHTML = `
     <div class="review-room">
@@ -162,13 +178,15 @@ export async function renderReview(root) {
         <div id="rv-draft" hidden><pre class="report" id="rv-draft-out"></pre>
           <p class="note">これは決まった言い回しを並べただけの下書きです。判断と言葉は、ご自身で直して仕上げてください。<span id="rv-draft-en-note"></span></p>
           <div class="row"><button type="button" class="primary" id="rv-draft-put">この下書きを、下のメモ欄に入れる</button><button type="button" id="rv-draft-copy">コピー</button></div></div>
-        <p class="note">観点は、報告の指針（COREQ・COSMIN・CONSORT・STROBE・PRISMA）を目印に、要点をやさしく言い直したものです。指針そのものではありません。正確な項目は、上のリンクの原文と、論文誌の案内で確かめてください。</p>
+        <p class="note">観点は、報告の指針やチェックリスト（COREQ・COSMIN・CONSORT・STROBE・PRISMA。研究の型にぴったり合わないものもあります）を目印に、要点をやさしく言い直したものです。指針そのものではありません。正確な項目は、上のリンクの原文と、論文誌の案内で確かめてください。</p>
       </details>
       <details class="card rv-tool"><summary><b>💬 言い回し帳（分野別・日本語と英語）</b></summary>
         <p class="note">押すと、最後にさわった欄の末尾に入ります。よく使われる査読の言い回しを、やさしい形にしたものです（特定の本や論文誌からの引用ではありません）。</p>
         <div class="row ph-tabs">${[...Object.keys(PHRASES), '自分の言い回し'].map((k, i) => `<button type="button" class="tab ${i ? '' : 'on'}" data-pc="${k}">${k}</button>`).join('')}</div>
         <div class="phrases" id="rv-phrases"></div>
         <div class="row" id="ph-add" hidden><input id="ph-new" placeholder="よく使う言い回しを足す（端末の中だけに置きます）"><button type="button" class="small" id="ph-new-add">足す</button></div></details>
+      <h3 class="rv-memo-head" id="rv-memo-head">✍ 査読メモ${cur ? `：${esc(cur.title)} <small class="note">締め切り ${jpDate(cur.due)}</small>` : ''}</h3>
+      ${list.length > (cur ? 1 : 0) ? `<p class="note">${cur ? 'ほかの査読のメモは、上の一覧の「メモを開く」で切りかえられます（いまのメモは、そのまましまわれます）。' : 'このメモは、まだ上の一覧のどの査読ともつながっていません。一覧の「メモを開く」を押すと、査読ごとにメモを分けて持てます。'}</p>` : ''}
       <label>原稿の呼び名（例：○○誌 2026-12 依頼分）<input id="rv-title" value="${esc(memo.title || '')}"></label>
       ${FIELDS.map(([k, label]) => `<label>${label}<textarea id="rv-${k}" rows="${k === 'verdict' ? 2 : k === 'overall' ? 3 : 4}">${esc(memo[k] || '')}</textarea></label>`).join('')}
       <div class="row">
@@ -214,7 +232,8 @@ export async function renderReview(root) {
   const drawChecks = () => {
     const k = q('#rv-type').value, c = CHECKS[k];
     const g = q('#rv-guide'); g.href = c.url; g.textContent = `${c.guide} の原文を開く`;
-    q('#rv-checks').innerHTML = c.items.map(([label], i) => { const id = `${k}-${i}`, v = marks[id] || {}; return `<li><div class="rv-item"><span>${label}</span><span class="rv-mk" role="radiogroup" aria-label="${label}">${MARKS.map(([m, s, t]) => `<button type="button" class="mk mk-${m} ${v.m === m ? 'on' : ''}" data-id="${id}" data-m="${m}" title="${t}" aria-pressed="${v.m === m}">${s}</button>`).join('')}</span></div><input class="rv-note" data-note="${id}" value="${esc(v.note || '')}" placeholder="一言メモ（例：選定基準が書かれていない）"></li>`; }).join('');
+    q('#rv-checks').innerHTML = c.items.map(([label], i) => { const id = `${k}-${i}`, v = marks[id] || {}; return `<li><div class="rv-item"><span>${label}</span><span class="rv-mk" role="radiogroup" aria-label="${label}">${MARKS.map(([m, s, t]) => `<button type="button" class="mk mk-${m} ${v.m === m ? 'on' : ''}" data-id="${id}" data-m="${m}" title="${t}" aria-pressed="${v.m === m}">${s}</button>`).join('')}</span></div><div class="rv-note-row"><input class="rv-loc" data-loc="${id}" value="${esc(v.loc || '')}" placeholder="頁・行" aria-label="原稿のどこか（頁・行）"><input class="rv-note" data-note="${id}" value="${esc(v.note || '')}" placeholder="${v.m === 'd' || v.m === 'x' ? 'どこが・なぜ（著者が直せるように、一言）' : '一言メモ（例：選定基準が書かれていない）'}"></div></li>`; }).join('');
+    root.querySelectorAll('[data-loc]').forEach(n => n.oninput = () => { (marks[n.dataset.loc] ||= {}).loc = n.value; saveMarks(); });
     root.querySelectorAll('.mk').forEach(b => b.onclick = () => { const id = b.dataset.id; marks[id] ||= {}; marks[id].m = marks[id].m === b.dataset.m ? '' : b.dataset.m; saveMarks(); drawChecks(); });
     root.querySelectorAll('[data-note]').forEach(n => n.oninput = () => { (marks[n.dataset.note] ||= {}).note = n.value; saveMarks(); });
   };
@@ -228,7 +247,7 @@ export async function renderReview(root) {
     const H = lang === 'en' ? ['Overall assessment', 'Strengths', 'Major comments', 'Minor comments'] : ['総評', 'よい点', '主な指摘', '細かな指摘'];
     const list = xs => xs.length ? xs.map((x, i) => `${i + 1}. ${x}`).join('\n') : (lang === 'en' ? '(none)' : '（なし）');
     q('#rv-draft-out').textContent = `■ ${H[0]}\n${draft.overall}\n\n■ ${H[1]}\n${list(draft.strengths)}\n\n■ ${H[2]}\n${list(draft.major)}\n\n■ ${H[3]}\n${list(draft.minor)}`;
-    q('#rv-draft-en-note').textContent = lang === 'en' ? ' 一言メモは [Reviewer\'s note: …] の中に書いたままの言葉で入っています。英語に直してください。' : '';
+    q('#rv-draft-en-note').textContent = `${draft.counts}。${draft.missing ? `△・×のうち、理由のメモがないものが${draft.missing}つあります（「未記入」と出しています。著者が直せるように、どこが・なぜを一言書いてから組み立て直すと、文になります）。` : ''}` + (lang === 'en' ? ' 一言メモは [Reviewer\'s note: …] の中に書いたままの言葉で入っています。英語に直してください。' : '');
     q('#rv-draft').hidden = false;
     import('./owl.js').then(o => o.glow(q('#rv-draft-out'))); // 絵と動きだけ。AIやネットは使わない
   };
@@ -237,22 +256,49 @@ export async function renderReview(root) {
   q('#rv-draft-copy').onclick = () => navigator.clipboard.writeText(q('#rv-draft-out').textContent).catch(() => {});
   q('#rv-draft-put').onclick = async () => {
     if (!draft) return;
-    for (const k of ['overall', 'strengths', 'major', 'minor']) { const t = q(`#rv-${k}`); const add = Array.isArray(draft[k]) ? draft[k].join('\n') : draft[k]; if (add) t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + add; }
-    await save(); q('#rv-overall').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // 二度押しても同じ文が重ならないよう、もう入っている行は足さない
+    for (const k of ['overall', 'strengths', 'major', 'minor']) { const t = q(`#rv-${k}`); const have = new Set(t.value.split(/\n/).map(x => x.trim())); const add = (Array.isArray(draft[k]) ? draft[k] : [draft[k]]).filter(x => x && !have.has(x.trim())).join('\n'); if (add) t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + add; }
+    await save();
+    q('#rv-draft-put').closest('details').open = false; // 道具を畳んで、入った先（メモの欄）を見せる
+    q('#rv-memo-head').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    import('./owl.js').then(o => { o.glow(q('#rv-overall')); o.flyIn('下のメモ欄に入れました。ご自分の言葉に直して仕上げてください'); });
   };
   q('#rv-marks-clear').onclick = async () => { if (!confirm('この型の ◯・△・× と一言メモを、全部はずしますか？')) return; const k = q('#rv-type').value; for (const id of Object.keys(marks)) if (id.startsWith(k + '-')) delete marks[id]; await saveMarks(); q('#rv-draft').hidden = true; drawChecks(); };
 
   // ---- 締め切りの一覧 ----
-  const list = await getKV('reviewList', []);
+  const hasBody = (m, mk) => Object.entries(m || {}).some(([k, v]) => k !== 'title' && String(v || '').trim()) || Object.values(mk || {}).some(v => v.m || v.note);
+  const openMemo = async id => {
+    const stash = await getKV('reviewStash', {});
+    const memoNow = await save(), type = q('#rv-type').value;
+    if (cur) stash[cur.id] = { memo: memoNow, marks, type };
+    else if (hasBody(memoNow, marks)) {
+      if (!confirm('いま下に書いてあるメモと印は、この査読のものですか？\n\n「OK」… この査読のメモとしてつなぎます。\n「キャンセル」… 何もしません（先に、いまのメモを報告書にして保存するか、消してから開いてください）。')) return;
+      stash[id] = { memo: memoNow, marks, type };
+    }
+    const row = list.find(r => r.id === id); if (!row) return;
+    const next = stash[id] || { memo: {}, marks: {}, type };
+    if (!next.memo.title) next.memo.title = row.title;
+    await setKV('reviewStash', stash); await setKV('reviewMemo', next.memo); await setKV('reviewMarks', next.marks); await setKV('reviewType', next.type || type); await setKV('reviewCur', id);
+    await renderReview(root); root.querySelector('#rv-memo-head')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const drawList = () => {
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    q('#rv-list').innerHTML = list.length ? `<ul class="rv-dl">${list.sort((a, b) => a.due.localeCompare(b.due)).map((r, i) => { const d = Math.round((new Date(r.due + 'T00:00') - today) / 864e5); return `<li class="${r.done ? 'done' : d <= 3 ? 'soon' : ''}"><label class="row"><input type="checkbox" data-done="${i}" ${r.done ? 'checked' : ''}> ${esc(r.title)}</label><span>${jpDate(r.due)}　${r.done ? '提出済み' : d < 0 ? `${-d}日すぎています` : d === 0 ? '今日まで' : `あと${d}日`}</span><button type="button" class="ghost small" data-rm="${i}">外す</button></li>`; }).join('')}</ul>` : '<p class="note">まだありません。</p>';
-    root.querySelectorAll('[data-done]').forEach(c => c.onchange = async () => { list[c.dataset.done].done = c.checked; await setKV('reviewList', list); drawList(); });
-    root.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { list.splice(+b.dataset.rm, 1); await setKV('reviewList', list); drawList(); });
+    q('#rv-list').innerHTML = list.length ? `<ul class="rv-dl">${list.sort((a, b) => a.due.localeCompare(b.due)).map((r, i) => { const d = Math.round((new Date(r.due + 'T00:00') - today) / 864e5); return `<li class="${r.done ? 'done' : d <= 3 ? 'soon' : ''} ${cur && r.id === cur.id ? 'cur' : ''}"><label class="row"><input type="checkbox" data-done="${r.id}" ${r.done ? 'checked' : ''}> ${esc(r.title)}</label><span>${jpDate(r.due)}　${r.done ? '提出済み' : d < 0 ? `${-d}日すぎています` : d === 0 ? '今日まで' : `あと${d}日`}</span>${cur && r.id === cur.id ? '<span class="rv-cur">✍ いま開いています</span>' : `<button type="button" class="small" data-open-memo="${r.id}">メモを開く</button>`}<button type="button" class="ghost small" data-rm="${r.id}">外す</button></li>`; }).join('')}</ul>` : '<p class="note">まだありません。</p>';
+    root.querySelectorAll('[data-done]').forEach(c => c.onchange = async () => { list.find(r => r.id === c.dataset.done).done = c.checked; await setKV('reviewList', list); drawList(); });
+    root.querySelectorAll('[data-open-memo]').forEach(b => b.onclick = () => openMemo(b.dataset.openMemo));
+    root.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+      const id = b.dataset.rm, stash = await getKV('reviewStash', {}), isCur = cur && cur.id === id;
+      const has = isCur ? hasBody(await save(), marks) : hasBody(stash[id]?.memo, stash[id]?.marks);
+      if (has && !confirm('この査読を一覧から外します。この査読のメモと印も消します。よろしいですか？\n（端末の中の毎日の控えには、しばらく残ります）')) return;
+      list.splice(list.findIndex(r => r.id === id), 1); delete stash[id];
+      await setKV('reviewList', list); await setKV('reviewStash', stash);
+      if (isCur) { await setKV('reviewCur', null); await setKV('reviewMemo', {}); await setKV('reviewMarks', {}); return renderReview(root); }
+      drawList();
+    });
   };
   drawList();
   wireQuick(root);
-  q('#rl-add').onclick = async () => { const t = q('#rl-t').value.trim(), d = q('#rl-d').value; if (!t || !d) return; list.push({ title: t, due: d, done: false }); await setKV('reviewList', list); q('#rl-t').value = ''; drawList(); };
+  q('#rl-add').onclick = async () => { const t = q('#rl-t').value.trim(), d = q('#rl-d').value; if (!t || !d) return; list.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), title: t, due: d, done: false }); await setKV('reviewList', list); q('#rl-t').value = ''; drawList(); };
 
   // ---- 報告書の形に整える ----
   q('#rv-make').onclick = async () => {
