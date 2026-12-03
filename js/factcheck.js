@@ -46,6 +46,9 @@ export function keywords(s, n = 4) {
   return [...new Set(words)].sort((a, b) => b.length - a.length).slice(0, n).join(' ');
 }
 
+// 調べ先へ渡す言葉は、名前を伏せたままの文から作る（本名に戻した文からは作らない）。仮名（学生A など）も除く。
+const safeWords = (masked, n) => keywords(masked.replace(/[一-鿿ぁ-んァ-ヶ]{1,6}[A-Z]{1,2}(?![a-zA-Z])/g, ' '), n);
+
 // 引用の書き方のそろい（端末の中だけ）。特定の学会の規定ではなく「同じ論文の中でそろっているか」を見る。
 export function styleCheck(refs, body) {
   const out = [];
@@ -150,7 +153,7 @@ export function renderFactPane(el, p, show, opts = {}) {
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
       ${refs.length ? `<p class="note">「確かめる」を押すと、文献の行だけを公開の論文データベース（Crossref）に照らします。AIではなく、本文も送りません。日本語の文献は見つからないことが多いです。${opts.ciniiId ? 'そのときは、国内の論文データベース CiNii にも題名だけを照らします。' : '「設定」に CiNii の登録ID（無料）を入れると、国内の論文データベースにも自動で照らせます。'}どちらでも見つからないものは「未確認」と出します。</p>
       <button type="button" class="small" id="fc-run">文献をまとめて確かめる</button>
-      <ol class="fc-refs">${refs.map((r, i) => `<li data-i="${i}"><span class="fc-st">—</span> ${esc(show(r))}<div class="fc-links">${linkRow(refQuery(show(r)), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div></li>`).join('')}</ol>`
+      <ol class="fc-refs">${refs.map((r, i) => `<li data-i="${i}"><span class="fc-st">—</span> ${esc(show(r))}<div class="fc-links">${linkRow(refQuery(r), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div></li>`).join('')}</ol>`
       : '<p class="note">「引用文献」「参考文献」の見出しが見つかりませんでした。</p>'}
     </details>
     <details class="fc" ${sty.length ? 'open' : ''}><summary><b>✍ 引用の書き方のそろい ${sty.length}件</b></summary>
@@ -161,11 +164,11 @@ export function renderFactPane(el, p, show, opts = {}) {
     </details>
     <details class="fc" ${nums.length ? 'open' : ''}><summary><b>🔢 出典が書かれていない数字 ${nums.length}件</b></summary>
       ${nums.length ? `<p class="note">学生自身の結果ではない数字に、出典がついていないかもしれない文です。調べ先の候補を出しています（どれも検索ページを開くだけ）。</p>
-      <ul class="fc-list">${nums.map(n => { const s = show(n.text); const k = keywords(s); return `<li>${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small><div class="fc-links">${linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div></li>`; }).join('')}</ul>` : '<p class="note">見つかりませんでした。</p>'}
+      <ul class="fc-list">${nums.map(n => { const s = show(n.text); const k = safeWords(n.text); return `<li>${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small><div class="fc-links">${linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div></li>`; }).join('')}</ul>` : '<p class="note">見つかりませんでした。</p>'}
     </details>
     <details class="fc"><summary><b>📖 章ごとの関連しそうな論文</b></summary>
       <p class="note">章の中の言葉（4つほど）だけを、公開の論文データベース OpenAlex で探します。本文は送りません。AIではなく0円です。出てきた論文は<b>読んで確かめるまで「未確認」</b>です。学生に「読んでみたら？」と渡す手がかりにどうぞ。大学の図書館で契約があれば、<a href="https://search.jamas.or.jp/" target="_blank" rel="noopener">医中誌Web</a>（国内の医学・看護）や <a href="https://www.medicalonline.jp/" target="_blank" rel="noopener">メディカルオンライン</a>（本文）も使えます（有料・ログインが要ります）。</p>
-      <ul class="fc-list fc-rel">${body.map((c, i) => { const k = keywords(show(c.text), 4); return `<li data-ch="${i}"><b>${esc(c.title)}</b><br><small class="note">探す言葉：<input class="fc-kw" value="${esc(k)}"></small> <button type="button" class="small fc-rel-go">探す</button><div class="fc-links">${linkRow(k, ['cinii', 'jstage'])}</div><div class="fc-rel-out"></div></li>`; }).join('')}</ul>
+      <ul class="fc-list fc-rel">${body.map((c, i) => { const k = safeWords(c.text, 4); return `<li data-ch="${i}"><b>${esc(c.title)}</b><br><small class="note">探す言葉：<input class="fc-kw" value="${esc(k)}"></small> <button type="button" class="small fc-rel-go">探す</button><div class="fc-links">${linkRow(k, ['cinii', 'jstage'])}</div><div class="fc-rel-out"></div></li>`; }).join('')}</ul>
     </details>`;
   el.querySelectorAll('.fc-rel-go').forEach(b => b.onclick = async () => {
     const li = b.closest('li'); const out = li.querySelector('.fc-rel-out'); const q = li.querySelector('.fc-kw').value.trim();
