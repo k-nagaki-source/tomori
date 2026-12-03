@@ -1,8 +1,9 @@
 // 名前の鍵：本名や学籍番号を、AIに送る前に端末の中で「学生A」などに置き換える。
 // 対応表（鍵帳）は端末の中だけ。画面に出すときだけ本名に戻す。
 
-export const DEFAULT_LABELS = { student: '学生', person: '当事者', coresearcher: '共同研究者', other: '関係者' };
-export const KIND_NAMES = { student: '学生', person: '当事者の方', coresearcher: '共同研究者', other: 'その他' };
+export const DEFAULT_LABELS = { student: '学生', person: '協力者', coresearcher: '共同研究者', other: '関係者' };
+const OLD_BASES = ['当事者']; // 前の版で付けた仮名（当事者A など）は、そのまま使える
+export const KIND_NAMES = { student: '学生', person: '研究に協力した方', coresearcher: '共同研究者', other: 'その他' };
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 function letter(n) { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s = LETTERS[m] + s; n = Math.floor((n - 1) / 26); } return s; }
@@ -55,7 +56,10 @@ function nameRules(real) {
 // 番号のたぐい。そろえた文（全角数字は半角になっている）に当てる。ok(前の1文字, 後ろの1文字) で、統計値（p=0.000123 など）を除く。
 const notNum = (b, a) => !/[\d.,]/.test(b) && !/[\d.]/.test(a);
 const PATTERNS = [
-  { re: /[\w.+-]+@[\w-]+\.[\w.-]+/g, label: '［メール］', why: 'メールアドレス' },
+  { re: /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,6}/g, label: '［メール］', why: 'メールアドレス' },
+  { re: /〒\s?\d{3}[-‐−]?\d{4}|\d{3}[-‐−]\d{4}(?=\s*[一-鿿]{2,4}[都道府県市区町村])/g, label: '［郵便番号］', why: '郵便番号' },
+  { re: /(?:明治|大正|昭和|平成|令和|19\d{2}|20\d{2})\s?\d{0,2}\s?年\s?\d{1,2}\s?月\s?\d{1,2}\s?日\s?(?:生まれ|生|誕生)/g, label: '［生年月日］', why: '生年月日' },
+  { re: /0[5789]0[\s‐−-]\d{4}[\s‐−-]\d{4}|\+81[\s-]?\d{1,4}[\s-]?\d{1,4}[\s-]?\d{3,4}/g, label: '［電話］', why: '電話番号' },
   { re: /0\d{1,4}[-‐ー−(（]\d{1,4}[-‐ー−)）]\d{3,4}/g, label: '［電話］', why: '電話番号' },
   { re: /0[5789]0\d{8}/g, label: '［電話］', why: '電話番号', ok: notNum },
   { re: /[A-Za-z]{0,2}\d{6,10}/g, label: '［番号］', why: '学籍番号などの番号', ok: notNum },
@@ -88,7 +92,7 @@ export function mask(text, book) {
 
 // 論文にもとから「学生A」などと書いてあると、戻すときに別の人の本名に化ける。取り込むときに、見えない区切りを1つはさんで別物にしておく。
 export function protectAliases(text, labels = DEFAULT_LABELS) {
-  const bases = [...new Set([...Object.values(DEFAULT_LABELS), ...Object.values(labels || {})])].filter(Boolean).map(esc).join('|');
+  const bases = [...new Set([...Object.values(DEFAULT_LABELS), ...OLD_BASES, ...Object.values(labels || {})])].filter(Boolean).map(esc).join('|');
   return (text || '').replace(new RegExp(`(${bases})(?=[A-Z](?![a-zA-Z]))`, 'g'), '$1\u2060');
 }
 
@@ -119,6 +123,10 @@ export function suspects(text, book) {
     if (/^[ぁ-ん]+$/.test(m[1]) && /[ぁ-ん]/.test(c[m.index - 1] || '')) continue; // 「…のような病院」などは除く
     out.add(/^[ぁ-ん]+$/.test(m[1]) && m[1].length > 3 ? m[0].replace(/^[がはをにでとのもへや]/, '') : m[0]); // 「…がひまわり病院」の助詞を落とす
   }
+  // 名前がなくても、組み合わさると個人が分かる書き方
+  for (const m of c.matchAll(/[一-鿿]{2,4}[都道府県][一-鿿ぁ-んァ-ヶ]{1,6}[市区町村郡][^\s、。]{0,12}?\d{1,4}[-‐−]\d{1,4}(?:[-‐−]\d{1,4})?|[一-鿿ぁ-んァ-ヶ]{2,6}[市区町村][一-鿿ぁ-んァ-ヶ]{1,8}\d{1,4}[-‐−]\d{1,4}(?:[-‐−]\d{1,4})?|[一-鿿ぁ-んァ-ヶ]{2,6}[市区町村][一-鿿ぁ-んァ-ヶ]{1,8}\d{1,2}丁目/g)) out.add(m[0] + '（住所？）');
+  const detail = [/\d{1,3}歳(?:代)?の?(?:男性|女性)/, /(?:入院歴|罹病期間|通院歴|在院)\s?\d{1,2}\s?年/, /[一-鿿ぁ-んァ-ヶ]{2,6}[市区町村](?:在住|出身|に住む)/].filter(re => re.test(c)).length;
+  if (detail >= 2) out.add('年齢・性別・地名・入院歴などの組み合わせ（個人が分かるかもしれません）');
   const all = [...out];
   return all.length > 12 ? [...all.slice(0, 12), `ほか${all.length - 12}件`] : all;
 }

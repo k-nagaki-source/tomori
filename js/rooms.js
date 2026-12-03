@@ -156,7 +156,7 @@ async function hint(el) {
     const mode = el.querySelector('[name=ha-mode]:checked').value, words = $('#ha-words', el).value.trim();
     if (mode !== 'off' && !words) { alert('関心の言葉を書いてください。'); return; }
     if (mode === 'omakase' && !confirm(`「おまかせ」にすると、時期が来たら金額の確認なしで探しに行きます（1回の上限 ${$('#ha-cap', el).value}円まで）。\nよろしいですか？`)) return;
-    await db.setKV('hintAuto', { ...au, mode, words, every: Number(el.querySelector('[name=ha-every]:checked').value), capYen: Number($('#ha-cap', el).value) || 0 });
+    await db.setKV('hintAuto', { ...au, ...(await db.getKV('hintAuto', {})), mode, words, every: Number(el.querySelector('[name=ha-every]:checked').value), capYen: Number($('#ha-cap', el).value) || 0 });
     hint(el);
   };
   $('#hi-go', el).onclick = async () => {
@@ -380,7 +380,7 @@ async function kaken(el) {
       ${MAT.map(([k, l, ph]) => `<label>${l}<textarea data-mat="${k}" rows="${k === 'past' ? 5 : 2}" placeholder="${ph}">${esc(d.mat[k] || '')}</textarea></label>`).join('')}
       <div class="row end"><button class="primary" id="kk-go" type="button">トモリにたたき台を頼む</button></div>
       <p class="note">送る前に、いつものように金額をお見せします。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
-    <div id="kk-secs">${SECS.map(([k, h]) => `<div class="card kk-sec"><h3>${h}</h3>
+    <div id="kk-secs">${SECS.map(([k, h]) => `<div class="card kk-sec"><h3>${esc(h)}</h3>
       ${d.ai[k] ? `<div class="kk-ai"><small class="note">🦉 トモリのたたき台</small><div>${mdLite(d.ai[k])}</div></div>` : ''}
       <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
     <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;

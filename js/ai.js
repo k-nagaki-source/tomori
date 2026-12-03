@@ -3,7 +3,7 @@
 // 「APIで聞く」（少額。アプリの中で完結）。どちらも、先に名前の見張りを通す。査読の部屋ではどちらも使えない。
 // 送る前に必ず：①査読の部屋なら止める ②本名・番号が残っていないか見張る ③金額を見せて、もう一度押してもらう
 import { MODELS, DEFAULT_MODEL, BATCH_DISCOUNT, DEFAULT_YEN_PER_USD, DEFAULT_MONTHLY_CAP_YEN, API_BASE, API_VERSION } from './config.js';
-import { getKV, setKV, put, uid } from './store.js';
+import { getKV, setKV, put, uid, all as allRows } from './store.js';
 import { guard, suspects } from './anon.js';
 
 export async function settings() {
@@ -24,7 +24,18 @@ export async function monthUsage() {
   const u = await getKV('usage', {});
   const m = { ...(u[monthKey()] || { yen: 0, calls: 0, inTok: 0, outTok: 0 }) };
   // 受け付けたまま、まだ受け取っていない「やっといて」は、多めの見込みで数えておく（続けて出して上限をこえないため）
-  const rs = Object.values(await getKV('batchReserve', {})).reduce((a, b) => a + (Number(b) || 0), 0);
+  // 予約は30日で消す。どの論文にもひもづいていない予約（論文を消した・別の端末で受け取った）も消す。
+  const all0 = await getKV('batchReserve', {}), live = {};
+  let waiting = null;
+  for (const [id, v] of Object.entries(all0)) {
+    const r = typeof v === 'object' && v ? v : { yen: Number(v) || 0, at: new Date().toISOString() };
+    if (Date.now() - new Date(r.at) > 30 * 864e5) continue;
+    waiting ??= new Set((await allRows('papers')).map(p => p.batchId).filter(Boolean));
+    if (Date.now() - new Date(r.at) > 10 * 60000 && !waiting.has(id)) continue; // 受け付けから10分たっても宛先の論文がない
+    live[id] = r;
+  }
+  if (Object.keys(live).length !== Object.keys(all0).length) await setKV('batchReserve', live);
+  const rs = Object.values(live).reduce((a, b) => a + (Number(b.yen) || 0), 0);
   m.reserved = rs; m.yen += rs;
   return m;
 }
@@ -145,7 +156,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
         <button type="button" class="ghost" data-a="api">${apiLabel}</button>
         <button type="button" class="primary" data-a="take" disabled>答えを受け取る</button>
       </div>`;
-    d.querySelector('.preview').textContent = prompt.slice(0, 6000) + (prompt.length > 6000 ? '\n…（つづきは省略して表示）' : '');
+    d.querySelector('.preview').textContent = prompt.slice(0, 200000) + (prompt.length > 200000 ? '\n…（つづきは省略して表示）' : '');
     const ta = d.querySelector('textarea'), take = d.querySelector('[data-a=take]');
     ta.oninput = () => take.disabled = !ta.value.trim();
     document.body.appendChild(d); d.showModal();
@@ -239,7 +250,7 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
       ['多くても', practice ? '0円（練習）' : fmtYen(worst)],
       ['今月の合計', practice ? '—' : `${fmtYen(used)} → 送ると多くても ${fmtYen(used + worst)}（上限 ${s.cap.toLocaleString()}円）`],
     ],
-    preview: jobs.map(j => `--- ${j.customId} ---\n${j.user}`).join('\n\n').slice(0, 6000),
+    preview: jobs.map(j => `--- ${j.customId} ---\n${j.user}`).join('\n\n').slice(0, 200000),
     canSend: !over,
     warn: (maybeNote ? maybeNote + '　' : '') + (over ? '今月の上限額を超えてしまうため、送れません。設定で上限額を変えるか、来月までお待ちください。' : (practice ? 'APIキーが未設定のため、練習モードです。見本の答えを返します。' : '')),
     sendLabel: practice ? '練習で試す' : `${fmtYen(worst)}まで使って送る`,
@@ -304,7 +315,7 @@ async function createBatch(s, jobs, maxTokens, worst = 0) {
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data?.error?.message || `まとめて処理の受付に失敗しました（${r.status}）`);
-  const rs = await getKV('batchReserve', {}); rs[data.id] = worst; await setKV('batchReserve', rs);
+  const rs = await getKV('batchReserve', {}); rs[data.id] = { yen: worst, at: new Date().toISOString() }; await setKV('batchReserve', rs);
   return { mode: 'batch', batchId: data.id };
 }
 
@@ -313,6 +324,10 @@ export async function collectBatch(batchId) {
   const s = await settings();
   if (!s.apiKey) return null;
   const st = await (await fetch(`${API_BASE}/v1/messages/batches/${batchId}`, { headers: headers(s.apiKey) })).json();
+  if (!st.processing_status) { // この端末からは受け取れない（別の端末で受け取った・消えた）。予約を外して、数え続けない
+    const rs = await getKV('batchReserve', {}); delete rs[batchId]; await setKV('batchReserve', rs);
+    return { done: false, gone: true, status: st?.error?.message || 'not found' };
+  }
   if (st.processing_status !== 'ended') return { done: false, status: st.processing_status };
   const raw = await (await fetch(st.results_url, { headers: headers(s.apiKey) })).text();
   const results = [];

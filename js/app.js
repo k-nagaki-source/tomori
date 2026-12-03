@@ -36,7 +36,7 @@ async function book() { return db.getKV('nameBook', { entries: [] }); }
 async function teacherName() { return (await db.getKV('teacherName', '')) || '先生'; }
 const AI_WHO = 'トモリ'; // カルテに書くAIの名前（前の版の記録には 'クロちゃん' が残っている）
 const isTeacher = k => !['クロちゃん', 'トモリ'].includes(k.who);
-async function labels() { return db.getKV('labels', DEFAULT_LABELS); }
+async function labels() { const l = await db.getKV('labels', DEFAULT_LABELS); return l.person === '当事者' ? { ...l, person: DEFAULT_LABELS.person } : l; } // 前の版のはじめの呼び方「当事者」は「協力者」に読みかえる
 const show = (b, text) => unmask(text, b); // 画面に出すときだけ本名に戻す
 
 async function refreshUsage() {
@@ -57,6 +57,28 @@ function pileMeter(tokens) {
   return `<div class="pile ${level}" title="書類の山：机の広さの${Math.round(r * 100)}%">
     <div class="sheets">${'<i></i>'.repeat(sheets)}</div>
     <span>書類の山 ${Math.round(r * 100)}%${level === 'red' ? '（そろそろ新しい机へ）' : level === 'yellow' ? '（高くなってきました）' : ''}</span></div>`;
+}
+
+// 鍵帳に名前を足したら、すでに入れてある論文とカルテも、その名前で伏せ直す（あとから足した名前が、古い文に残らないように）。
+// 置きかえは端末の中だけ。変わった件数を返す。
+async function remaskAll(b) {
+  const m = t => typeof t === 'string' && t ? mask(t, b) : t;
+  let n = 0;
+  for (const p of await db.all('papers')) {
+    const before = JSON.stringify([p.text, p.title, p.chapters, p.comments, p.second, p.mech]);
+    p.text = m(p.text); p.title = m(p.title);
+    p.chapters = (p.chapters || []).map(c => ({ ...c, title: m(c.title), text: m(c.text) }));
+    for (const k of Object.keys(p.comments || {})) p.comments[k] = m(p.comments[k]);
+    for (const k of Object.keys(p.second || {})) p.second[k] = m(p.second[k]);
+    p.mech = (p.mech || []).map(x => ({ ...x, snippet: m(x.snippet) }));
+    if (JSON.stringify([p.text, p.title, p.chapters, p.comments, p.second, p.mech]) !== before) { await db.put('papers', p); n++; }
+  }
+  for (const k of await db.all('karte')) {
+    const before = JSON.stringify([k.what, k.next, k.good, k.ask, k.grew]);
+    for (const f of ['what', 'next', 'good', 'ask', 'grew']) k[f] = m(k[f]);
+    if (JSON.stringify([k.what, k.next, k.good, k.ask, k.grew]) !== before) { await db.put('karte', k); n++; }
+  }
+  return n;
 }
 
 // コメント下書きを頼む文（章ごと＋全体を通した1回）。章ごとの文には、要旨と研究目的を添える。
@@ -178,8 +200,10 @@ async function intake(batch) {
   if (picked === null) return;
   await db.snapshot('論文を入れる前の控え');
   let authorEntry = null;
+  const had = b.entries.length;
   for (const n of picked) { const e = addEntry(b, n.real, n.kind, lb); if (n.real === author) authorEntry = e; }
   await db.setKV('nameBook', b);
+  if (b.entries.length > had) await remaskAll(b); // 新しく足した名前で、前からある論文とカルテも伏せ直す
 
   const masked = mask(protectAliases(text, lb), b); // もとから「学生A」と書いてある所は、別物として守る
   const chapters = splitChapters(masked);
@@ -310,18 +334,18 @@ async function renderPaper(id) {
         ${p.mech.length ? `<ul class="mech">${p.mech.map(m => `<li><span class="tag">${esc(m.kind)}</span>${m.line ? `${m.line}行目：` : ''}${esc(m.hint)}${m.snippet ? `<br><small>${esc(show(b, m.snippet))}</small>` : ''}</li>`).join('')}</ul>` : '<p class="note">機械チェックで気になるところはありませんでした。</p>'}
       </div>
       <div class="tabpane" data-p="kt" hidden>
-        <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'by-teacher' : 'by-ai'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : AI_WHO)}</b>${esc(show(b, k.what))}${k.good ? `<div class="next good">よかった点：${esc(show(b, k.good))}</div>` : ''}${k.ask ? `<div class="next">学生への問い：${esc(show(b, k.ask))}</div>` : ''}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.grew ? `<div class="next grew">できるようになったこと：${esc(show(b, k.grew))}</div>` : ''}${k.share ? '<span class="share">学生に見せる</span>' : ''}</li>`).join('')}</ol>
+        <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'by-teacher' : 'by-ai'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : AI_WHO)}</b>${esc(show(b, k.what))}${k.good ? `<div class="next good">よかった点：${esc(show(b, k.good))}</div>` : ''}${k.ask ? `<div class="next">学生への問い：${esc(show(b, k.ask))}</div>` : ''}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.grew ? `<div class="next grew">できるようになったこと：${esc(show(b, k.grew))}</div>` : ''}${k.share ? '<span class="share">面談メモ</span>' : ''}</li>`).join('')}</ol>
         <form id="kform" class="card">
           <label>指摘したこと・変わったこと<textarea name="what" rows="3" required></textarea></label>
           ${often.length ? `<div class="often"><small class="note">よく書く言葉（押すと入ります）：</small>${often.map(t => `<button type="button" class="ghost small chip" data-often="${esc(t)}">${esc(t.length > 24 ? t.slice(0, 24) + '…' : t)}</button>`).join('')}</div>` : ''}
-          <label>よかった点（具体的に。学生に伝わります）<textarea name="good" rows="2" placeholder="例：【待つ】の場面が具体的で、看護師の迷いまで伝わる"></textarea></label>
+          <label>よかった点（具体的に。面談で伝えたいこと）<textarea name="good" rows="2" placeholder="例：【待つ】の場面が具体的で、看護師の迷いまで伝わる"></textarea></label>
           <label>学生への問い（答えではなく、考えるきっかけ）<textarea name="ask" rows="2" placeholder="例：「待つ」と「何もしない」は、どこがちがうと考えますか？"></textarea></label>
           <label>学生が次にやること<textarea name="next" rows="2"></textarea></label>
           <label>前よりできるようになったこと（あれば）<textarea name="grew" rows="1" placeholder="例：数字に出典がつくようになった"></textarea></label>
-          <label class="row"><input type="checkbox" name="share" checked> 学生に見せられる版に入れる</label>
+          <label class="row"><input type="checkbox" name="share" checked> 面談メモに入れる</label>
           <div class="row end"><button class="primary" type="submit">カルテに書く</button></div>
         </form>
-        <button type="button" id="student-ver">学生に見せられる版をつくる</button>
+        <button type="button" id="student-ver">📋 面談メモをつくる（先生用）</button>
       </div>
     </section>
     <section class="pane right"><h3>調べ物の窓</h3>
@@ -371,17 +395,17 @@ async function renderPaper(id) {
     const put = (name, text) => { const t = $(`#kform [name=${name}]`); if (text) t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + text; };
     put('what', sec(/気になる|まず直す/)); put('good', sec(/よいところ/)); put('ask', sec(/問いかけ/));
     const fm = $('#kform'); fm.dataset.copied = ['what', 'good', 'ask'].map(n => fm.querySelector(`[name=${n}]`).value).join('\u0001'); // 写したままかどうかを覚えておく
-    fm.querySelector('[name=share]').checked = false; // 写しただけの文は、学生に見せる版に入れない（直してからチェックを入れる）
+    fm.querySelector('[name=share]').checked = false; // 写しただけの文は、面談メモに入れない（直してからチェックを入れる）
     view.querySelector('[data-t=kt]').click(); $('#kform').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#kform [name=what]').focus();
     flyIn('カルテの欄に写しました。先生の言葉に直してから書いてください');
   });
   $('#kform').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
-    if (e.target.dataset.copied && e.target.dataset.copied === ['what', 'good', 'ask'].map(n => f.get(n) || '').join('\u0001') && !confirm('トモリ（AI）の下書きを写したままです。\nこのままカルテに書きますか？（学生に見せる版には、先生の言葉に直したものだけを入れるのがおすすめです）')) return;
+    if (e.target.dataset.copied && e.target.dataset.copied === ['what', 'good', 'ask'].map(n => f.get(n) || '').join('\u0001') && !confirm('トモリ（AI）の下書きを写したままです。\nこのままカルテに書きますか？（面談メモには、先生の言葉に直したものを入れるのがおすすめです）')) return;
     const bb = await book();
     const mk = k => mask((f.get(k) || '').trim(), bb);
-    if (p.studentVerMade) { p.lastStudentVer = p.studentVerMade; delete p.studentVerMade; await db.put('papers', p); } // 前に渡したあとの、新しいカルテ
+    if (p.studentVerMade) { p.lastStudentVer = p.studentVerMade; delete p.studentVerMade; await db.put('papers', p); } // 前にメモを作ったあとの、新しいカルテ
     await karte(id, 'teacher', mk('what'), { next: mk('next'), good: mk('good'), ask: mk('ask'), grew: mk('grew'), share: !!f.get('share') });
     renderPaper(id).then(() => { view.querySelector('[data-t=kt]').click(); const li = view.querySelector('.karte li:last-child'); li?.scrollIntoView({ block: 'nearest' }); glow(li); });
   };
@@ -389,34 +413,32 @@ async function renderPaper(id) {
     const all = (await db.karteOf(id)).filter(k => k.share && isTeacher(k) && !/^状態を「/.test(k.what));
     const since = p.lastStudentVer || '';
     const d = document.createElement('dialog'); d.className = 'name-dialog';
-    d.innerHTML = `<h3>学生に見せられる版</h3><p class="note">「学生に見せる」にした、先生の言葉だけを並べます。トモリ（AI）の下書きは入りません。端末の中で整えるだけで、AIには送りません。</p>
+    d.innerHTML = `<h3>📋 面談メモ（先生用）</h3><p class="note">面談や指導のときに、先生が手元で見るためのメモです。学生に渡すものではありません。カルテで「面談メモに入れる」にした先生の言葉だけを、伝える順に並べます。トモリ（AI）の下書きは入りません。端末の中で整えるだけで、AIには送りません。</p>
       <div class="row"><label class="row"><input type="radio" name="span" value="new" checked> 今回のぶんだけ${since ? `（${new Date(since).toLocaleDateString('ja-JP')}より後）` : ''}</label><label class="row"><input type="radio" name="span" value="all"> これまで全部</label></div>
-      <div class="row"><label class="row"><input type="radio" name="tone" value="plain" checked> そのまま</label><label class="row"><input type="radio" name="tone" value="soft"> やわらかく</label></div>
-      <label class="row"><input type="checkbox" name="self"> 「自分で確かめる点検表」を付ける（句読点・文体・引用の食い違いの、場所と種類だけ。答えは書きません）</label>
-      <pre class="report"></pre><div class="row end"><button data-a="print">印刷・PDFにする</button><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
+      <label class="row"><input type="checkbox" name="self"> 機械チェックの一覧を付ける（面談で一緒に確かめるための、場所と種類）</label>
+      <pre class="report"></pre>
+      <p class="note">印刷したメモが人の目にふれてもよいように、研究に協力した方などの名前は仮名のままにしてあります（学生本人の名前だけ出ます）。</p>
+      <div class="row end"><button data-a="print">印刷・PDFにする</button><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
     const me = b.entries.filter(e => e.alias === p.alias);
-    const showS = t => unmask(t || '', { entries: me }); // 学生に渡す紙では、学生本人の名前だけ戻す（当事者・ほかの人は仮名のまま）
+    const showS = t => unmask(t || '', { entries: me }); // 紙に出るメモでは、学生本人の名前だけ戻す（研究に協力した方・ほかの人は仮名のまま）
     const build = () => {
       const list = d.querySelector('[name=span]:checked').value === 'new' && since ? all.filter(k => k.at > since) : all;
-      const soft = d.querySelector('[name=tone]:checked').value === 'soft';
       const num = xs => xs.map((x, i) => `${i + 1}. ${x}`);
       const col = key => list.filter(k => (k[key] || '').trim()).flatMap(k => showS(k[key]).split(/\n/).map(x => x.trim()).filter(Boolean));
       const good = col('good'), what = col('what'), ask = col('ask'), next = col('next'), grew = col('grew');
-      const out = [`${showS(p.alias)} さんへ（${showS(p.title || '論文')}）`, new Date().toLocaleDateString('ja-JP'), ''];
-      if (soft) out.push('読ませてもらいました。次に進むためのポイントをまとめます。', '');
-      if (grew.length) out.push('■ 前よりできるようになったこと', ...num(grew), '');
+      const out = [`面談メモ（先生用）：${showS(p.alias)}　${showS(p.title || '論文')}`, new Date().toLocaleDateString('ja-JP'), ''];
+      if (grew.length) out.push('■ まず伝える：前よりできるようになったこと', ...num(grew), '');
       if (good.length) out.push('■ よかったところ', ...num(good), '');
       if (what.length) out.push('■ 見直してほしいところ', ...num(what), '');
-      if (ask.length) out.push('■ 考えてみてほしい問い', ...num(ask), '');
-      if (next.length) out.push(soft ? '■ 次にやること（ひとつずつで大丈夫です）' : '■ 次にやること', ...num(next), '');
-      if (d.querySelector('[name=self]').checked && p.mech.length) out.push('■ 自分で確かめる点検表（機械が拾ったものなので、まちがいでないものも混ざります。迷ったら聞いてください）', ...p.mech.map(m => `□ ${m.kind}${m.line ? `（${m.line}行目）` : ''}：${m.hint}${m.kind === '引用' && m.snippet ? `［${showS(m.snippet).slice(0, 30)}］` : ''}`), '');
-      if (!list.length) out.push('（この期間に、学生に見せる指摘はまだありません）', '');
-      if (soft) out.push('わからないところは、いつでも聞きにきてください。');
+      if (ask.length) out.push('■ 投げかける問い（答えは言わずに待つ）', ...num(ask), '');
+      if (next.length) out.push('■ 次にやること（本人と決める）', ...num(next), '');
+      if (d.querySelector('[name=self]').checked && p.mech.length) out.push('■ 機械チェックの一覧（機械が拾ったものなので、まちがいでないものも混ざります）', ...p.mech.map(m => `□ ${m.kind}${m.line ? `（${m.line}行目）` : ''}：${m.hint}${m.kind === '引用' && m.snippet ? `［${showS(m.snippet).slice(0, 30)}］` : ''}`), '');
+      if (!list.length) out.push('（この期間に、面談メモに入れた言葉はまだありません）', '');
       return out.join('\n').trim();
     };
     let cur = build(); d.querySelector('pre').textContent = cur;
     d.querySelectorAll('input').forEach(r => r.onchange = () => { cur = build(); d.querySelector('pre').textContent = cur; });
-    const used = async () => { p.studentVerMade = new Date().toISOString(); await db.put('papers', p); }; // 渡した時刻を覚えるだけ。「今回のぶん」の区切りは、次にカルテを書いたときに進める
+    const used = async () => { p.studentVerMade = new Date().toISOString(); await db.put('papers', p); }; // 作った時刻を覚えるだけ。「今回のぶん」の区切りは、次にカルテを書いたときに進める
     document.body.appendChild(d); d.showModal();
     d.addEventListener('cancel', () => d.remove());
     d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') { navigator.clipboard.writeText(cur); used(); } if (a === 'print') used();
@@ -458,10 +480,17 @@ function secondRows(text, chapterText) {
   const body = squash(chapterText);
   return text.split(/\n/).map(l => l.match(SECOND_RE)).filter(Boolean).map(([, k, t]) => {
     if (k !== '確か' || !chapterText) return { k, t };
-    const ev = squash((t.split(/―|—|──|--/).pop() || '').replace(/（練習の見本[^）]*）/, ''));
+    const tail = (t.split(/―|—|──|--/).pop() || '').replace(/（練習の見本[^）]*）/, '');
+    const quoted = [...tail.matchAll(/[「『]([^」』]{4,})[」』]/g)].map(m => m[1]).join('');
+    const ev = squash(quoted || tail);
     if (ev.length < 6) return { k: '要確認', t, why: '根拠の言葉が示されていません' };
+    // 数字は1つでもちがえば別の話（「平均6.2年」と「平均8.5年」、「5名」と「50名」）
+    const nums = s => (s.normalize('NFKC').match(/\d+(?:\.\d+)?/g) || []);
+    const bodyNums = new Set(nums(chapterText));
+    if (nums(quoted || tail).some(x => !bodyNums.has(x))) return { k: '要確認', t, why: 'AIが引いた数字が、本文の数字と合いません' };
     let hit = 0, n = 0; for (let i = 0; i + 6 <= ev.length; i += 3) { n++; if (body.includes(ev.slice(i, i + 6))) hit++; }
-    return hit / Math.max(1, n) >= 0.6 ? { k, t } : { k: '要確認', t, why: 'AIが引いた言葉が、本文に見つかりませんでした' };
+    if (ev.length <= 40 && !body.includes(ev)) return { k: '要確認', t, why: 'AIが引いた言葉が、そのままの形では本文に見つかりませんでした' };
+    return hit / Math.max(1, n) >= 0.8 ? { k, t } : { k: '要確認', t, why: 'AIが引いた言葉が、本文に見つかりませんでした' };
   });
 }
 function secondHtml(text, chapterText = '') {
@@ -736,7 +765,7 @@ async function renderSettings() {
     if (open && view.querySelector('.more-settings')) view.querySelector('.more-settings').open = true;
   };
   if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); redrawKeep(); } catch {} };
-  $('#s-add').onclick = async () => { const bb = await book(); addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); redrawKeep(); };
+  $('#s-add').onclick = async () => { const bb = await book(); const had = bb.entries.length; addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); if (bb.entries.length > had) { await db.snapshot('名前を足す前の控え'); const n = await remaskAll(bb); flyIn(n ? `入れてある論文・カルテ ${n}件も、この名前で伏せ直しました` : '鍵帳に足しました'); } redrawKeep(); };
   view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); const gone = bb.entries.splice(+x.dataset.del, 1)[0]; if (gone) (bb.retired ||= []).push(gone.alias); await db.setKV('nameBook', bb); redrawKeep(); });
   view.querySelectorAll('[data-noai]').forEach(c => c.onchange = async () => { const bb = await book(); if (bb.entries[+c.dataset.noai]) { bb.entries[+c.dataset.noai].noAI = c.checked; await db.setKV('nameBook', bb); flyIn(c.checked ? 'この人の論文は、AIに送りません' : 'AIに送れるようにしました'); } });
   $('#s-save').onclick = async () => {
@@ -790,6 +819,7 @@ async function boot() {
   $('#brand-owl').innerHTML = owlSVG({ size: 42 });
   window.__TOMORI_FX = await db.getKV('fx', 'full');
   await initVoice();
+  { const l = await db.getKV('labels', null); if (l && l.person === '当事者') await db.setKV('labels', { ...l, person: DEFAULT_LABELS.person }); } // 前の版のはじめの呼び方「当事者」を「協力者」に（すでに付けた仮名はそのまま使える）
   const seen = await db.getKV('openedOnce', false);
   const op = await db.getKV('opening', 'short');
   await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short');

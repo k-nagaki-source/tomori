@@ -121,15 +121,36 @@ async function verifyCinii(line, appid) {
     if (!r.ok) return { status: 'unk', why: `CiNiiにつながりませんでした（${r.status}）` };
     const items = (await r.json()).items || [];
     const L = norm(line);
+    let cand = null;
     for (const it of items) {
       const t = typeof it.title === 'string' ? it.title : (it.title?.['@value'] || ''); const nt = norm(t);
+      const journal = it['prism:publicationName'] || ''; const jn = norm(journal);
       if (nt.length < 6 || !L.includes(nt)) continue;
       const y = String(it['prism:publicationDate'] || it['dc:date'] || '').slice(0, 4);
       const url = it.link?.['@id'] || it['@id'] || '';
-      return { status: !year || !y || y === year ? 'ok' : 'year', url, title: t, year: y, journal: it['prism:publicationName'] || '', by: 'CiNii' };
+      // CiNii の著者名（「山田 太郎」など）の、はじめの人の姓
+      const cr = [].concat(it['dc:creator'] || it.creator || []).map(x => typeof x === 'string' ? x : (x?.['@value'] || x?.name || '')).filter(Boolean)[0] || '';
+      const fam = cr.split(/[\s　,，]+/)[0] || '';
+      const strong = nt.length >= 8 && nt !== jn && fam && authorOk(line, fam) && year && y;
+      const hit = { url, title: t, year: y, journal, by: 'CiNii' };
+      if (strong) return { ...hit, status: y === year ? 'ok' : 'year' };
+      cand ||= { ...hit, doi: '' }; // 題名は合うが、著者か年を確かめられない → 似た候補どまり
     }
+    if (cand) return { status: 'unk', candUrl: cand };
     return { status: 'unk' };
   } catch { return { status: 'unk', why: 'CiNiiにつながりませんでした' }; }
+}
+// 1人目の著者の姓が、文献の行の「著者のところ」（年より前。なければはじめの60字）に、語として入っているか。
+// 英字の姓は語の区切りで見る（Li が public に当たらないように）。日本語の姓は1字でも、行の頭から10字までにあればよい。
+export function authorOk(line, family) {
+  const fam = (family || '').normalize('NFKC').toLowerCase().trim();
+  if (!fam) return false;
+  const t = hanDigits(line).normalize('NFKC').toLowerCase();
+  const y = t.search(/(?:19|20)\d{2}/);
+  const head = t.slice(0, y > 3 ? y : 60);
+  if (/^[a-z'’\- ]+$/.test(fam)) return new RegExp(`(^|[^a-z])${fam.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(head);
+  const h = head.replace(/[\s　,，・、]/g, '');
+  return fam.length >= 2 ? h.includes(fam.replace(/\s/g, '')) : h.slice(0, 10).includes(fam);
 }
 // Crossref に照らす。「確認できた」は、題名がそのまま全部入っていて、1人目の著者の姓があり、年も合うときだけ。
 // 題名が似ているだけ・短すぎる・雑誌名と同じ、は「似た候補」どまり（別の論文を「確認できた」と言わないため）。
@@ -146,8 +167,7 @@ async function verifyOnce(line) {
       if (nt.length < 6) continue;
       const exact = L.includes(nt) && nt.length >= (/[぀-ヿ一-鿿]/.test(t) ? 8 : 15) && nt !== jn;
       const hit = exact ? 1 : (() => { let m = 0; for (let i = 0; i + 4 <= nt.length; i += 4) if (L.includes(nt.slice(i, i + 4))) m++; return Math.min(0.99, m / Math.max(1, Math.floor(nt.length / 4))); })();
-      const fam = norm(it.author?.[0]?.family || it.author?.[0]?.name || '');
-      const author = fam.length >= 2 && L.includes(fam);
+      const author = authorOk(line, it.author?.[0]?.family || it.author?.[0]?.name || '');
       const y = String(it.issued?.['date-parts']?.[0]?.[0] || '');
       const score = hit + (author ? 0.5 : 0);
       if (!best || score > best.score) best = { score, hit, exact, author, doi: it.DOI, title: t, year: y, journal: it['container-title']?.[0] || '' };
@@ -211,8 +231,9 @@ export function renderFactPane(el, p, show, opts = {}) {
       st.className = 'fc-st ' + v.status;
       st.textContent = v.status === 'ok' ? '確認できた' : v.status === 'year' ? '年がちがう？' : '未確認';
       st.title = v.status === 'ok' ? '題名・1人目の著者・年が、データベースと合いました。巻号・ページは目で確かめてください' : v.status === 'unk' ? 'データベースで確かめられませんでした。本・報告書・ウェブ資料・学位論文は、もともと載っていないことが多く、「存在しない」という意味ではありません' : '';
-      if (v.url && !v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `CiNiiでは${esc(v.year)}年。` : ''}CiNiiで見つかりました：<a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
+      if (v.url && !v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `CiNiiでは${esc(v.year)}年。` : ''}CiNiiで見つかりました：<a href="${safeHref(v.url)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
       else if (v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `データベースでは${esc(v.year)}年。` : ''}<a href="https://doi.org/${esc(v.doi)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
+      else if (v.candUrl) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">CiNiiに似た候補：<a href="${safeHref(v.candUrl.url)}" target="_blank" rel="noopener">${esc(v.candUrl.title).slice(0, 80)}</a>（著者や年は確かめられていません。同じものかは目で確かめてください）</div>`);
       else if (v.cand) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">似た候補：<a href="https://doi.org/${esc(v.cand.doi)}" target="_blank" rel="noopener">${esc(v.cand.title).slice(0, 80)}</a>（同じものかは目で確かめてください）</div>`);
       else if (v.why) li.insertAdjacentHTML('beforeend', `<div class="fc-doi note">${esc(v.why)}</div>`);
       await new Promise(r => setTimeout(r, 400)); // 相手のサーバーにやさしく
@@ -221,4 +242,6 @@ export function renderFactPane(el, p, show, opts = {}) {
     const okN = el.querySelectorAll('.fc-st.ok').length; import('./owl.js').then(o => o.flyIn(`${refs.length}件のうち${okN}件、確かめられました`));
   };
 }
+// リンク先は http(s) だけ
+const safeHref = u => /^https?:\/\//i.test(u || '') ? esc(u) : '#';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
