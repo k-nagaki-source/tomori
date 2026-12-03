@@ -19,7 +19,7 @@ export const ROOMS = [
   { id: 'eiyaku', icon: '🌐', name: '英訳の部屋', stage: '準備中', line: '学術英語の下訳と、投稿先のAIルールの確認' },
   { id: 'kaken', icon: '📝', name: '科研費の部屋', stage: '', line: '申請書の骨組みを、自分の言葉で組み立てる' },
   { id: 'scale', icon: '📏', name: '尺度づくりの部屋', stage: '', line: '尺度開発の手順を、一歩ずつ記録する' },
-  { id: 'ethics', icon: '🤝', name: '倫理審査と同意', stage: '', line: '提出書類の点検と、学生への同意の案内文' },
+  { id: 'ethics', icon: '🤝', name: '倫理審査と同意', stage: '', line: '提出書類の点検（参考の案内文つき）' },
   { id: 'news', icon: '📬', name: '新着論文のお知らせ', stage: '準備中', line: '週に1回、関心の言葉で新しい論文を日本語で' },
 ];
 
@@ -443,7 +443,7 @@ async function scale(el) {
 }
 
 // ---------- 倫理審査と同意 ----------
-export const CONSENT_TEXT = `【論文の確認にAIの道具を使うことについてのお知らせ】（下書き）
+export const CONSENT_TEXT = `【論文の確認にAIの道具を使うことについてのお知らせ】（文例）
 
 みなさんの論文を読むとき、わたしは「Tomori」という道具を使うことがあります。
 Tomoriは、誤字や引用の形を確かめたり、コメントの下書きを作ったりする手伝いをします。最後に読んで判断し、コメントを書くのは、わたしです。
@@ -465,10 +465,10 @@ async function ethics(el) {
   const C = ['研究計画書', '説明文書（参加者向け）', '同意書・同意撤回書', '調査票・インタビューガイド', '個人情報の扱い（匿名化・保管・廃棄）', '利益相反の申告', '共同研究者の一覧'];
   el.innerHTML = `${proto('点検表は見本です。実際に必要な書類は、所属先の倫理審査委員会の案内で確かめてください。')}
     <div class="card"><h3>提出書類の点検 ${SAMPLE}</h3>${C.map((c, i) => `<label class="row"><input type="checkbox" data-i="${i}" ${st[i] ? 'checked' : ''}> ${c}</label>`).join('')}</div>
-    <div class="card"><h3>学生への同意の案内文（下書き）</h3>
-      <p class="note">学生の論文をTomoriで確かめる前に、伝えておくための文です。大学のAI利用ルールに合わせて、言葉を直してから使ってください。</p>
+    <details class="card"><summary><b>【参考】AIの道具を使うことを、学生に知らせるときの文例</b> <small class="note">（使わなくても大丈夫です）</small></summary>
+      <p class="note">Tomoriは先生だけの道具です。学生に見せることも、Tomoriで作ったものを学生に渡すこともありません。この文例は、必要になったときのための参考です。学生に知らせるかどうか、どう知らせるかは、大学の決まりと先生のご判断で決めてください。</p>
       <textarea id="et-text" rows="14">${esc(await db.getKV('consentText', CONSENT_TEXT))}</textarea>
-      <div class="row end"><button type="button" id="et-reset" class="ghost">最初の下書きに戻す</button><button type="button" id="et-copy">コピー</button></div></div>`;
+      <div class="row end"><button type="button" id="et-reset" class="ghost">最初の文例に戻す</button><button type="button" id="et-copy">コピー</button></div></details>`;
   el.querySelectorAll('[data-i]').forEach(c => c.onchange = async () => { st[c.dataset.i] = c.checked; await db.setKV(KEY, st); });
   $('#et-text', el).oninput = e => db.setKV('consentText', e.target.value);
   $('#et-copy', el).onclick = () => navigator.clipboard.writeText($('#et-text', el).value).catch(() => {});

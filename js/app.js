@@ -648,7 +648,7 @@ async function renderSettings() {
       ${Object.entries(KIND_NAMES).map(([k, v]) => `<label>${v} →<input data-label="${k}" value="${esc(lb[k] || DEFAULT_LABELS[k])}"> A, B, C…</label>`).join('')}
     </div>
     <div class="card"><h3>🔑 名前の鍵帳（この端末の中だけ）</h3>
-      <table class="book">${b.entries.map((e, i) => `<tr><td>${esc(e.real)}</td><td>→ ${esc(e.alias)}</td><td>${KIND_NAMES[e.kind] || ''}</td><td><label class="row noai"><input type="checkbox" data-noai="${i}" ${e.noAI ? 'checked' : ''}> AIを使わない</label></td><td><button class="ghost small" data-del="${i}">外す</button></td></tr>`).join('') || '<tr><td class="note">まだ登録はありません</td></tr>'}</table>
+      <table class="book">${b.entries.map((e, i) => `<tr><td>${esc(e.real)}</td><td>→ ${esc(e.alias)}</td><td>${KIND_NAMES[e.kind] || ''}</td><td><label class="row noai"><input type="checkbox" data-noai="${i}" ${e.noAI ? 'checked' : ''}> AIに送らない</label></td><td><button class="ghost small" data-del="${i}">外す</button></td></tr>`).join('') || '<tr><td class="note">まだ登録はありません</td></tr>'}</table>
       <div class="row"><input id="s-real" placeholder="本名"><select id="s-kind">${Object.entries(KIND_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button id="s-add" type="button">登録</button></div>
     </div>
     <div class="card"><h3>AI（Claude）</h3>
@@ -738,7 +738,7 @@ async function renderSettings() {
   if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); redrawKeep(); } catch {} };
   $('#s-add').onclick = async () => { const bb = await book(); addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); redrawKeep(); };
   view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); const gone = bb.entries.splice(+x.dataset.del, 1)[0]; if (gone) (bb.retired ||= []).push(gone.alias); await db.setKV('nameBook', bb); redrawKeep(); });
-  view.querySelectorAll('[data-noai]').forEach(c => c.onchange = async () => { const bb = await book(); if (bb.entries[+c.dataset.noai]) { bb.entries[+c.dataset.noai].noAI = c.checked; await db.setKV('nameBook', bb); flyIn(c.checked ? 'この人の論文は、AIに送りません' : 'AIを使えるようにしました'); } });
+  view.querySelectorAll('[data-noai]').forEach(c => c.onchange = async () => { const bb = await book(); if (bb.entries[+c.dataset.noai]) { bb.entries[+c.dataset.noai].noAI = c.checked; await db.setKV('nameBook', bb); flyIn(c.checked ? 'この人の論文は、AIに送りません' : 'AIに送れるようにしました'); } });
   $('#s-save').onclick = async () => {
     await db.snapshot('設定を変える前の控え');
     await db.setKV('apiKey', $('#s-key').value.trim());
