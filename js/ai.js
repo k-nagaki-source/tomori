@@ -129,9 +129,10 @@ function claudeDialog({ title, jobs, webSearch, apiLabel }) {
       <h3>${title} — Claudeで聞く（0円）</h3>
       <p class="note">ご自分の Claude に聞きます。APIの料金はかかりません（Claude の契約の範囲で使えます）。名前は「学生A」などに伏せてあります。</p>
       <ol class="claude-steps">
-        <li><button type="button" class="primary" data-a="copy">① 依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>
+        <li><button type="button" class="primary" data-a="copy">依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>
         <li>Claude の入力欄に<b>貼り付けて</b>送る（Ctrl+V／長押しでペースト）</li>
-        <li>Claude の答えを<b>ぜんぶコピー</b>して、下に貼る<textarea rows="6" placeholder="ここに Claude の答えを貼り付け"></textarea></li>
+        <li>Claude の答えを<b>コピー</b>する（答えの下のコピーのボタン）</li>
+        <li><button type="button" data-a="paste">答えを貼り付ける</button> <span class="note" data-s="pasted"></span><textarea rows="6" placeholder="ボタンで入らないときは、ここに貼り付け（Ctrl+V／長押しでペースト）"></textarea></li>
       </ol>
       <details><summary>送る文章をのぞく（${prompt.length.toLocaleString()}字・名前が「学生A」などになっているか確認）</summary><pre class="preview"></pre></details>
       <div class="row end">
@@ -152,6 +153,15 @@ function claudeDialog({ title, jobs, webSearch, apiLabel }) {
         d.querySelector('[data-s=copied]').textContent = ok ? 'コピーしました。開いた Claude に貼り付けてください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
         if (!ok) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
         window.open('https://claude.ai/new', '_blank', 'noopener');
+      }
+      if (a === 'paste') { // コピーしてある答えを、ボタン1つで入れる（読むのは押したときだけ）
+        const say = t => d.querySelector('[data-s=pasted]').textContent = t;
+        let t = null;
+        try { t = await navigator.clipboard.readText(); } catch { /* 下へ */ }
+        if (t === null) { say('このブラウザではボタンで貼れませんでした。下の欄に貼り付けてください。'); ta.focus(); }
+        else if (!t.trim()) say('コピーされているものがありません。Claude の答えをコピーしてから押してください。');
+        else if (t.trim() === prompt.trim()) say('まだ依頼文がコピーされたままです。Claude の答えをコピーしてから、もう一度押してください。');
+        else { ta.value = t; take.disabled = false; say(`${t.length.toLocaleString()}字を入れました。よければ「答えを受け取る」を押してください。`); }
       }
       if (a === 'no') done(null);
       if (a === 'api') done('api');
