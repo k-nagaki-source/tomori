@@ -82,11 +82,13 @@ async function remaskAll(b) {
 }
 
 // コメント下書きを頼む文（章ごと＋全体を通した1回）。章ごとの文には、要旨と研究目的を添える。
-function commentJobs(p) {
+function commentJobs(p, only = null) {
   const ctx = paperContext(p.chapters), stage = p.stage || 'first';
-  const jobs = p.chapters.filter(c => !isRefHead(c.title) && !/謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400))
+  const want = p.chapters.filter(c => !isRefHead(c.title) && !/謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400));
+  const long = want.filter(c => c.text.length >= 120); // 2〜3行しかない章は、頼まない（水増しの指摘になるため）
+  const jobs = (long.length ? long : want).filter(c => !only || only.includes(String(c.no)))
     .map(c => ({ customId: `${p.id}-${c.no}`, system: commentSystem(p.mode, stage), user: commentUser(c, p.alias, ctx) }));
-  if (jobs.length >= 2) jobs.push({ customId: `${p.id}-all`, system: overallSystem(p.mode, stage), user: overallUser(p.chapters, p.alias) });
+  if (jobs.length >= 2 && !only) jobs.push({ customId: `${p.id}-all`, system: overallSystem(p.mode, stage), user: overallUser(p.chapters, p.alias) });
   return jobs;
 }
 
@@ -292,7 +294,8 @@ async function renderPaper(id) {
   const b = await book();
   const tokens = Math.round(p.text.length * 1.1);
   const kl = await db.karteOf(id);
-  const hasPrev = (await db.all('papers')).some(x => x.id !== p.id && x.alias === p.alias);
+  const hasPrev = !/未登録/.test(p.alias || '') && (await db.all('papers')).some(x => x.id !== p.id && x.alias === p.alias);
+  const missing = commentJobs(p).filter(j => !j.customId.endsWith('-all') && !p.comments[j.customId.split('-').pop()]).map(j => p.chapters.find(c => String(c.no) === j.customId.split('-').pop())).filter(Boolean);
   // よく書く言葉：これまでのカルテ（全部の論文）で、先生が2回以上書いた行。端末の中で数えるだけ。
   const cnt = new Map();
   for (const k of await db.all('karte')) {
@@ -319,8 +322,9 @@ async function renderPaper(id) {
     <section class="pane mid">
       <div class="tabs"><button class="tab on" data-t="cm">コメント下書き</button><button class="tab" data-t="mc">機械チェック（${p.mech.length}）</button><button class="tab" data-t="kt">カルテ</button></div>
       <div class="tabpane" data-p="cm">
-        ${Object.keys(p.comments).length ? `<div class="card first-word"><label>先に、ご自分の目で読んで感じたこと（一言でも）<textarea id="first-word" rows="2" placeholder="AIの下書きを読む前に書いておくと、見立てに引っぱられません。カルテに入ります（学生には見せません）"></textarea></label><div class="row end"><button type="button" class="small" id="first-word-save">カルテに書く</button></div></div>` : ''}
-        ${p.comments.all ? `<article class="comment overall"><header><b>📌 全体を通して：今回、まず直すところ</b><button class="ghost small" data-copy-karte="all">✍ カルテに写して直す</button></header><div class="md">${md(show(b, p.comments.all))}</div><p class="note">論文の骨組み（見出しと書き出し・要旨・目的・結論）だけを見た見立てです。使うかどうかは先生が決めてください。</p></article>` : ''}
+        ${Object.keys(p.comments).length ? `<div class="card first-word"><label>先に、ご自分の目で読んで感じたこと（一言でも）<textarea id="first-word" rows="2" placeholder="AIの下書きを読む前に書いておくと、見立てに引っぱられません。カルテに入ります"></textarea></label><div class="row end">${p.seenDraft ? '' : '<button type="button" class="ghost small" id="draft-open">書かずに下書きを見る</button>'}<button type="button" class="small" id="first-word-save">${p.seenDraft ? 'カルテに書く' : 'カルテに書いて、下書きを見る'}</button></div></div>` : ''}
+        <div id="drafts" ${Object.keys(p.comments).length && !p.seenDraft ? 'hidden' : ''}>
+        ${p.comments.all ? `<article class="comment overall"><header><b>📌 全体を通して：今回、まず取り組むところ</b><button class="ghost small" data-copy-karte="all">✍ カルテに写して直す</button></header><div class="md">${md(show(b, p.comments.all))}</div><p class="note">論文の骨組み（見出しと書き出し・要旨・目的・結論）だけを見た見立てです。使うかどうかは先生が決めてください。</p></article>` : ''}
         ${Object.keys(p.comments).length ? p.chapters.filter(c => p.comments[c.no]).map(c => `
           <article class="comment"><header><b>${esc(c.title)}</b><span class="row"><button class="ghost small" data-copy-karte="${c.no}">✍ カルテに写して直す</button><button class="ghost small" data-speak="${c.no}">▶ 論文ラジオ</button></span></header>
           <div class="md">${md(show(b, p.comments[c.no]))}</div>
@@ -329,6 +333,9 @@ async function renderPaper(id) {
              <p class="note">別の観点のAIが、上のコメント下書きを本文と照らして、1点ずつ「本文にあり／要確認」の印をつけます。AIが根拠として引いた言葉が本文に見つからないときは、端末の中で照らして「要確認」に直します。印は手がかりで、最後に決めるのは先生です。送るのは名前を伏せた文だけです。</p></div>`
           : `<p class="note">${p.batchId ? '裏で読んでいるところです。今日の机の「やっといての結果を受け取る」で受け取れます。' : 'まだコメント下書きはありません。'}</p>
              <button class="primary" id="redo" type="button">内容へのコメント下書きを頼む</button>`}
+        ${Object.keys(p.comments).length && missing.length ? `<div class="card"><p class="note">まだ下書きのない章が${missing.length}つあります（${missing.map(c => esc(c.title)).join('・').slice(0, 60)}）。</p><button type="button" id="redo-rest">残りの章を頼む</button></div>` : ''}
+        ${Object.keys(p.comments).length ? `<details class="redo-all"><summary class="note">稿の段階を変えた・もう一度ぜんぶ頼み直したいとき</summary><button type="button" class="ghost small" id="redo-all">下書きをぜんぶ頼み直す（いまの下書きは置きかわります）</button></details>` : ''}
+        </div>
       </div>
       <div class="tabpane" data-p="mc" hidden>
         ${p.mech.length ? `<ul class="mech">${p.mech.map(m => `<li><span class="tag">${esc(m.kind)}</span>${m.line ? `${m.line}行目：` : ''}${esc(m.hint)}${m.snippet ? `<br><small>${esc(show(b, m.snippet))}</small>` : ''}</li>`).join('')}</ul>` : '<p class="note">機械チェックで気になるところはありませんでした。</p>'}
@@ -383,17 +390,26 @@ async function renderPaper(id) {
   };
   view.querySelectorAll('[data-often]').forEach(c => c.onclick = () => { const t = $('#kform [name=what]'); t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + c.dataset.often; t.focus(); });
   if ($('#stg')) $('#stg').onchange = async e => { p.stage = e.target.value; await db.put('papers', p); };
+  const openDrafts = async () => { if (!p.seenDraft) { p.seenDraft = true; await db.put('papers', p); } const d = $('#drafts'); if (d) d.hidden = false; $('#draft-open')?.remove(); if ($('#first-word-save')) $('#first-word-save').textContent = 'カルテに書く'; };
+  if ($('#draft-open')) $('#draft-open').onclick = openDrafts;
   if ($('#first-word-save')) $('#first-word-save').onclick = async () => {
-    const t = $('#first-word').value.trim(); if (!t) return;
+    const t = $('#first-word').value.trim(); if (!t) { $('#first-word').focus(); return; }
     await karte(id, 'teacher', mask('（読んで最初に感じたこと）' + t, await book()), { share: false });
-    $('#first-word').value = ''; flyIn('カルテに書きました');
+    $('#first-word').value = ''; flyIn('カルテに書きました'); await openDrafts();
   };
+  const askAgain = async only => {
+    const jobs = commentJobs(p, only);
+    try { const res = await ask(jobs, { title: '内容へのコメント下書き', batch: false, book: b }); if (res) { if (!only) { p.comments = {}; p.second = {}; } await applyResults(p, res.results); renderPaper(id); } }
+    catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+  };
+  if ($('#redo-rest')) $('#redo-rest').onclick = () => askAgain(missing.map(c => String(c.no)));
+  if ($('#redo-all')) $('#redo-all').onclick = () => { if (confirm('いまの下書きを置きかえて、ぜんぶ頼み直しますか？')) askAgain(null); };
   // 下書きを、見出しごとに分けて、カルテの欄へ写す（そのまま使わず、先生が直してから書く）
   view.querySelectorAll('[data-copy-karte]').forEach(btn => btn.onclick = () => {
     const raw = show(b, p.comments[btn.dataset.copyKarte] || '');
     const sec = re => { const m = raw.split(/\n(?=#{1,3}\s|\*\*[^*\n]+\*\*\s*$)/m).find(x => re.test(x.split('\n')[0])); return m ? m.split('\n').slice(1).join('\n').replace(/^\s*[-・*]\s?/gm, '').replace(/^\s*\d+[.．)]\s?/gm, '').replace(/\*\*/g, '').trim() : ''; };
     const put = (name, text) => { const t = $(`#kform [name=${name}]`); if (text) t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + text; };
-    put('what', sec(/気になる|まず直す/)); put('good', sec(/よいところ/)); put('ask', sec(/問いかけ/));
+    put('what', sec(/気になる|まず直す|まず取り組む/)); put('good', sec(/よいところ/)); put('ask', sec(/問いかけ/));
     const fm = $('#kform'); fm.dataset.copied = ['what', 'good', 'ask'].map(n => fm.querySelector(`[name=${n}]`).value).join('\u0001'); // 写したままかどうかを覚えておく
     fm.querySelector('[name=share]').checked = false; // 写しただけの文は、面談メモに入れない（直してからチェックを入れる）
     view.querySelector('[data-t=kt]').click(); $('#kform').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#kform [name=what]').focus();
@@ -463,7 +479,7 @@ async function renderPaper(id) {
     const point = (t, re) => { const m = t.split(/\n(?=#{1,3}\s|\*\*[^*\n]+\*\*\s*$)/m).find(x => re.test(x.split('\n')[0])); return m ? m.split('\n').slice(1).join('\n') : ''; };
     const first = t => ((t || '').replace(/[#*>\-・]/g, '') || ' ').match(/[^。]*。|[^。]+$/g)?.slice(0, 2).join('').trim() || '';
     const parts = [`${show(b, p.alias)}さんの論文、${show(b, p.title || '')}。${p.mode === 'grad' ? '院生' : '卒論'}モードです。全部で${p.chapters.length}章。機械チェックの気づきは${p.mech.length}件でした。`,
-      ...(p.comments.all ? ['全体を通して。' + first(point(show(b, p.comments.all), /まず直す/))] : []),
+      ...(p.comments.all ? ['全体を通して。' + first(point(show(b, p.comments.all), /まず直す|まず取り組む/))] : []),
       ...p.chapters.filter(c => p.comments[c.no]).map(c => `${c.title}。${first(point(show(b, p.comments[c.no]), /気になる/)) || first(show(b, p.comments[c.no]))}`), 'くわしくは、コメント下書きで確かめてください。以上です。'];
     let text = parts.join('\n'); if (text.length > 1000) text = text.slice(0, 1000) + '。続きは画面で。';
     if (speak(text, () => { b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { b2.textContent = '■ 止める'; b2.dataset.on = 1; }

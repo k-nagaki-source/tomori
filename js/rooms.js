@@ -262,14 +262,14 @@ async function growth(el) {
   const u = t => esc(unmask(t || '', bookData));
   const mine = k => !['クロちゃん', 'トモリ'].includes(k.who) && !/^状態を「/.test(k.what || '') && !/^（読んで最初に感じたこと）/.test(k.what || '') && ((k.what || '').trim() || k.good || k.next);
   const by = {};
-  for (const p of papers) (by[p.alias] ||= []).push(p);
+  for (const p of papers) (by[/未登録/.test(p.alias || '') ? `${p.alias}｜${p.id}` : p.alias] ||= []).push(p); // 書いた人が未登録の論文は、1本ずつ別に並べる
   el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。同じ指摘が何度も出ていないか、前よりできるようになったことは何かを、見わたせます。名前は端末の中でだけ本名に戻しています。</p>
     ${Object.keys(by).length ? Object.entries(by).map(([alias, ps]) => {
       const ids = new Set(ps.map(p => p.id)), ks = karte.filter(k => ids.has(k.paperId) && mine(k));
       const cnt = new Map(); for (const k of ks) for (const line of new Set((k.what || '').split(/\n/).map(x => x.trim()).filter(x => x.length >= 4))) cnt.set(line, (cnt.get(line) || 0) + 1);
       const rep = [...cnt].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5);
       const grew = ks.filter(k => (k.grew || '').trim());
-      return `<div class="card"><h3>${esc(real(alias))} <small class="note">（${esc(alias)}）</small></h3>
+      return `<div class="card"><h3>${esc(real(alias.split('｜')[0]))} <small class="note">（${esc(alias.split('｜')[0])}）</small></h3>
       ${grew.length ? `<p class="grow-grew"><b>🌱 できるようになったこと</b><br>${grew.map(k => `${new Date(k.at).toLocaleDateString('ja-JP')}　${u(k.grew)}`).join('<br>')}</p>` : ''}
       ${rep.length ? `<p class="grow-rep"><b>くり返し出ている指摘</b>（伝え方を変えてみる合図かもしれません）<br>${rep.map(([t, n]) => `${n}回　${u(t)}`).join('<br>')}</p>` : ''}
       <ol class="timeline">${ps.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')).map(p => {
@@ -323,7 +323,7 @@ export function pickHeadings(text) {
   (t.match(/^\s*[2-9]\s+\S[^\n]{1,40}$/gm) || []).forEach(b => { const h = b.trim().replace(/\s+/g, ' '); if (!out.includes(h)) out.push(h); });
   return out;
 }
-const MAT =[['theme', 'テーマ・キーワード', '例：精神障害者、セルフマネジメント、ウェルビーイング、地域生活'],
+const MAT =[['theme', 'テーマ・キーワード', '例：精神障害のある人、セルフマネジメント、ウェルビーイング、地域生活'],
   ['question', 'いちばん明らかにしたいこと（一言で）', '例：ウェルビーイング理論に基づくプログラムは、地域で暮らす人の自己管理を支えられるか'],
   ['past', 'これまでの研究（ご自身の論文の題名などを貼る）', '例：服薬支援の研究、セルフケアの概念分析、セルフマネジメント評価尺度の開発…'],
   ['method', '使えそうな方法・フィールド・協力先', '例：介入研究、地域の事業所2か所、尺度での前後比較'],

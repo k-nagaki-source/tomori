@@ -188,7 +188,7 @@ export async function loadPractice() {
   let kaken = false;
   if (!Object.values(kd.mat || {}).join('').trim()) {
     kaken = true;
-    await db.setKV('kakenDraft', { ...kd, mat: { theme: '精神障害者、セルフマネジメント、ウェルビーイング、地域生活（練習）', question: 'ウェルビーイングの考え方に基づくプログラムは、地域で暮らす人の自己管理を支えられるか', past: '2022 架空の論文：服薬支援に関する研究（架空誌）\n2024 架空の論文：セルフマネジメント評価尺度の開発（架空誌）', method: '介入研究、地域の事業所2か所、尺度での前後比較', scale: '基盤研究(C)・3年' }, ai: kd.ai || {}, mine: kd.mine || {} });
+    await db.setKV('kakenDraft', { ...kd, mat: { theme: '精神障害のある人、セルフマネジメント、ウェルビーイング、地域生活（練習）', question: 'ウェルビーイングの考え方に基づくプログラムは、地域で暮らす人の自己管理を支えられるか', past: '2022 架空の論文：服薬支援に関する研究（架空誌）\n2024 架空の論文：セルフマネジメント評価尺度の開発（架空誌）', method: '介入研究、地域の事業所2か所、尺度での前後比較', scale: '基盤研究(C)・3年' }, ai: kd.ai || {}, mine: kd.mine || {} });
   }
   let seed = false;
   if (!(await db.getKV('hintSeed', ''))) { seed = true; await db.setKV('hintSeed', '地域で暮らす精神障害のある人のセルフマネジメントを、ウェルビーイングの考え方で支えるプログラム'); }
