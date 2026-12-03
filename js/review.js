@@ -146,7 +146,8 @@ export async function renderReview(root) {
   root.innerHTML = `
     <div class="review-room">
       <div class="lock-banner">🔒 査読の部屋：ここで書いたものはAIに一切渡しません。インターネットにも送りません。下の道具もすべて端末の中だけで動きます。</div>
-      <details class="card why-noai"><summary><b>なぜ査読ではAIを使わないの？（できること・できないこと）</b></summary>
+      <p class="why-short"><b>なぜAIを使わないの？</b>　査読で預かる原稿は、著者の秘密だからです。多くの論文誌が、査読者が原稿をAIに入れることを禁じています。採否の判断も、査読者が自分で行い、責任を持つものとされています。だからこの部屋では、先生がつけた印とメモだけを使い、原稿は読みません。</p>
+      <details class="card why-noai"><summary><b>もう少しくわしく（根拠と、できること・できないこと）</b></summary>
         <p>査読で預かった原稿は、著者の秘密です。論文誌の多くは、査読者が原稿やその一部を生成AIに入れることを禁じています。たとえば大手出版社のElsevierは、原稿をAIに入れると著者の秘密や権利を損なうおそれがあり、個人情報の決まりにもふれうる、としています。査読の判断そのものも、査読者が自分で行い、責任を持つものとされています（<a href="https://www.elsevier.com/about/policies-and-standards/the-use-of-generative-ai-and-ai-assisted-technologies-in-the-review-process" target="_blank" rel="noopener">Elsevierの方針</a>）。決まりは論文誌ごとにちがうので、依頼のたびに、その論文誌の案内も確かめてください。</p>
         <p><b>この部屋でできること（AIを使わず、端末の中だけ）</b>：◯・△・×と一言メモから報告書の下書きを組み立てる／分野別の言い回し帳（日本語・英語）／締め切りの一覧／メモを報告書の形に並べる。</p>
         <p><b>しないこと</b>：原稿や査読メモをAIやインターネットに送ること。原稿をこのアプリに入れることもしません（下書きは、先生がつけた印とメモだけで作ります）。</p>
