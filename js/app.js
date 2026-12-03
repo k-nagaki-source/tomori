@@ -5,7 +5,7 @@ import { owlSVG, setMood, flyIn, peekDogs, playOpening, carry, cheer, glow } fro
 import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
-import { splitChapters, mechanicalCheck, commentSystem, commentUser } from './check.js';
+import { splitChapters, mechanicalCheck, commentSystem, commentUser, secondSystem, secondUser } from './check.js';
 import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak, initVoice, jaVoices, pickVoice, voicePref, voiceScore } from './voice.js';
 import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
@@ -281,7 +281,10 @@ async function renderPaper(id) {
       <div class="tabpane" data-p="cm">
         ${Object.keys(p.comments).length ? p.chapters.filter(c => p.comments[c.no]).map(c => `
           <article class="comment"><header><b>${esc(c.title)}</b><button class="ghost small" data-speak="${c.no}">▶ 論文ラジオ</button></header>
-          <div class="md">${md(show(b, p.comments[c.no]))}</div></article>`).join('')
+          <div class="md">${md(show(b, p.comments[c.no]))}</div>
+          ${p.second?.[c.no] ? `<div class="second"><b>👀 ふたつの目</b>${secondHtml(show(b, p.second[c.no]))}</div>` : ''}</article>`).join('')
+          + `<div class="card second-bar"><div class="row"><button type="button" id="second-go">👀 ふたつの目で見直す${p.second && Object.keys(p.second).length ? '（もう一度）' : ''}</button>${secondCount(p)}</div>
+             <p class="note">別の観点のAIが、上のコメント下書きを本文と照らして、1点ずつ「確か／要確認」の印をつけます。印は手がかりで、最後に決めるのは先生です。送るのは名前を伏せた文だけです。</p></div>`
           : `<p class="note">${p.batchId ? '裏で読んでいるところです。今日の机の「やっといての結果を受け取る」で受け取れます。' : 'まだコメント下書きはありません。'}</p>
              <button class="primary" id="redo" type="button">内容へのコメント下書きを頼む</button>`}
       </div>
@@ -318,6 +321,16 @@ async function renderPaper(id) {
     if (btn.dataset.on) { stopSpeak(); btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; return; }
     if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
   });
+  if ($('#second-go')) $('#second-go').onclick = async () => {
+    const jobs = p.chapters.filter(c => p.comments[c.no]).map(c => ({ customId: `${p.id}-${c.no}`, system: secondSystem(), user: secondUser(c, p.comments[c.no], p.alias) }));
+    try {
+      const res = await ask(jobs, { title: 'ふたつの目（コメント下書きの見直し）', batch: false, maxTokens: 1200, book: b });
+      if (!res) return;
+      p.second = {}; for (const r of res.results) p.second[r.customId.split('-').pop()] = r.text;
+      await db.put('papers', p); await karte(id, 'クロちゃん', `ふたつの目で、コメント下書きを${res.results.length}章ぶん見直しました。`);
+      flyIn('見直しが終わりました'); renderPaper(id);
+    } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+  };
   if ($('#redo')) $('#redo').onclick = async () => {
     const jobs = p.chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400))
       .map(c => ({ customId: `${p.id}-${c.no}`, system: commentSystem(p.mode), user: commentUser(c, p.alias) }));
@@ -358,7 +371,7 @@ async function renderPaper(id) {
     location.hash = '#room/hint';
   };
   markTerms($('.paper-text'));
-  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b) });
+  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b), ciniiId: await db.getKV('ciniiAppId', '') });
   $('#radio3').onclick = () => {
     const b2 = $('#radio3');
     if (b2.dataset.on) { stopSpeak(); b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; return; }
@@ -372,6 +385,20 @@ async function renderPaper(id) {
   if (tokens / DESK_SIZE_TOKENS >= 0.9) setMood(owl, 'worry');
 }
 
+// ふたつの目の結果を、印つきの一覧にする
+const SECOND_RE = /^\s*(?:[-・*]\s*)?[\[［【]\s*(確か|要確認|追加の気づき)\s*[\]］】]\s*(.+)$/;
+function secondHtml(text) {
+  const rows = text.split(/\n/).map(l => l.match(SECOND_RE)).filter(Boolean);
+  if (!rows.length) return `<p class="note">印の形で読み取れなかったので、そのまま出します。</p><div class="md">${md(text)}</div>`;
+  const cls = { '確か': 'ok', '要確認': 'unk', '追加の気づき': 'add' };
+  return `<ul class="second-list">${rows.map(([, k, t]) => `<li><span class="fc-st ${cls[k]}">${k}</span> ${esc(t.replace(/\*\*/g, ''))}</li>`).join('')}</ul>`;
+}
+function secondCount(p) {
+  if (!p.second) return '';
+  const all = Object.values(p.second).join('\n').split(/\n/).map(l => l.match(SECOND_RE)?.[1]).filter(Boolean);
+  const n = k => all.filter(x => x === k).length;
+  return all.length ? `<small class="note">確か ${n('確か')}・要確認 ${n('要確認')}・追加の気づき ${n('追加の気づき')}</small>` : '';
+}
 function md(s) {
   return esc(s).replace(/^#{2,3} (.*)$/gm, '<h5>$1</h5>').replace(/^[-・] (.*)$/gm, '<li>$1</li>').replace(/^(\d+)\. (.*)$/gm, '<li>$2</li>')
     .replace(/((?:<li>.*<\/li>\n?)+)/g, m => `<ul>${m.replace(/\n/g, '')}</ul>`)
@@ -568,6 +595,10 @@ async function renderSettings() {
       <p class="note" id="s-letter-note">${letter0.url ? (letter0.id ? 'リンクが入っています。「？ ヘルプ」からいつでも見られます。' : 'Googleドライブのリンクの形ではないようです。もう一度コピーして貼ってください。') : 'まだ入っていません。動画をご自分のドライブに置いたら、ここに貼ってください。入れたあと、はじめて開いたときに1回だけ流れます。'}</p>
       <p class="note">動画はアプリの中には入っていません。ご自分のGoogleドライブから読み込むので、ドライブにログインしている端末でだけ見られます。共有は「制限付き（自分だけ）」のままで大丈夫です。</p>
     </div>
+    <div class="card"><h3>📚 文献の照合（CiNii）</h3>
+      <label>CiNii の登録ID（appid・任意）<input id="s-cinii" value="${esc(await db.getKV('ciniiAppId', ''))}" placeholder="なくても使えます"></label>
+      <p class="note">文献の確かめは、世界の論文データベース Crossref に無料で照らしています。日本語の文献は Crossref に無いことが多いので、国立情報学研究所の CiNii にも照らしたいときは、<a href="https://support.nii.ac.jp/ja/cinii/api/developer" target="_blank" rel="noopener">CiNii のデベロッパー登録</a>（無料）でIDをもらい、ここに入れてください。IDは端末の中だけに置きます。入れない場合は、CiNii の検索ページを開くリンクが出ます。</p>
+    </div>
     <div class="card"><h3>AIの聞き方（はじめに出る方）</h3>
       ${[['claude', '<b>Claudeで聞く</b>（0円・おすすめ）　名前を伏せた依頼文をコピーして、ご自分のClaudeに貼り、答えを貼り戻します'], ['api', '<b>APIで聞く</b>（少額）　アプリの中だけで完結します。上のキーと上限額を使います']].map(([k, v]) => `<label><input type="radio" name="route" value="${k}" ${k === route0 ? 'checked' : ''}> ${v}</label>`).join('')}
       <p class="note">どちらを選んでも、頼むたびにもう一方へ切りかえられます。「おまかせ」の自動ヒントと「やっといて」は、APIだけで動きます。査読の原稿は、どちらの方法でも送りません。</p>
@@ -612,6 +643,7 @@ async function renderSettings() {
     await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
     await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
     await db.setKV('aiRoute', view.querySelector('input[name=route]:checked').value);
+    await db.setKV('ciniiAppId', $('#s-cinii').value.trim());
     await db.setKV('letterTitle', $('#s-letter-title').value.trim()); await db.setKV('letterUrl', $('#s-letter-url').value.trim());
     await db.setKV('voiceName', $('#s-voice').value); await db.setKV('voiceRate', Number($('#s-rate').value)); await db.setKV('voiceLocalOnly', $('#s-voice-local').checked); await initVoice();
     window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX);

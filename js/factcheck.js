@@ -91,11 +91,33 @@ export function refQuery(line) {
 
 const norm = s => (s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '');
 
-// Crossref に照らす。{status: 'ok'|'year'|'unk', doi, title, year}
-export async function verifyRef(line, retry = 1) {
-  const v = await verifyOnce(line);
-  if (v.why && retry > 0) { await new Promise(r => setTimeout(r, 1500)); return verifyRef(line, retry - 1); }
+// 文献を照らす。まず Crossref（鍵なし・無料）。見つからず、日本語の文献で、CiNii の登録ID（無料）が設定にあれば CiNii にも照らす。
+// {status: 'ok'|'year'|'unk', doi, url, title, year, by}
+export async function verifyRef(line, retry = 1, ciniiId = '') {
+  let v = await verifyOnce(line);
+  if (v.status === 'unk' && !v.why && ciniiId && /[぀-ヿ一-鿿]/.test(line)) { const c = await verifyCinii(line, ciniiId); if (c.status !== 'unk' || !v.cand) v = c.status !== 'unk' ? c : { ...v, tried: 'cinii' }; }
+  if (v.why && retry > 0) { await new Promise(r => setTimeout(r, 1500)); return verifyRef(line, retry - 1, ciniiId); }
   return v;
+}
+// CiNii Research の OpenSearch（登録ID appid が必須：https://support.nii.ac.jp/ja/cinii/api/developer ）。送るのは題名らしい部分だけ。
+async function verifyCinii(line, appid) {
+  const year = line.match(/(19|20)\d{2}/)?.[0];
+  const title = refQuery(line);
+  if (!title || title.length < 6) return { status: 'unk' };
+  try {
+    const r = await fetch(`https://cir.nii.ac.jp/opensearch/articles?title=${enc(title)}&count=5&format=json&appid=${enc(appid)}`);
+    if (!r.ok) return { status: 'unk', why: `CiNiiにつながりませんでした（${r.status}）` };
+    const items = (await r.json()).items || [];
+    const L = norm(line);
+    for (const it of items) {
+      const t = typeof it.title === 'string' ? it.title : (it.title?.['@value'] || ''); const nt = norm(t);
+      if (nt.length < 6 || !L.includes(nt)) continue;
+      const y = String(it['prism:publicationDate'] || it['dc:date'] || '').slice(0, 4);
+      const url = it.link?.['@id'] || it['@id'] || '';
+      return { status: !year || !y || y === year ? 'ok' : 'year', url, title: t, year: y, journal: it['prism:publicationName'] || '', by: 'CiNii' };
+    }
+    return { status: 'unk' };
+  } catch { return { status: 'unk', why: 'CiNiiにつながりませんでした' }; }
 }
 async function verifyOnce(line) {
   const year = line.match(/(19|20)\d{2}/)?.[0];
@@ -126,7 +148,7 @@ export function renderFactPane(el, p, show, opts = {}) {
   const sty = styleCheck(refs, p.chapters.filter(c => !REF_HEAD.test(c.title)).map(c => c.text).join('\n'));
   el.innerHTML = `
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
-      ${refs.length ? `<p class="note">「確かめる」を押すと、文献の行だけを公開の論文データベース（Crossref）に照らします。AIではなく、本文も送りません。日本語の文献は見つからないことが多いので、そのときは下のリンクから。</p>
+      ${refs.length ? `<p class="note">「確かめる」を押すと、文献の行だけを公開の論文データベース（Crossref）に照らします。AIではなく、本文も送りません。日本語の文献は見つからないことが多いです。${opts.ciniiId ? 'そのときは、国内の論文データベース CiNii にも題名だけを照らします。' : '「設定」に CiNii の登録ID（無料）を入れると、国内の論文データベースにも自動で照らせます。'}どちらでも見つからないものは「未確認」と出します。</p>
       <button type="button" class="small" id="fc-run">文献をまとめて確かめる</button>
       <ol class="fc-refs">${refs.map((r, i) => `<li data-i="${i}"><span class="fc-st">—</span> ${esc(show(r))}<div class="fc-links">${linkRow(refQuery(show(r)), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div></li>`).join('')}</ol>`
       : '<p class="note">「引用文献」「参考文献」の見出しが見つかりませんでした。</p>'}
@@ -166,10 +188,11 @@ export function renderFactPane(el, p, show, opts = {}) {
       const li = el.querySelector(`li[data-i="${i}"]`); const st = li.querySelector('.fc-st');
       if (opts.guard && opts.guard(r).length) { st.className = 'fc-st unk'; st.textContent = '送らず'; continue; }
       st.textContent = '…';
-      const v = await verifyRef(r);
+      const v = await verifyRef(r, 1, opts.ciniiId || '');
       st.className = 'fc-st ' + v.status;
       st.textContent = v.status === 'ok' ? '確認できた' : v.status === 'year' ? '年がちがう？' : '未確認';
-      if (v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `データベースでは${esc(v.year)}年。` : ''}<a href="https://doi.org/${esc(v.doi)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
+      if (v.url && !v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `CiNiiでは${esc(v.year)}年。` : ''}CiNiiで見つかりました：<a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
+      else if (v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `データベースでは${esc(v.year)}年。` : ''}<a href="https://doi.org/${esc(v.doi)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
       else if (v.cand) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">似た候補：<a href="https://doi.org/${esc(v.cand.doi)}" target="_blank" rel="noopener">${esc(v.cand.title).slice(0, 80)}</a>（同じものかは目で確かめてください）</div>`);
       else if (v.why) li.insertAdjacentHTML('beforeend', `<div class="fc-doi note">${esc(v.why)}</div>`);
       await new Promise(r => setTimeout(r, 400)); // 相手のサーバーにやさしく

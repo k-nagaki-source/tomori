@@ -367,3 +367,10 @@ dialog.letter h3 { margin: 0 0 .5em; }
 .sumi-fx { position: fixed; left: 50%; bottom: 16px; width: min(320px, 60vw); transform: translateX(-50%); border-radius: 16px; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 48; box-shadow: 0 6px 20px rgba(0,0,0,.10); }
 .sumi-fx.show { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .sumi-fx { display: none; } }
+
+/* v1.14 ふたつの目 */
+.second { margin-top: .7em; padding: .6em .8em; border: 1px dashed var(--edge); border-radius: 12px; background: #fffdf7; font-size: .92rem; }
+.second-list { list-style: none; padding: 0; margin: .4em 0 0; }
+.second-list li { padding: .25em 0; }
+.fc-st.add { background: var(--akari-l); color: #8a5a1e; }
+.second-bar { margin-top: 1em; }

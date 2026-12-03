@@ -308,6 +308,9 @@ function practiceAnswer(jobs, batch) {
     const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));
     return { mode: 'now', results: [{ customId: jobs[0].customId, text: '【練習の見本です。本物のAIの答えではありません】\n\n' + heads.map(sec).join('\n\n') }] };
   }
+  if (jobs[0]?.system?.includes('ふたつめの目')) {
+    return { mode: 'now', results: jobs.map(j => ({ customId: j.customId, text: '[確か] 問いと目的が一文にまとまっている ― （練習の見本：ここに本文の言葉が入ります）\n[要確認] 数字に出典がないという指摘 ― 出典を確かめる必要あり（練習の見本）\n[要確認] 「言いすぎ」という指摘 ― 本文のどの文か、先生の目で確かめてください（練習の見本）\n[追加の気づき] 倫理的配慮の記述 ― （練習の見本：見落としていそうな点が1つ入ります）' })) };
+  }
   if (jobs[0]?.customId?.startsWith('hint')) {
     const views = (jobs[0].user.match(/^・.+$/gm) || []).map(x => x.slice(1).split('：')[0]);
     const text = '【練習の見本です。本物のAIの答えでも、本当の検索結果でもありません】\n\n' + views.map(v => `## ${v}\n- 見つけたこと：（ここに、検索で見つけたことが出典つきで1〜2文入ります）[1]\n- 役に立ちそうな理由：テーマとのつながりを一言で。\n- 先生への問い：この見方を入れると、研究の問いはどう変わりそうですか？`).join('\n\n');

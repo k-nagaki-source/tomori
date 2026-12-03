@@ -173,6 +173,7 @@ async function lookup(el) {
   const { citationCheck } = await import('./check.js');
   const { mask, guard } = await import('./anon.js');
   const bk = await db.getKV('nameBook', { entries: [] });
+  const lkCinii = await db.getKV('ciniiAppId', '');
   el.innerHTML = `<p class="note">論文を入れなくても、ここに本文や文献リストを貼れば、同じ裏取りの手がかりが出ます。論文の部屋では、開いたときに自動で出ます。</p>
     <div class="card"><label>本文（数字や引用のある段落）<textarea id="lk-body" rows="4" placeholder="例：わが国の精神障害者数は約600万人とされる。セルフマネジメント支援が重要である（山田, 2020）。"></textarea></label>
     <label>文献リスト（1行に1つ）<textarea id="lk-refs" rows="4" placeholder="例：山田花子（2020）．地域で暮らす人のセルフマネジメント．○○看護学会誌，12(3)，1-10．"></textarea></label>
@@ -185,7 +186,7 @@ async function lookup(el) {
 引用文献
 ${refs}`) };
     $('#lk-out', el).innerHTML = '<div class="card" id="lk-fc"></div>';
-    renderFactPane($('#lk-fc', el), p, t => unmask(t, bk), { guard: t => guard(t, bk) });
+    renderFactPane($('#lk-fc', el), p, t => unmask(t, bk), { guard: t => guard(t, bk), ciniiId: lkCinii });
   };
 }
 
