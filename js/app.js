@@ -184,7 +184,7 @@ async function intake(batch) {
   const jobs = chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400))
     .map(c => ({ customId: `${paper.id}-${c.no}`, system: commentSystem(mode), user: commentUser(c, alias) }));
   try {
-    const res = await ask(jobs, { title: batch ? 'やっといて（内容へのコメント下書き）' : '内容へのコメント下書き', batch, book: b });
+    const res = await ask(jobs, { title: batch ? 'やっといて（内容へのコメント下書き）' : '内容へのコメント下書き', batch, book: b, forceApi: batch });
     if (!res) { await karte(paper.id, 'クロちゃん', 'AIへの依頼は見送りました（機械チェックのみ）。'); location.hash = `#paper/${paper.id}`; return; }
     if (res.mode === 'batch') {
       paper.batchId = res.batchId; if (res.practice) paper.practice = res.practice;
@@ -520,6 +520,7 @@ async function renderSettings() {
   const b = await book(), lb = await labels();
   const folder = await db.getKV('folderHandle', null);
   const opening = await db.getKV('opening', 'short');
+  const route0 = await db.getKV('aiRoute', 'claude');
   const mode = await db.getKV('defaultMode', 'thesis');
   const vs = await voiceStatus();
   view.innerHTML = `<section class="narrow settings">
@@ -560,6 +561,10 @@ async function renderSettings() {
     <div class="card"><h3>オープニング</h3>
       ${[['full', '毎回ぜんぶ見る'], ['short', '2回目からは短く（おすすめ）'], ['skip', 'とばす']].map(([k, v]) => `<label><input type="radio" name="op" value="${k}" ${k === opening ? 'checked' : ''}> ${v}</label>`).join('')}
     </div>
+    <div class="card"><h3>AIの聞き方（はじめに出る方）</h3>
+      ${[['claude', '<b>Claudeで聞く</b>（0円・おすすめ）　名前を伏せた依頼文をコピーして、ご自分のClaudeに貼り、答えを貼り戻します'], ['api', '<b>APIで聞く</b>（少額）　アプリの中だけで完結します。上のキーと上限額を使います']].map(([k, v]) => `<label><input type="radio" name="route" value="${k}" ${k === route0 ? 'checked' : ''}> ${v}</label>`).join('')}
+      <p class="note">どちらを選んでも、頼むたびにもう一方へ切りかえられます。「おまかせ」の自動ヒントと「やっといて」は、APIだけで動きます。査読の原稿は、どちらの方法でも送りません。</p>
+    </div>
     <div class="card"><h3>演出（トモリ・レン・リツの動き）</h3>
       ${[['full', 'たっぷり（運んでくる・走ってくる・灯る）'], ['quiet', 'ひかえめ（小さく知らせるだけ）'], ['off', 'なし']].map(([k, v]) => `<label><input type="radio" name="fx" value="${k}" ${k === (window.__TOMORI_FX || 'full') ? 'checked' : ''}> ${v}</label>`).join('')}
     </div>
@@ -599,6 +604,7 @@ async function renderSettings() {
     await db.setKV('yenPerUsd', Number($('#s-yen').value));
     await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
     await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
+    await db.setKV('aiRoute', view.querySelector('input[name=route]:checked').value);
     await db.setKV('voiceName', $('#s-voice').value); await db.setKV('voiceRate', Number($('#s-rate').value)); await db.setKV('voiceLocalOnly', $('#s-voice-local').checked); await initVoice();
     window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX);
     await db.setKV('teacherName', $('#s-teacher').value.trim());

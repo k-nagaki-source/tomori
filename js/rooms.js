@@ -71,6 +71,7 @@ export async function runHint({ theme, viewKeys, silent = false, silentCapYen = 
   const views = VIEWS.filter(([k]) => viewKeys.includes(k));
   const user = `【テーマ】\n${theme}\n\n【探してほしい見方】\n${views.map(([, n, d]) => `・${n}：${d}`).join('\n')}`;
   const res = await ask([{ customId: 'hint-1', system: hintSystem(), user }], { title: '先回りのヒント（ウェブ検索つき）', maxTokens: 3000, book: bk, webSearch: Math.min(8, views.length + 2), silent, silentCapYen });
+  if (res?.results?.[0] && !res.results[0].text.trim()) return null;
   if (!res || res.skipped) return res;
   const r = res.results[0];
   const log = await db.getKV('hintLog', []);

@@ -1,4 +1,6 @@
 // AIの呼び出し口。ここ以外からAIへは送らない。
+// 聞き方は2つ：「Claudeで聞く」（0円。伏せた依頼文をコピーして、先生が自分のClaudeに貼り、答えを貼り戻す）と
+// 「APIで聞く」（少額。アプリの中で完結）。どちらも、先に名前の見張りを通す。査読の部屋ではどちらも使えない。
 // 送る前に必ず：①査読の部屋なら止める ②本名・番号が残っていないか見張る ③金額を見せて、もう一度押してもらう
 import { MODELS, DEFAULT_MODEL, BATCH_DISCOUNT, DEFAULT_YEN_PER_USD, DEFAULT_MONTHLY_CAP_YEN, API_BASE, API_VERSION } from './config.js';
 import { getKV, setKV, put, uid } from './store.js';
@@ -99,6 +101,66 @@ function confirmDialog({ title, rows, preview, canSend, warn, sendLabel }) {
   });
 }
 
+// ---- Claudeで聞く（0円）：伏せた依頼文をコピー → Claudeを開く → 答えを貼り戻す ----
+// 依頼文は長く、論文の中身も入るので、アドレス（URL）には入れない。コピーして貼ってもらう。
+export function buildClaudePrompt(jobs, webSearch) {
+  const web = webSearch ? '\n\n【お願い】ウェブ検索を使って調べてください。使ったページは、題名とURLを必ず書いてください。' : '';
+  if (jobs.length === 1) return `${jobs[0].system || ''}${web}\n\n――――――――\n${jobs[0].user}`.trim();
+  return `${jobs[0].system || ''}${web}\n\n【進め方】下に ${jobs.length} 個の部分があります。部分ごとに、上の形で答えてください。それぞれの答えの前に、必ず1行で「=== 1 ===」のように、その部分の番号を書いてください。\n\n${jobs.map((j, i) => `=== ${i + 1} ===\n${j.user}`).join('\n\n')}`.trim();
+}
+export function splitClaudeAnswer(text, jobs) {
+  const urls = [...new Set((text.match(/https?:\/\/[^\s)）」』<>"]+/g) || []).map(u => u.replace(/[。、．，.,]+$/, '')))].map(url => ({ url, title: url }));
+  if (jobs.length === 1) return [{ customId: jobs[0].customId, text: text.trim(), sources: urls, found: [], searches: 0 }];
+  const out = [];
+  const parts = text.split(/^\s*(?:#+\s*)?[=＝]{2,}\s*([0-9０-９]+)\s*[=＝]{2,}\s*$/m);
+  for (let i = 1; i < parts.length; i += 2) {
+    const n = Number(parts[i].normalize('NFKC')) - 1;
+    if (jobs[n] && parts[i + 1].trim() && !out.some(o => o.customId === jobs[n].customId)) out.push({ customId: jobs[n].customId, text: parts[i + 1].trim() });
+  }
+  if (!out.length) out.push({ customId: jobs[0].customId, text: '（番号の区切りが見つからなかったので、答えをまとめてここに入れました）\n\n' + text.trim() });
+  return out;
+}
+function claudeDialog({ title, jobs, webSearch, apiLabel }) {
+  return new Promise(resolve => {
+    const prompt = buildClaudePrompt(jobs, webSearch);
+    const d = document.createElement('dialog');
+    d.className = 'cost-dialog claude-dialog';
+    d.innerHTML = `
+      <h3>${title} — Claudeで聞く（0円）</h3>
+      <p class="note">ご自分の Claude に聞きます。APIの料金はかかりません（Claude の契約の範囲で使えます）。名前は「学生A」などに伏せてあります。</p>
+      <ol class="claude-steps">
+        <li><button type="button" class="primary" data-a="copy">① 依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>
+        <li>Claude の入力欄に<b>貼り付けて</b>送る（Ctrl+V／長押しでペースト）</li>
+        <li>Claude の答えを<b>ぜんぶコピー</b>して、下に貼る<textarea rows="6" placeholder="ここに Claude の答えを貼り付け"></textarea></li>
+      </ol>
+      <details><summary>送る文章をのぞく（${prompt.length.toLocaleString()}字・名前が「学生A」などになっているか確認）</summary><pre class="preview"></pre></details>
+      <div class="row end">
+        <button type="button" class="ghost" data-a="no">やめる</button>
+        <button type="button" class="ghost" data-a="api">${apiLabel}</button>
+        <button type="button" class="primary" data-a="take" disabled>答えを受け取る</button>
+      </div>`;
+    d.querySelector('.preview').textContent = prompt.slice(0, 6000) + (prompt.length > 6000 ? '\n…（つづきは省略して表示）' : '');
+    const ta = d.querySelector('textarea'), take = d.querySelector('[data-a=take]');
+    ta.oninput = () => take.disabled = !ta.value.trim();
+    document.body.appendChild(d); d.showModal();
+    const done = v => { d.close(); d.remove(); resolve(v); };
+    d.addEventListener('click', async e => {
+      const a = e.target.dataset?.a;
+      if (a === 'copy') {
+        let ok = true;
+        try { await navigator.clipboard.writeText(prompt); } catch { ok = false; }
+        d.querySelector('[data-s=copied]').textContent = ok ? 'コピーしました。開いた Claude に貼り付けてください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
+        if (!ok) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
+        window.open('https://claude.ai/new', '_blank', 'noopener');
+      }
+      if (a === 'no') done(null);
+      if (a === 'api') done('api');
+      if (a === 'take') { assertNotReviewRoom(); done({ mode: 'now', via: 'claude', results: splitClaudeAnswer(ta.value, jobs) }); }
+    });
+    d.addEventListener('cancel', () => { d.remove(); resolve(null); });
+  });
+}
+
 const fmtYen = y => y === 0 ? '0円' : y < 1 ? '1円未満' : `約${Math.round(y).toLocaleString()}円`;
 
 /**
@@ -106,7 +168,7 @@ const fmtYen = y => y === 0 ? '0円' : y < 1 ? '1円未満' : `約${Math.round(y
  * jobs: [{ customId, system, user }]  ※user は匿名化ずみの文章
  * opts: { title, batch, maxTokens, book }
  */
-export async function ask(jobs, { title = 'AIに頼む', batch = false, maxTokens = 2500, book, webSearch = 0, silent = false, silentCapYen = 0 }) {
+export async function ask(jobs, { title = 'AIに頼む', batch = false, maxTokens = 2500, book, webSearch = 0, silent = false, silentCapYen = 0, forceApi = false }) {
   assertNotReviewRoom();
   const s = await settings();
 
@@ -137,6 +199,11 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
     if (practice) return practiceAnswer(jobs, batch);
     if (over || worst > silentCapYen) return { skipped: true, why: over ? '今月の上限額をこえるため' : '1回の上限額をこえるため', worst };
     return runNow(s, jobs, maxTokens, webSearch);
+  }
+  if (!silent && !forceApi && (await getKV('aiRoute', 'claude')) === 'claude') {
+    const r = await claudeDialog({ title, jobs, webSearch, practice, apiLabel: practice ? '練習の見本で試す（0円）' : `APIで聞く（多くて${fmtYen(worst)}）` });
+    if (r !== 'api') return r;
+    if (practice) return practiceAnswer(jobs, false);
   }
   const ok = await confirmDialog({
     title: practice ? `${title}（練習モード：AIには送りません・0円）` : `${title} — 送る前に金額のご確認`,

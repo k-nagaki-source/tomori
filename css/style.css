@@ -336,3 +336,9 @@ p.hint-src { margin: 12px 0 0; }
 .help ul.try label { align-items: flex-start; gap: .5em; }
 .help ul.try input:checked + span { color: var(--mute); text-decoration: line-through; }
 .help details { margin: 6px 0; }
+
+/* v1.9 Claudeで聞く */
+.claude-steps { padding-left: 1.4em; margin: .6em 0; }
+.claude-steps li { margin: .5em 0; }
+.claude-steps textarea { width: 100%; margin-top: .3em; }
+.claude-dialog { width: min(640px, 94vw); }
