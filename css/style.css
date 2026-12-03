@@ -327,3 +327,12 @@ p.hint-src { margin: 12px 0 0; }
 @keyframes lit { 0% { box-shadow: 0 0 0 0 var(--akari-l); background-color: var(--akari-l); } 60% { box-shadow: 0 0 0 10px transparent; } 100% { background-color: transparent; } }
 .hint-mode label { display: block; margin: 4px 0; }
 .hint-new { color: #8a5a1e; font-weight: 600; margin: 12px 0 0; }
+
+/* v1.7 戻る・ヘルプ */
+.back-btn { margin-right: .4em; white-space: nowrap; }
+.help h4 { margin: 14px 0 4px; color: var(--green-d, #4F5D47); }
+.help ul.try { list-style: none; padding: 0; margin: 0; }
+.help ul.try li { padding: 3px 0; }
+.help ul.try label { align-items: flex-start; gap: .5em; }
+.help ul.try input:checked + span { color: var(--mute); text-decoration: line-through; }
+.help details { margin: 6px 0; }

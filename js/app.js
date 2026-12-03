@@ -129,7 +129,7 @@ async function renderDesk() {
           ? `<details class="lane lane-done"><summary><span class="dot st-${st}"></span>${STATUS[st]}（${list.length}）</summary>${cards}</details>`
           : `<section class="lane"><h3><span class="dot st-${st}"></span>${STATUS[st]} <small>${list.length}</small></h3>${cards || '<p class="lane-empty">なし</p>'}</section>`;
       }).join('')}</div>`
-      : `<div class="empty">${owlSVG({ size: 70, mood: 'sleepy' })}<p>まだ論文はありません。左から入れてみてください。</p></div>`}
+      : `<div class="empty">${owlSVG({ size: 70, mood: 'sleepy' })}<p>まだ論文はありません。左から入れてみてください。</p><a class="small" href="#help">🎒 練習セットで試してみる</a></div>`}
     </div>
   </section>`;
 
@@ -596,9 +596,11 @@ function downloadText(name, text) {
 async function route() {
   stopSpeak();
   const h = location.hash || '#desk';
+  $('#back-btn').hidden = h === '#desk';
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', h.startsWith(a.getAttribute('href'))));
   if (h.startsWith('#paper/')) return renderPaper(h.slice(7));
   if (h === '#review') return renderReviewRoom();
+  if (h === '#help') return (await import('./help.js')).renderHelp(view);
   if (h === '#rooms') return renderRooms(view);
   if (h.startsWith('#room/')) return renderRoom(view, h.slice(6));
   if (h === '#grow') return renderGrow();
@@ -618,6 +620,7 @@ async function boot() {
   await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {}));
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
   window.addEventListener('hashchange', route);
+  $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
   await route();
   refreshUsage();
   checkBatches(false);

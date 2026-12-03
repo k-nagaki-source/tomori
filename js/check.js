@@ -24,6 +24,7 @@ export function mechanicalCheck(text) {
   const lines = text.split(/\r?\n/);
   const add = (kind, line, hint, snippet) => out.push({ kind, line, hint, snippet: (snippet || '').slice(0, 60) });
 
+  const refStart = lines.findIndex(l => /^\s*(引用文献|参考文献|文献|References)\s*$/.test(l)); // 文献リストの中は、文の長さを見ない
   lines.forEach((ln, i) => {
     const n = i + 1;
     if (/[。、]{2,}|[，．]{2,}/.test(ln)) add('句読点', n, '句読点が重なっています', ln);
@@ -32,7 +33,7 @@ export function mechanicalCheck(text) {
     if (/[0-9]/.test(ln) && /[０-９]/.test(ln)) add('体裁', n, '数字の全角と半角が同じ行に混ざっています', ln);
     if (/、/.test(ln) && /，/.test(ln)) add('体裁', n, '「、」と「，」が混ざっています', ln);
     if (/(\S)\1{2,}/.test(ln.replace(/[ー─…・.\-=＝*＊　 0-9０-９]/g, ''))) add('誤字?', n, '同じ文字が3つ以上続いています', ln);
-    for (const s of ln.split(/(?<=。)/)) if (s.length > 140) add('読みやすさ', n, `一文が${s.length}字あります（目安120字）`, s);
+    if (refStart < 0 || i < refStart) for (const s of ln.split(/(?<=。)/)) if (s.length > 140) add('読みやすさ', n, `一文が${s.length}字あります（目安120字）`, s);
     const open = (ln.match(/[（(]/g) || []).length, close = (ln.match(/[）)]/g) || []).length;
     if (open !== close) add('体裁', n, '括弧の開き・閉じの数が合いません', ln);
     const ko = (ln.match(/「/g) || []).length, kc = (ln.match(/」/g) || []).length;
@@ -53,7 +54,8 @@ export function citationCheck(text) {
   const out = [];
   const idx = text.search(/^\s*(引用文献|参考文献|文献|References)\s*$/m);
   if (idx < 0) { out.push({ kind: '引用', line: 0, hint: '文献リスト（引用文献・参考文献）の見出しが見つかりません', snippet: '' }); return out; }
-  const body = text.slice(0, idx), refs = text.slice(idx);
+  // 「Lorig & Holman (2003)」のような2人の著者は、1人目の名前で照らす
+  const body = text.slice(0, idx).replace(/([A-Z][A-Za-z\-]+)\s*(?:&|＆|and)\s*[A-Z][A-Za-z\-]+/g, '$1'), refs = text.slice(idx);
   const key = (a, y) => `${a.replace(/\s|ら|他|et al\.?/g, '')}|${y}`;
   const cited = new Map();
   const re = /([一-鿿゠-ヿA-Z][一-鿿゠-ヿa-zA-Z\-]{0,15})(?:ら|他|\s?et al\.?)?\s?[（(,，、]\s?((?:19|20)\d{2}[a-z]?)/g;

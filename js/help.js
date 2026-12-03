@@ -1,0 +1,110 @@
+// ヘルプ：使い方・練習セット・試すことリスト・気づいたことメモ（すべて端末の中だけ）
+import * as db from './store.js';
+import { owlSVG, cheer } from './owl.js';
+import { loadPractice, removePractice, practiceLoaded, PLANTED, PRACTICE_FILES } from './practice.js';
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// 画面ごとの使い方
+const GUIDE = [
+  ['今日の机', '#desk', ['論文を入れる：ファイル・貼り付け・写真・声の4つの入れ方があります。', '「今すぐ見る」はその場で、「やっといて」は裏でまとめて（半額）読みます。', '入れる前に「名前の鍵」が出て、本名を「学生A」などに置き換えます。', '査読の締め切りが3日以内になると、上に🔔が出ます。']],
+  ['論文の部屋', '#desk', ['机の論文カードを押すと開きます。左が論文、まん中がコメント下書き・機械チェック・カルテ、右が調べ物の窓です。', '「▶ 論文ラジオ」「▶ 要点ラジオ」で、コメントを声で聞けます。', 'カルテに指摘を書くと、「学生に見せられる版」（印刷・PDF）を作れます。', '右の窓で、文献が本当にあるか・出典のない数字・関連しそうな論文を確かめられます。', '本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。']],
+  ['部屋', '#rooms', ['先回りのヒント：テーマを書くと、ウェブからいろいろな見方の気づきを出典つきで持ってきます（有料・金額を先に表示）。', '調べ物の窓：論文を入れなくても、本文と文献を貼って確かめられます。', '科研費の部屋：材料を書くと、見出しごとのたたき台を作ります。様式（種目・年度）は自分で更新できます。', '成長ノート・用語辞書・尺度づくり・倫理審査と同意・英訳・新着論文の部屋があります（「見本」と出る部屋は、画面と動きだけの試作です）。']],
+  ['査読の部屋', '#review', ['ここで書いたものはAIにもインターネットにも送りません。', '締め切りの一覧、研究の型ごとの観点チェックリスト、言い回し集（日本語・英語）があります。', 'メモを書いて「報告書の形に整える」を押すと、並べ直すだけの報告書ができます。']],
+  ['アプリを育てる', '#grow', ['「こうなったらいいな」を書きためておく場所です。']],
+  ['控え・修理', '#backup', ['毎日1回、自動で控えをとります。「この時点に戻す」で元に戻せます。', '画面がおかしいときは「🔧 修理する」。データはそのままです。']],
+  ['設定', '#settings', ['AIのキー・月の上限額・呼び名・名前の鍵帳・オープニング・演出の強さを変えられます。', 'AIのキーを入れないあいだは「練習モード」で、AIには何も送らず、見本の答えが返ります（0円）。']],
+];
+
+// 試すことリスト（上から順にやると、全部の機能を1回ずつ通れます）
+const TRY = [
+  ['はじめに', [['p0', '下の「練習セットを入れる」を押す'], ['p1', '今日の机に、論文カードが2枚と🔔のお知らせが出ているのを見る']]],
+  ['論文の部屋（卒論・青葉さん）', [
+    ['a1', '論文カードを開き、コメント下書きを読む。「▶ 論文ラジオ」「▶ 要点ラジオ」を鳴らして止める'],
+    ['a2', '「機械チェック」タブで、句読点・文体・引用の食い違いが出ているのを見る'],
+    ['a3', '本文の点線の言葉（例：セルフマネジメント）を長押し／クリックして意味を出す'],
+    ['a4', '右の窓の「文献をまとめて確かめる」を押す（Lorig は「確認できた」、架空の文献は「未確認」になる）'],
+    ['a5', '「出典が書かれていない数字」のリンク（e-Stat など）を1つ開く'],
+    ['a6', '「章ごとの関連しそうな論文」で「探す」を押す'],
+    ['a7', 'カルテで「よく書く言葉」のボタンを押して入れ、「カルテに書く」（書いた行が灯る）'],
+    ['a8', '「学生に見せられる版をつくる」→ 言い方を切りかえる →「印刷・PDFにする」'],
+    ['a9', '状態を「済」にする（レンとリツが走る）'],
+  ]],
+  ['論文の部屋（修論・桐谷さん）', [
+    ['b1', '論文を開き、「内容へのコメント下書きを頼む」を押す（金額の確認 → 練習で試す → トモリが飛んでくる）'],
+    ['b2', '「💡 この論文で先回りのヒント」を押し、ヒントを探してもらう（手紙が届く）'],
+  ]],
+  ['論文を自分で入れる', [
+    ['c1', '下の「練習用ファイルを保存」でファイルを保存し、今日の机の「ファイル」から入れる（名前の鍵の画面が出る）'],
+    ['c2', '「貼り付け」「写真」「声」のタブをひととおり開いてみる'],
+    ['c3', '「やっといて」で入れ、あとで「やっといての結果を受け取る」を押す'],
+  ]],
+  ['部屋', [
+    ['d1', '先回りのヒント：「📮 自動で届けてもらう」で 切／聞いてから／おまかせ を切りかえてみる'],
+    ['d2', '科研費の部屋：材料が入っているので「クロちゃんにたたき台を頼む」。「📄 様式」で種目と年度を変えてみる'],
+    ['d3', '調べ物の窓・用語辞書・成長ノートを開く'],
+    ['d4', '尺度づくり・倫理審査と同意の部屋で、日付をカレンダーで選ぶ'],
+  ]],
+  ['査読の部屋', [
+    ['e1', '締め切りを1件足す（日付はカレンダーと「1週間後」ボタン）'],
+    ['e2', '観点チェックリストの「メモへ」、言い回し集のボタンを押す'],
+    ['e3', '「報告書の形に整える」→ コピー'],
+  ]],
+  ['仕上げ', [
+    ['f1', '設定で「演出」を ひかえめ／なし に変えて、動きのちがいを見る'],
+    ['f2', '控え・修理で「いま控えをとる」'],
+    ['f3', 'スマホの幅でも開いてみる'],
+    ['f4', '下の「練習セットを片づける」を押す'],
+  ]],
+];
+
+export async function renderHelp(view) {
+  window.__TOMORI_ROOM = 'help';
+  const loaded = await practiceLoaded();
+  const ticks = await db.getKV('helpTicks', {});
+  const notes = await db.getKV('helpNotes', '');
+  const all = TRY.flatMap(([, xs]) => xs), doneN = all.filter(([k]) => ticks[k]).length;
+  view.innerHTML = `<section class="narrow help">
+    <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>ヘルプ</h2><p class="note">使い方と、練習のための道具です。ここにあるものは、すべて端末の中だけで動きます。</p></div></div>
+
+    <div class="card"><h3>🎒 練習セット</h3>
+      <p>架空の卒論と修士論文、カルテ、査読の締め切り、科研費の材料をまとめて入れます。人の名前・学会誌・数字はすべて作りものです。いまのデータは消えません（先に控えをとります）。</p>
+      <div class="row"><button type="button" id="pr-load" class="primary" ${loaded ? 'disabled' : ''}>${loaded ? '練習セットは入っています' : '練習セットを入れる'}</button>
+        <button type="button" id="pr-remove" class="ghost" ${loaded ? '' : 'disabled'}>練習セットを片づける</button>
+        <button type="button" id="pr-files">練習用ファイルを保存（2つ）</button></div>
+      <details><summary class="note">わざと仕込んである「まちがい」の一覧（答え合わせ用）</summary>
+        <ul>${PLANTED.map(([k, v]) => `<li><b>${k}</b>：${v}</li>`).join('')}</ul></details>
+    </div>
+
+    <div class="card"><h3>☑ 試すことリスト <small class="note" id="try-n">${doneN} / ${all.length}</small></h3>
+      <p class="note">上から順にやると、全部の機能を1回ずつ通れます。チェックは端末に残ります。</p>
+      ${TRY.map(([h, xs]) => `<h4>${h}</h4><ul class="try">${xs.map(([k, t]) => `<li><label class="row"><input type="checkbox" data-try="${k}" ${ticks[k] ? 'checked' : ''}> <span>${t}</span></label></li>`).join('')}</ul>`).join('')}
+      <div class="row end"><button type="button" class="ghost small" id="try-reset">チェックを全部はずす</button></div>
+    </div>
+
+    <div class="card"><h3>📝 気づいたことメモ</h3>
+      <p class="note">試していて気になったこと・直したいことを書きためてください。「コピー」して、そのままクロちゃんに渡せます。</p>
+      <textarea id="help-notes" rows="6" placeholder="例：論文の部屋の「戻る」が分かりにくい／ラジオの声が速い">${esc(notes)}</textarea>
+      <div class="row end"><button type="button" id="notes-copy">コピー</button></div>
+    </div>
+
+    <div class="card"><h3>📖 画面ごとの使い方</h3>
+      ${GUIDE.map(([h, href, xs]) => `<details><summary><b>${h}</b></summary><ul>${xs.map(x => `<li>${x}</li>`).join('')}</ul><a class="small" href="${href}">${h === '論文の部屋' ? '今日の机から開く' : 'この画面を開く'}</a></details>`).join('')}
+      <details><summary><b>戻りたいとき</b></summary><ul><li>左上の「← 戻る」で、ひとつ前の画面に戻れます。</li><li>左上のトモリを押すと、いつでも今日の机に戻れます。</li><li>データを前の状態に戻したいときは、「控え・修理」の「この時点に戻す」。</li></ul></details>
+      <details><summary><b>お金がかかるのは、どこ？</b></summary><ul><li>AIに頼むとき（コメント下書き・科研費のたたき台・先回りのヒント）だけです。毎回、送る前に金額をお見せします。</li><li>機械チェック、名前の鍵、文献の確かめ（Crossref）、関連論文さがし（OpenAlex）、査読の部屋は0円です。</li><li>AIのキーを入れていないあいだは練習モードで、すべて0円です。</li></ul></details>
+    </div>
+  </section>`;
+
+  const $ = s => view.querySelector(s);
+  $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
+  $('#pr-remove').onclick = async () => { if (!confirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };
+  $('#pr-files').onclick = () => PRACTICE_FILES.forEach(([name, text], i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, i * 600));
+  view.querySelectorAll('[data-try]').forEach(c => c.onchange = async () => {
+    ticks[c.dataset.try] = c.checked; await db.setKV('helpTicks', ticks);
+    const n = all.filter(([k]) => ticks[k]).length; $('#try-n').textContent = `${n} / ${all.length}`;
+    if (n === all.length && c.checked) cheer('ぜんぶ試せました。おつかれさまでした');
+  });
+  $('#try-reset').onclick = async () => { await db.setKV('helpTicks', {}); renderHelp(view); };
+  $('#help-notes').oninput = e => db.setKV('helpNotes', e.target.value);
+  $('#notes-copy').onclick = () => navigator.clipboard.writeText($('#help-notes').value).catch(() => {});
+}
