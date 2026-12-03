@@ -304,7 +304,7 @@ async function renderPaper(id) {
       <p class="note">裏取りの手がかりを、開いたときに端末の中で自動で集めています。確かめられないものは、必ず「未確認」と表示します。</p>
       <div id="fact"></div>
       <p class="note">本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。</p>
-      <div class="row"><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 成長ノート</a></div>
+      <div class="row"><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 成長ノート</a><button type="button" class="small" id="to-hint">💡 この論文で先回りのヒント</button></div>
     </section>
   </div>`;
 
@@ -339,11 +339,23 @@ async function renderPaper(id) {
     const d = document.createElement('dialog'); d.className = 'name-dialog';
     const soft = [`${show(b, p.alias)} さんへ`, '', 'ここまでよく取り組みましたね。読ませてもらって、次に進むためのポイントをまとめました。', '', '■ 見直してほしいところ', ...list.map((k, i) => `${i + 1}. ${show(b, k.what)}`), '', '■ 次にやること（ひとつずつで大丈夫です）', ...list.filter(k => k.next).map((k, i) => `${i + 1}. ${show(b, k.next)}`), '', 'わからないところは、いつでも聞きにきてください。'].join('\n');
     d.innerHTML = `<h3>学生に見せられる版</h3><p class="note">「学生に見せる」にした、先生の指摘だけを並べています。クロちゃんの下書きは入りません。言い方を選べます（端末の中で整えるだけで、AIには送りません）。</p>
-      <div class="row"><label class="row"><input type="radio" name="tone" value="plain" checked> そのまま</label><label class="row"><input type="radio" name="tone" value="soft"> やわらかく</label></div><pre class="report"></pre><div class="row end"><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
+      <div class="row"><label class="row"><input type="radio" name="tone" value="plain" checked> そのまま</label><label class="row"><input type="radio" name="tone" value="soft"> やわらかく</label></div><pre class="report"></pre><div class="row end"><button data-a="print">印刷・PDFにする</button><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
     let cur = text; d.querySelector('pre').textContent = cur;
     d.querySelectorAll('[name=tone]').forEach(r => r.onchange = () => { cur = r.value === 'soft' ? soft : text; d.querySelector('pre').textContent = cur; });
     document.body.appendChild(d); d.showModal();
-    d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') navigator.clipboard.writeText(cur); if (a === 'close') { d.close(); d.remove(); } };
+    d.onclick = e => { const a = e.target.dataset?.a; if (a === 'copy') navigator.clipboard.writeText(cur);
+      if (a === 'print') { // 端末の中で1枚に整えて、印刷の画面を開く（「PDFに保存」を選べばPDFになる）
+        const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0'; document.body.appendChild(f);
+        const [head, ...rest] = cur.split('\n');
+        f.srcdoc = `<!doctype html><meta charset="utf-8"><title>${esc(head)}</title><style>@page{size:A4;margin:22mm}body{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;color:#2E2B28;line-height:1.9;font-size:11.5pt}h1{font-size:15pt;border-bottom:2px solid #7A8B6F;padding-bottom:6px}pre{white-space:pre-wrap;font:inherit}</style><h1>${esc(head)}</h1><pre>${esc(rest.join('\n').trim())}</pre>`;
+        f.onload = () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); };
+      } if (a === 'close') { d.close(); d.remove(); } };
+  };
+  $('#to-hint').onclick = async () => {
+    const { keywords } = await import('./factcheck.js');
+    const body = p.chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title)).map(c => c.text).join('\n');
+    await db.setKV('hintSeed', `${p.title ? p.title + '（' + (p.mode === 'grad' ? '院生' : '卒論') + '）\n' : ''}手がかりの言葉：${keywords(body, 8)}`);
+    location.hash = '#room/hint';
   };
   markTerms($('.paper-text'));
   renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b) });

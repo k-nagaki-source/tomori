@@ -13,6 +13,9 @@ export async function settings() {
   };
 }
 
+// ウェブ検索は1回 0.01ドル（1,000回で10ドル）＋検索結果のぶんの入力トークン。2026-12-03 に公式の料金表で確認。
+export const SEARCH_USD = 0.01;
+const SEARCH_TOK = 6000; // 検索1回で増える入力の見込み（概算・多め）
 const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
 
 export async function monthUsage() {
@@ -20,9 +23,9 @@ export async function monthUsage() {
   return u[monthKey()] || { yen: 0, calls: 0, inTok: 0, outTok: 0 };
 }
 
-async function recordUsage(inTok, outTok, batch, note) {
+async function recordUsage(inTok, outTok, batch, note, searches = 0) {
   const s = await settings();
-  const yen = yenOf(s.model, inTok, outTok, batch, s.yen);
+  const yen = yenOf(s.model, inTok, outTok, batch, s.yen) + searches * SEARCH_USD * s.yen;
   const u = await getKV('usage', {});
   const k = monthKey();
   const m = u[k] || { yen: 0, calls: 0, inTok: 0, outTok: 0 };
@@ -98,7 +101,7 @@ const fmtYen = y => y === 0 ? '0円' : y < 1 ? '1円未満' : `約${Math.round(y
  * jobs: [{ customId, system, user }]  ※user は匿名化ずみの文章
  * opts: { title, batch, maxTokens, book }
  */
-export async function ask(jobs, { title = 'AIに頼む', batch = false, maxTokens = 2500, book }) {
+export async function ask(jobs, { title = 'AIに頼む', batch = false, maxTokens = 2500, book, webSearch = 0 }) {
   assertNotReviewRoom();
   const s = await settings();
 
@@ -113,10 +116,12 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
   let inTok = 0;
   const approx = true;
   for (const j of jobs) inTok += await estimateTokens(j.system, j.user);
+  const sYen = webSearch * jobs.length * SEARCH_USD * s.yen;
+  const sTok = webSearch * jobs.length * SEARCH_TOK;
   const outExpect = Math.round(maxTokens * 0.6) * jobs.length;
   const outMax = maxTokens * jobs.length;
-  const expect = yenOf(s.model, inTok, outExpect, batch, s.yen);
-  const worst = yenOf(s.model, inTok, outMax, batch, s.yen);
+  const expect = yenOf(s.model, inTok + sTok / 2, outExpect, batch, s.yen) + sYen / 2;
+  const worst = yenOf(s.model, inTok + sTok, outMax, batch, s.yen) + sYen;
   const used = (await monthUsage()).yen;
   const over = s.apiKey && used + worst > s.cap;
   const practice = !s.apiKey;
@@ -127,6 +132,7 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
       ['頼み方', batch ? 'やっといて（まとめて処理・半額・多くは1時間以内、最長24時間）' : '今すぐ'],
       ['AIのモデル', (MODELS[s.model] || {}).label || s.model],
       ['送る量', `${jobs.length}件・${inTok.toLocaleString()}トークン${approx ? '（概算）' : ''}`],
+      ...(webSearch ? [['ウェブ検索', practice ? '練習では検索しません' : `多くて${webSearch}回（1回 約${(SEARCH_USD * s.yen).toFixed(1)}円＋読んだ結果のぶん。金額は概算です）`]] : []),
       ['かかる見込み', practice ? '0円（練習）' : `<b>${fmtYen(expect)}</b>`],
       ['多くても', practice ? '0円（練習）' : fmtYen(worst)],
       ['今月の合計', practice ? '—' : `${fmtYen(used)} → 送ると多くても ${fmtYen(used + worst)}（上限 ${s.cap.toLocaleString()}円）`],
@@ -139,22 +145,39 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
   if (!ok) return null;
 
   if (practice) return practiceAnswer(jobs, batch);
-  return batch ? createBatch(s, jobs, maxTokens) : runNow(s, jobs, maxTokens);
+  return batch ? createBatch(s, jobs, maxTokens) : runNow(s, jobs, maxTokens, webSearch);
 }
 
-async function runNow(s, jobs, maxTokens) {
+async function runNow(s, jobs, maxTokens, webSearch = 0) {
   const results = [];
   for (const j of jobs) {
     assertNotReviewRoom();
-    const r = await fetch(`${API_BASE}/v1/messages`, {
-      method: 'POST', headers: headers(s.apiKey),
-      body: JSON.stringify({ model: s.model, max_tokens: maxTokens, system: j.system, messages: [{ role: 'user', content: j.user }] }),
-    });
-    const data = await r.json();
-    if (!r.ok) throw new Error(data?.error?.message || `AIの呼び出しに失敗しました（${r.status}）`);
-    await recordUsage(data.usage.input_tokens, data.usage.output_tokens, false, j.customId);
-    await calibrate((j.system || '').length + j.user.length, data.usage.input_tokens);
-    results.push({ customId: j.customId, text: data.content.map(c => c.text || '').join('') });
+    const messages = [{ role: 'user', content: j.user }];
+    const body = { model: s.model, max_tokens: maxTokens, system: j.system, messages };
+    if (webSearch) body.tools = [{ type: 'web_search_20260209', name: 'web_search', max_uses: webSearch }];
+    let content = [], inTok = 0, outTok = 0, searches = 0, first = null;
+    for (let turn = 0; turn < 4; turn++) { // 検索が長引いて一時停止（pause_turn）したら、そのまま続きを頼む
+      const r = await fetch(`${API_BASE}/v1/messages`, { method: 'POST', headers: headers(s.apiKey), body: JSON.stringify(body) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data?.error?.message || `AIの呼び出しに失敗しました（${r.status}）`);
+      first ??= data.usage.input_tokens;
+      inTok += data.usage.input_tokens; outTok += data.usage.output_tokens;
+      searches += data.usage.server_tool_use?.web_search_requests || 0;
+      content = data.content;
+      if (data.stop_reason === 'refusal') throw new Error('AIがこの内容には答えられないと判断しました。言葉を変えて試してください。');
+      if (data.stop_reason !== 'pause_turn') break;
+      body.messages = [...messages, { role: 'assistant', content: data.content }];
+    }
+    await recordUsage(inTok, outTok, false, j.customId, searches);
+    if (!webSearch) await calibrate((j.system || '').length + j.user.length, first);
+    // 出典：AIが実際に引いたページ（citations）と、検索で見つけたページ
+    const cited = new Map(), found = new Map();
+    for (const c of content) {
+      for (const ci of c.citations || []) if (ci.url) cited.set(ci.url, ci.title || ci.url);
+      if (c.type === 'web_search_tool_result' && Array.isArray(c.content)) for (const w of c.content) if (w.url) found.set(w.url, w.title || w.url);
+    }
+    const text = content.map(c => c.type === 'text' ? c.text + ((c.citations || []).filter(x => x.url).length ? ` [${[...new Set(c.citations.filter(x => x.url).map(x => [...cited.keys()].indexOf(x.url) + 1))].join(',')}]` : '') : '').join('');
+    results.push({ customId: j.customId, text, sources: [...cited].map(([url, title]) => ({ url, title })), found: [...found].filter(([u]) => !cited.has(u)).map(([url, title]) => ({ url, title })), searches });
   }
   return { mode: 'now', results };
 }
@@ -195,6 +218,11 @@ function practiceAnswer(jobs, batch) {
     const sec = h => `## ${h}\n- 骨組み：いまの課題 → まだ分かっていないこと → この研究で確かめること\n- 書き出しの例：「地域で暮らす人が、自分の力で暮らしを整えていくためには、」\n- 先生への問い：これまでの研究で、いちばん手ごたえがあった結果は何でしたか？\n- 根拠が要るところ：〔数字：未確認〕対象となる人の数／〔文献：未確認〕先行研究の到達点`;
     const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));
     return { mode: 'now', results: [{ customId: jobs[0].customId, text: '【練習の見本です。本物のAIの答えではありません】\n\n' + heads.map(sec).join('\n\n') }] };
+  }
+  if (jobs[0]?.customId?.startsWith('hint')) {
+    const views = (jobs[0].user.match(/^・.+$/gm) || []).map(x => x.slice(1).split('：')[0]);
+    const text = '【練習の見本です。本物のAIの答えでも、本当の検索結果でもありません】\n\n' + views.map(v => `## ${v}\n- 見つけたこと：（ここに、検索で見つけたことが出典つきで1〜2文入ります）[1]\n- 役に立ちそうな理由：テーマとのつながりを一言で。\n- 先生への問い：この見方を入れると、研究の問いはどう変わりそうですか？`).join('\n\n');
+    return { mode: 'now', results: [{ customId: jobs[0].customId, text, sources: [{ url: 'https://example.com/', title: '（見本）出典のページがここに並びます' }], found: [], searches: 0 }] };
   }
   const results = jobs.map(j => ({
     customId: j.customId,

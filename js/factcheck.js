@@ -142,7 +142,7 @@ export function renderFactPane(el, p, show, opts = {}) {
       <ul class="fc-list">${nums.map(n => { const s = show(n.text); const k = keywords(s); return `<li>${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small><div class="fc-links">${linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div></li>`; }).join('')}</ul>` : '<p class="note">見つかりませんでした。</p>'}
     </details>
     <details class="fc"><summary><b>📖 章ごとの関連しそうな論文</b></summary>
-      <p class="note">章の中の言葉（4つほど）だけを、公開の論文データベース OpenAlex で探します。本文は送りません。AIではなく0円です。出てきた論文は<b>読んで確かめるまで「未確認」</b>です。学生に「読んでみたら？」と渡す手がかりにどうぞ。</p>
+      <p class="note">章の中の言葉（4つほど）だけを、公開の論文データベース OpenAlex で探します。本文は送りません。AIではなく0円です。出てきた論文は<b>読んで確かめるまで「未確認」</b>です。学生に「読んでみたら？」と渡す手がかりにどうぞ。大学の図書館で契約があれば、<a href="https://search.jamas.or.jp/" target="_blank" rel="noopener">医中誌Web</a>（国内の医学・看護）や <a href="https://www.medicalonline.jp/" target="_blank" rel="noopener">メディカルオンライン</a>（本文）も使えます（有料・ログインが要ります）。</p>
       <ul class="fc-list fc-rel">${body.map((c, i) => { const k = keywords(show(c.text), 4); return `<li data-ch="${i}"><b>${esc(c.title)}</b><br><small class="note">探す言葉：<input class="fc-kw" value="${esc(k)}"></small> <button type="button" class="small fc-rel-go">探す</button><div class="fc-links">${linkRow(k, ['cinii', 'jstage'])}</div><div class="fc-rel-out"></div></li>`; }).join('')}</ul>
     </details>`;
   el.querySelectorAll('.fc-rel-go').forEach(b => b.onclick = async () => {

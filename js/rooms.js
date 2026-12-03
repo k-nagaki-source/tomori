@@ -12,6 +12,7 @@ const SAMPLE = '<span class="sample">見本</span>';
 const proto = text => `<p class="proto">🛠 試作：${text}</p>`;
 
 export const ROOMS = [
+  { id: 'hint', icon: '💡', name: '先回りのヒント', stage: '第二弾', line: '世界中のウェブから、いろいろな見方の気づきを出典つきで' },
   { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '第二弾', line: '文献が本当にあるか、数字の出どころを確かめる' },
   { id: 'terms', icon: '📖', name: '専門用語辞書', stage: '第二弾', line: '論文の中の言葉を長押しで、意味・英語・使い方' },
   { id: 'growth', icon: '🌱', name: '学生の成長ノート', stage: '第二弾', line: '学生ごとに、指摘と変化を並べて見る' },
@@ -37,7 +38,67 @@ export async function renderRoom(view, id) {
   if (!r) { location.hash = '#rooms'; return; }
   view.innerHTML = `<section class="narrow room"><a href="#rooms" class="back">← 部屋の一覧</a><h2>${r.icon} ${r.name} <em class="stage">${r.stage}</em></h2><div id="room-body"></div></section>`;
   const body = $('#room-body', view);
-  await ({ lookup, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
+  await ({ hint, lookup, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
+}
+
+// ---------- 先回りのヒント（ウェブ検索つき。答えではなく、気づきと問いを渡す） ----------
+const VIEWS = [
+  ['tonari', '隣の分野', '心理学・社会学・経済学・デザインなど、ほかの分野での似た取り組みや考え方'],
+  ['kaigai', '海外の動き', '海外の研究・実践・ガイドラインの新しい動き'],
+  ['seido', '制度・政策・統計', '国や自治体の制度、白書、公的な統計'],
+  ['koe', '当事者・現場の声', '当事者団体、支援の現場、家族の発信'],
+  ['houhou', '方法の工夫', '測り方、調査や介入のやり方、使える道具の工夫'],
+  ['hantai', '反対の見方・落とし穴', '批判、うまくいかなかった例、気をつける点'],
+];
+function hintSystem() {
+  return `あなたは「Tomori」。看護学の研究者と学生のそばで、足元を照らす読み手です。ウェブ検索を使い、頼まれた「見方」ごとに、テーマに役立ちそうな気づきを探します。
+大切にすること：答えや論文の文章を渡すのではなく、本人が考えを広げるための気づきと問いを渡す。
+厳守：
+- 検索で実際に見つけたことだけを書く。見つけたページに書かれていないことを足さない。数字は出典のページにあるものだけ。
+- 見つからなかった見方は「見つかりませんでした」と正直に書く。
+- 個人のブログなどより、公的機関・学会・査読のある論文・当事者団体の公式ページを優先する。
+- 論文の本文や申請書の文章は書かない。
+出力：見方ごとに「## 見方の名前」の見出しを置き、その下に2つまで、次の形で書く。
+- 見つけたこと：（1〜2文。出典つき）
+- 役に立ちそうな理由：（テーマとのつながりを1文）
+- 先生への問い：（考えを広げる問いを1つ）
+最後に「## いちばん意外だったこと」を1つだけ、2文以内で。`;
+}
+async function hint(el) {
+  const { ask } = await import('./ai.js');
+  const { mask } = await import('./anon.js');
+  const bk = await db.getKV('nameBook', { entries: [] });
+  const seed = await db.getKV('hintSeed', '');
+  const log = await db.getKV('hintLog', []);
+  const on = await db.getKV('hintViews', VIEWS.map(v => v[0]));
+  const mdLite = t => esc(t).replace(/^## (.+)$/gm, '<h4>$1</h4>').replace(/\[(\d+(?:,\d+)*)\]/g, '<sup>[$1]</sup>').replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
+  const card = h => `<div class="card hint-card"><small class="note">${new Date(h.at).toLocaleString('ja-JP')}　テーマ：${esc(unmask(h.theme, bk)).slice(0, 60)}${h.searches ? `　検索${h.searches}回` : ''}</small>
+    <div class="hint-body">${mdLite(unmask(h.text, bk))}</div>
+    ${h.sources.length ? `<p class="hint-src"><b>出典（<span class="fc-st unk">未確認</span> リンク先を読んで確かめてから使ってください）</b></p><ol class="hint-src">${h.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title).slice(0, 90)}</a></li>`).join('')}</ol>` : '<p class="note">出典のリンクがついていません。この回の内容は、手がかりとしてだけ見てください。</p>'}
+    ${h.found?.length ? `<details><summary class="note">ほかに検索で見つかったページ ${h.found.length}件</summary><ul class="hint-src">${h.found.slice(0, 15).map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title).slice(0, 90)}</a></li>`).join('')}</ul></details>` : ''}</div>`;
+  el.innerHTML = `<p class="note">テーマを書くと、クロちゃんが世界中のウェブを検索して、<b>いろいろな見方からの気づきと問い</b>を出典つきで持ってきます。論文データベースだけでは出会いにくい、制度・海外・当事者の声・ほかの分野の話も探します。答えではなく、考えを広げる手がかりです。</p>
+    <div class="card">
+      <label>テーマ・いま考えていること<textarea id="hi-theme" rows="3" placeholder="例：地域で暮らす精神障害のある人のセルフマネジメントを、ウェルビーイングの考え方で支えるプログラム">${esc(unmask(seed, bk))}</textarea></label>
+      <div class="hint-views">${VIEWS.map(([k, n, d]) => `<label class="row" title="${d}"><input type="checkbox" data-view="${k}" ${on.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+      <div class="row end"><button class="primary" id="hi-go" type="button">ヒントを探してもらう</button></div>
+      <p class="note">送るのはこの欄の文だけです（名前の鍵を通します）。論文の本文は送りません。検索は有料なので、送る前に金額をお見せします。査読の原稿のことは、ここに書かないでください。</p>
+    </div>
+    <div id="hi-out">${log.map(card).join('') || '<p class="note">まだありません。</p>'}</div>`;
+  el.querySelectorAll('[data-view]').forEach(c => c.onchange = () => db.setKV('hintViews', [...el.querySelectorAll('[data-view]:checked')].map(x => x.dataset.view)));
+  $('#hi-go', el).onclick = async () => {
+    const theme = mask($('#hi-theme', el).value.trim(), bk);
+    const views = VIEWS.filter(([k]) => el.querySelector(`[data-view="${k}"]`).checked);
+    if (!theme) { alert('テーマを書いてください。'); return; }
+    if (!views.length) { alert('見方を1つ以上選んでください。'); return; }
+    await db.setKV('hintSeed', theme);
+    const user = `【テーマ】\n${theme}\n\n【探してほしい見方】\n${views.map(([, n, d]) => `・${n}：${d}`).join('\n')}`;
+    const btn = $('#hi-go', el); btn.disabled = true; btn.textContent = '探しています…（1〜2分かかることがあります）';
+    try {
+      const res = await ask([{ customId: 'hint-1', system: hintSystem(), user }], { title: '先回りのヒント（ウェブ検索つき）', maxTokens: 3000, book: bk, webSearch: Math.min(8, views.length + 2) });
+      if (res) { const r = res.results[0]; log.unshift({ at: new Date().toISOString(), theme, text: r.text, sources: r.sources || [], found: r.found || [], searches: r.searches || 0 }); await db.setKV('hintLog', log.slice(0, 10)); }
+    } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    hint(el);
+  };
 }
 
 // ---------- 調べ物の窓 ----------
