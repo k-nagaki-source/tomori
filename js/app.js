@@ -107,6 +107,16 @@ async function renderDesk() {
   const s0 = await aiSettings(), mu = await monthUsage();
   const route0 = s0.apiKey ? await db.getKV('aiRoute', 'claude') : 'claude';
   const greet = deskGreeting(papers);
+  // 同じ人の稿は、いちばん新しい1枚だけを並べる（前の稿は、下にまとめておく）
+  const namedP = p => p.alias && !/未登録/.test(p.alias);
+  const byAlias = new Map(); for (const p of papers) if (namedP(p)) { if (!byAlias.has(p.alias)) byAlias.set(p.alias, []); byAlias.get(p.alias).push(p); }
+  const olderIds = new Set([...byAlias.values()].flatMap(l => l.slice(1).map(p => p.id)));
+  const front = papers.filter(p => !olderIds.has(p.id)), olderList = papers.filter(p => olderIds.has(p.id));
+  const draftNo = p => namedP(p) ? byAlias.get(p.alias).length : 1;
+  // カードに、先生が書いた「次にやること」を1行だけ添える（その人の、いちばん新しいもの）
+  const allK = await db.all('karte'); const nextOf = new Map();
+  for (const k of allK.sort((a, b) => a.at.localeCompare(b.at))) if (isTeacher(k) && k.next?.trim()) { const pp = papers.find(x => x.id === k.paperId); if (pp) nextOf.set(namedP(pp) ? pp.alias : pp.id, k.next.trim().split(/\n/)[0]); }
+  const nextLine = p => nextOf.get(namedP(p) ? p.alias : p.id);
   // 締め切りのお知らせ（査読の部屋の一覧から。3日前から・当日・すぎたもの）
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const dues = (await db.getKV('reviewList', [])).filter(r => !r.done && r.due).map(r => ({ ...r, d: Math.round((new Date(r.due + 'T00:00') - today0) / 864e5) })).filter(r => r.d <= 3).sort((a, b) => a.d - b.d);
@@ -118,10 +128,11 @@ async function renderDesk() {
       <div class="stat money"><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '今月のAI代（キーなし）'}</span></div>
     </div>
   </div>
+  ${window.__TOMORI_BACKUP_FAIL ? `<div class="card due-bell" role="alert"><b>今日の自動の控えがとれませんでした</b><p class="note">端末の空きが少ないのかもしれません。データはそのまま使えます。「控え」のページで、いま控えをとれるか確かめてください。</p><a href="#backup" class="small">控えのページへ</a></div>` : ''}
   ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
-  <section class="desk">
-    <div class="card input-card">
-      <h2>論文を入れる</h2>
+  <section class="desk ${papers.length ? 'has-papers' : ''}">
+    <${papers.length ? 'details' : 'div'} class="card input-card" id="input-card">
+      ${papers.length ? '<summary><b>＋ 論文を入れる</b> <small class="note">（新しい論文・次の稿）</small></summary>' : '<h2>論文を入れる</h2>'}
       <div class="tabs" role="tablist">
         <button class="tab on" data-t="file">ファイル</button>
         <button class="tab" data-t="paste">貼り付け</button>
@@ -150,21 +161,24 @@ async function renderDesk() {
         <button class="primary big" id="go-now" type="button">今すぐ見る${route0 === 'claude' ? ' <small>（Claudeで聞く・0円）</small>' : ''}</button>
       </div>
       <p class="note">${route0 === 'claude' ? '押すと、まず名前を伏せ、ご自分のClaudeに貼る文を用意します。外へ出るのは、名前を伏せたその文だけです（送る前に中身をのぞけます）。' : '押すと先に「いくらかかるか」をお見せします。もう一度押すまで送りません。'}${s0.apiKey ? '「やっといて」はAPIで裏で読みます（先に金額をお見せします）。' : ''}</p>
-    </div>
+      <p class="note">同じ人の次の稿は、「書いた人」に同じ名前を入れると、前の稿とつながります（稿をくらべられ、前に確かめた文献も引き継ぎます）。</p>
+    </${papers.length ? 'details' : 'div'}>
 
     <div class="cards">
       <div class="cards-head"><h2>論文カード</h2><button type="button" class="ghost small" id="check-batches">やっといての結果を受け取る</button></div>
       ${papers.length ? `<div class="lanes">${LANES.map(st => {
-        const list = papers.filter(p => p.status === st);
+        const list = front.filter(p => p.status === st);
         const cards = list.map(p => `
           <a class="paper-card st-${p.status}" href="#paper/${p.id}">
-            <b>${esc(show(b, p.alias))}</b><span>${esc(show(b, p.title || ''))}</span>
+            <b>${esc(show(b, p.alias))}${draftNo(p) > 1 ? ` <small class="draft-no">${draftNo(p)}稿め</small>` : ''}</b><span>${esc(show(b, p.title || ''))}</span>
+            ${nextLine(p) && st !== 'done' ? `<span class="card-next">次：${esc(show(b, nextLine(p))).slice(0, 44)}</span>` : ''}
             <small>${p.mode === 'grad' ? '院生' : '卒論'}・${new Date(p.updatedAt || p.createdAt).toLocaleDateString('ja-JP')}${p.batchId && p.status === 'reading' ? '・裏で進行中' : ''}</small>
           </a>`).join('');
         return st === 'done'
           ? `<details class="lane lane-done"><summary><span class="dot st-${st}"></span>${STATUS[st]}（${list.length}）</summary>${cards}</details>`
           : `<section class="lane"><h3><span class="dot st-${st}"></span>${STATUS[st]} <small>${list.length}</small></h3>${cards || '<p class="lane-empty">なし</p>'}</section>`;
-      }).join('')}</div>`
+      }).join('')}</div>
+      ${olderList.length ? `<details class="older-drafts"><summary>前の稿（${olderList.length}）</summary>${olderList.map(p => `<a class="small" href="#paper/${p.id}">${esc(show(b, p.alias))}　${esc(show(b, p.title || '論文'))}（${new Date(p.createdAt).toLocaleDateString('ja-JP')}）</a>`).join('')}</details>` : ''}`
       : `<div class="empty">${owlSVG({ size: 70, mood: 'sleepy' })}<p>まだ論文はありません。「論文を入れる」から入れてみてください。</p><a class="small" href="#help">🎒 練習セットで試してみる</a></div>`}
     </div>
   </section>`;
@@ -219,8 +233,19 @@ async function intake(batch) {
     text: masked, // 端末に置くのも匿名化ずみの文章だけ（本名は鍵帳から画面でだけ戻す）
     chapters, mech, comments: {}, createdAt: new Date().toISOString(), stage: $('#in-stage')?.value || 'first',
   };
+  let carried = 0;
+  if (authorEntry) {
+    const prevP = (await db.all('papers')).filter(x => x.alias === alias).sort((x, y) => (y.createdAt || '').localeCompare(x.createdAt || ''))[0];
+    if (prevP) {
+      paper.prevId = prevP.id;
+      const { refKey } = await import('./compare.js'); const { extractRefs } = await import('./factcheck.js');
+      const old = new Map(Object.entries(prevP.refChk || {}).filter(([, v]) => v && !v.why).map(([k, v]) => [refKey(k), v]));
+      for (const r of extractRefs(chapters)) { const v = old.get(refKey(r)); if (v) { (paper.refChk ||= {})[r] = { ...v, carried: true }; carried++; } }
+      if (prevP.numSkip?.length) paper.numSkip = [...prevP.numSkip];
+    }
+  }
   await db.put('papers', paper);
-  await karte(paper.id, AI_WHO, `論文を受け取り、${chapters.length}つの章に分けました。機械チェックで${mech.length}件の気づき。`);
+  await karte(paper.id, AI_WHO, `論文を受け取り、${chapters.length}つの章に分けました。機械チェックで${mech.length}件の気づき。${paper.prevId ? `前の稿とつなぎました${carried ? `（前の稿で確かめた文献 ${carried}件は、結果を引き継いでいます）` : ''}。` : ''}`);
 
   const jobs = commentJobs(paper);
   try {
@@ -601,6 +626,7 @@ async function renderBackup() {
   view.innerHTML = `<section class="narrow">
     <h2>控えと、元に戻す</h2>
     <p class="note">毎日1回、自動で控えをとります（${list.length}世代を保管中・最大10世代）。論文を入れる前・元に戻す前にも自動でとります。</p>
+    <p class="note" id="b-space"></p>
     <div class="row"><button id="b-now" type="button">いま控えをとる</button><button id="b-share" type="button">Googleドライブへ控えを送る</button><label class="filebtn">控えファイルで置き換える<input type="file" id="b-import" accept=".json,application/json" hidden></label></div>
     ${folder ? `<p class="note">保管フォルダ：${esc(folder.name)}（PCで開いたとき、毎日ここへも書き出します）</p>` : '<p class="note">PCでは「設定」でGoogleドライブのフォルダを選ぶと、毎日自動でそこへ控えを書き出します。スマホでは上の「Googleドライブへ控えを送る」を押し、出てきた一覧から「ドライブ」を選んでください。</p>'}
     <p class="note">APIキーは控えに入りません。名前の鍵帳（本名と仮名の対応表）は、「Googleドライブへ控えを送る」のときに合言葉で鍵をかけた場合だけ入ります。PCの毎日の自動控えには入りません。</p>
@@ -612,7 +638,8 @@ async function renderBackup() {
     <p class="note">画面がおかしいときに押してください。アプリ本体を入れ直して開き直します。論文・カルテ・辞書などのデータはそのままです。</p>
     <button class="primary" id="repair" type="button">🔧 修理する</button>
   </section>`;
-  $('#b-now').onclick = async () => { await db.snapshot('手動の控え'); renderBackup(); };
+  navigator.storage?.estimate?.().then(e => { if (e?.quota && $('#b-space')) $('#b-space').textContent = `この端末でTomoriが使っている大きさ：およそ ${(e.usage / 1048576).toFixed(1)}MB（使える目安 ${Math.round(e.quota / 1048576).toLocaleString()}MB のうち）`; }).catch(() => {});
+  $('#b-now').onclick = async () => { try { await db.snapshot('手動の控え'); window.__TOMORI_BACKUP_FAIL = false; } catch (e) { alert('控えがとれませんでした：' + e.message); } renderBackup(); };
   $('#b-share').onclick = () => shareBackup().catch(e => e.name !== 'AbortError' && alert('送れませんでした：' + e.message));
   $('#b-merge').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -850,6 +877,8 @@ function downloadText(name, text) {
 // ---------- 画面の切り替え ----------
 async function route() {
   stopSpeak();
+  // 画面を移るとき、開いたままの窓（面談メモなど）を閉じる。閉じるときの後始末が動くよう、まず「やめる」を伝える。
+  document.querySelectorAll('dialog[open]').forEach(d => { try { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(); } catch {} if (d.isConnected && !d.open && !d.id) d.remove(); });
   const h = location.hash || '#desk';
   $('#back-btn').hidden = h === '#desk';
   document.querySelectorAll('.nav a').forEach(a => { const here = h.startsWith(a.getAttribute('href')) || (a.getAttribute('href') === '#rooms' && h.startsWith('#room/')) || (a.getAttribute('href') === '#desk' && (h.startsWith('#paper/') || h.startsWith('#compare/'))); a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -875,7 +904,7 @@ async function boot() {
   const op = await db.getKV('opening', 'short');
   await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short');
   await db.setKV('openedOnce', true);
-  await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => console.warn('毎日の控えがとれませんでした', e)); // 控えがとれなくても、アプリは開く
+  await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => { console.warn('毎日の控えがとれませんでした', e); window.__TOMORI_BACKUP_FAIL = true; }); // 控えがとれなくても、アプリは開く（机の上で知らせる）
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
   window.addEventListener('hashchange', route);
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };

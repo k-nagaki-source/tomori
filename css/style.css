@@ -456,3 +456,23 @@ select { min-height: 2.4em; }
 .fc-more { margin: 0 0 .4em; } .fc-more > summary { cursor: pointer; }
 .fc-res:empty { display: none; }
 .pane.mid .tabs { flex-wrap: wrap; }
+
+/* 使い込み会 第3周：机は、カードを先に。稿くらべは、先生の言葉で書きとめる */
+.desk.has-papers { grid-template-columns: 1fr; }
+.desk.has-papers .cards { order: -1; }
+.desk.has-papers .input-card { max-width: 640px; }
+.input-card > summary { cursor: pointer; padding: .2em 0; }
+.input-card[open] > summary { margin-bottom: .6em; }
+.draft-no { color: var(--akari-d); font-weight: 600; border: 1px solid var(--akari); border-radius: 8px; padding: 0 .4em; }
+.card-next { grid-column: 1 / -1; font-size: .85rem; color: var(--green-d); }
+.older-drafts { margin-top: .8em; font-size: .9rem; }
+.older-drafts a { display: block; margin: .25em 0; }
+.cmp-asks li, .cmp-gone li { display: block; padding: .35em 0; border-bottom: 1px dashed var(--edge); }
+.cmp-gone { list-style: none; padding: 0; margin: 0; }
+.cmp-ask-row { display: flex; justify-content: space-between; gap: .6em; align-items: center; flex-wrap: wrap; }
+.cmp-write { margin: .4em 0 .2em; }
+.cmp-write textarea { width: 100%; }
+.cmp-asks li.done > .cmp-ask-row, .cmp-gone li.done > .cmp-ask-row { opacity: .6; }
+.cmp-removed { text-decoration: line-through; text-decoration-color: var(--mute); color: var(--mute); }
+.cmp-nums, .cmp-refs { list-style: none; padding: 0; margin: 0; }
+.cmp-nums li, .cmp-refs li { margin: .35em 0; line-height: 1.8; }

@@ -46,8 +46,9 @@ export async function getKV(key, fallback) {
 export const setKV = (key, value) => put('kv', { id: key, value });
 
 export async function karteOf(paperId) {
-  const list = await all('karte');
-  return list.filter(k => k.paperId === paperId).sort((a, b) => a.at.localeCompare(b.at));
+  // 論文の数が増えても遅くならないよう、索引（paperId）で、その論文のカルテだけを取り出す
+  const list = await tx('karte', 'readonly', s => s.index('paperId').getAll(paperId));
+  return (list || []).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 // ---- 控え（バックアップ）と元に戻す ----
@@ -60,9 +61,10 @@ export async function dumpAll() {
 export async function snapshot(note = '') {
   const data = await dumpAll();
   const b = { id: uid(), at: new Date().toISOString(), note, data };
+  // 古い控えを先に片づけてから、新しい控えを置く（空きが少ないときに、新しい控えが置けなくなるのを防ぐ）
+  const old = (await all('backups')).map(x => ({ id: x.id, at: x.at })).sort((a, b) => b.at.localeCompare(a.at));
+  for (const o of old.slice(Math.max(0, BACKUP_KEEP - 1))) await del('backups', o.id);
   await put('backups', b);
-  const list = (await all('backups')).sort((a, b) => b.at.localeCompare(a.at));
-  for (const old of list.slice(BACKUP_KEEP)) await del('backups', old.id);
   return b;
 }
 
