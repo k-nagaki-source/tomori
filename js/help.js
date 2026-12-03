@@ -67,6 +67,9 @@ export async function renderHelp(view) {
   view.innerHTML = `<section class="narrow help">
     <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>ヘルプ</h2><p class="note">使い方と、練習のための道具です。ここにあるものは、すべて端末の中だけで動きます。</p></div></div>
 
+    <div class="card" id="letter-card" hidden><h3>💌 <span id="letter-title"></span></h3>
+      <div class="row"><button type="button" class="primary" id="letter-open">手紙を見る</button></div><p class="note" id="letter-note"></p></div>
+
     <div class="card"><h3>🎒 練習セット</h3>
       <p>架空の卒論と修士論文、カルテ、査読の締め切り、科研費の材料をまとめて入れます。人の名前・学会誌・数字はすべて作りものです。いまのデータは消えません（先に控えをとります）。</p>
       <div class="row"><button type="button" id="pr-load" class="primary" ${loaded ? 'disabled' : ''}>${loaded ? '練習セットは入っています' : '練習セットを入れる'}</button>
@@ -101,6 +104,7 @@ export async function renderHelp(view) {
   </section>`;
 
   const $ = s => view.querySelector(s);
+  import('./letter.js').then(async L => { const i = await L.letterInfo(); if (!i.id && !i.local) return; $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
   $('#pr-remove').onclick = async () => { if (!confirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };
   $('#pr-files').onclick = () => PRACTICE_FILES.forEach(([name, text], i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, i * 600));

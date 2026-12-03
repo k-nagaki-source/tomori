@@ -313,7 +313,7 @@ async function renderPaper(id) {
     view.querySelectorAll('.pane.mid .tabpane').forEach(x => x.hidden = x.dataset.p !== t.dataset.t);
   });
   view.querySelectorAll('.chap-nav a').forEach(a => a.onclick = e => { e.preventDefault(); $('#c' + a.dataset.c).scrollIntoView({ behavior: 'smooth' }); });
-  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') cheer('ここまで、おつかれさまでした'); };
+  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') (await import('./letter.js')).playSumiFx('ここまで、おつかれさまでした'); };
   view.querySelectorAll('[data-speak]').forEach(btn => btn.onclick = () => {
     if (btn.dataset.on) { stopSpeak(); btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; return; }
     if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
@@ -521,6 +521,7 @@ async function renderSettings() {
   const folder = await db.getKV('folderHandle', null);
   const opening = await db.getKV('opening', 'short');
   const route0 = await db.getKV('aiRoute', 'claude');
+  const letter0 = await (await import('./letter.js')).letterInfo();
   const mode = await db.getKV('defaultMode', 'thesis');
   const vs = await voiceStatus();
   view.innerHTML = `<section class="narrow settings">
@@ -560,6 +561,12 @@ async function renderSettings() {
     </div>
     <div class="card"><h3>オープニング</h3>
       ${[['full', '毎回ぜんぶ見る'], ['short', '2回目からは短く（おすすめ）'], ['skip', 'とばす']].map(([k, v]) => `<label><input type="radio" name="op" value="${k}" ${k === opening ? 'checked' : ''}> ${v}</label>`).join('')}
+    </div>
+    <div class="card"><h3>💌 ビデオレター</h3>
+      <label>手紙の呼び名（この端末の中だけ）<input id="s-letter-title" value="${esc(letter0.title)}" placeholder="例：〇〇からの手紙"></label>
+      <label>動画のリンク（ご自分のGoogleドライブに置いた動画の「リンクをコピー」）<input id="s-letter-url" value="${esc(letter0.url)}" placeholder="https://drive.google.com/file/d/…/view"></label>
+      <p class="note" id="s-letter-note">${letter0.url ? (letter0.id ? 'リンクが入っています。「？ ヘルプ」からいつでも見られます。' : 'Googleドライブのリンクの形ではないようです。もう一度コピーして貼ってください。') : 'まだ入っていません。動画をご自分のドライブに置いたら、ここに貼ってください。入れたあと、はじめて開いたときに1回だけ流れます。'}</p>
+      <p class="note">動画はアプリの中には入っていません。ご自分のGoogleドライブから読み込むので、ドライブにログインしている端末でだけ見られます。共有は「制限付き（自分だけ）」のままで大丈夫です。</p>
     </div>
     <div class="card"><h3>AIの聞き方（はじめに出る方）</h3>
       ${[['claude', '<b>Claudeで聞く</b>（0円・おすすめ）　名前を伏せた依頼文をコピーして、ご自分のClaudeに貼り、答えを貼り戻します'], ['api', '<b>APIで聞く</b>（少額）　アプリの中だけで完結します。上のキーと上限額を使います']].map(([k, v]) => `<label><input type="radio" name="route" value="${k}" ${k === route0 ? 'checked' : ''}> ${v}</label>`).join('')}
@@ -605,6 +612,7 @@ async function renderSettings() {
     await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
     await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
     await db.setKV('aiRoute', view.querySelector('input[name=route]:checked').value);
+    await db.setKV('letterTitle', $('#s-letter-title').value.trim()); await db.setKV('letterUrl', $('#s-letter-url').value.trim());
     await db.setKV('voiceName', $('#s-voice').value); await db.setKV('voiceRate', Number($('#s-rate').value)); await db.setKV('voiceLocalOnly', $('#s-voice-local').checked); await initVoice();
     window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX);
     await db.setKV('teacherName', $('#s-teacher').value.trim());
@@ -654,7 +662,7 @@ async function boot() {
   await route();
   refreshUsage();
   checkBatches(false);
-  if (await db.getKV('setupDone', false)) setTimeout(() => maybeAutoHint().catch(() => {}), 1500);
+  if (await db.getKV('setupDone', false)) { const shown = await (await import('./letter.js')).maybeShowLetterFirstTime().catch(() => false); if (!shown) setTimeout(() => maybeAutoHint().catch(() => {}), 1500); }
   // ときどき、レンとリツがのぞきにくる
   setInterval(() => { if (Math.random() < 0.25 && document.visibilityState === 'visible') peekDogs(); }, 4 * 60 * 1000);
   // しばらく触らないと、トモリが眠そうにする

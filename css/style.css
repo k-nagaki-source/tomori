@@ -358,3 +358,12 @@ p.hint-src { margin: 12px 0 0; }
 .phrase.mine { grid-template-columns: 1fr auto; }
 @media (max-width: 820px) { .phrase.two { grid-template-columns: 1fr; } }
 .why-short { margin: .5em 0 .8em; padding: .6em .9em; border-left: 4px solid var(--akari); background: var(--akari-l); border-radius: 8px; font-size: .93rem; line-height: 1.8; }
+
+/* v1.13 ビデオレター・「済」の動画 */
+dialog.letter { width: min(460px, 94vw); border: 1px solid var(--edge); border-radius: 18px; background: var(--kinari); padding: 1em 1.1em; }
+dialog.letter::backdrop { background: rgba(46, 43, 40, .45); }
+dialog.letter h3 { margin: 0 0 .5em; }
+.letter-body iframe, .letter-body video { width: 100%; aspect-ratio: 3 / 4; border: 0; border-radius: 12px; background: #000; display: block; max-height: 68vh; }
+.sumi-fx { position: fixed; left: 50%; bottom: 16px; width: min(320px, 60vw); transform: translateX(-50%); border-radius: 16px; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 48; box-shadow: 0 6px 20px rgba(0,0,0,.10); }
+.sumi-fx.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .sumi-fx { display: none; } }
