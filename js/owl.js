@@ -25,6 +25,7 @@ export function setMood(el, mood) {
 
 // 下読みが終わったら、飛んでくる
 export function flyIn(message = '') {
+  if (window.__TOMORI_FX === 'off') return;
   document.querySelectorAll('.owl-flyer').forEach(x => x.remove());
   const wrap = document.createElement('div');
   wrap.className = 'owl-flyer';
@@ -37,6 +38,7 @@ export function flyIn(message = '') {
 
 // たまに画面の端からレンとリツがひょこっと出てくる（隠しキャラ）
 export function peekDogs() {
+  if (window.__TOMORI_FX && window.__TOMORI_FX !== 'full') return;
   if (document.querySelector('.dog-peek')) return;
   const wrap = document.createElement('div');
   wrap.className = 'dog-peek';
@@ -69,4 +71,46 @@ export function playOpening(kind = 'full') {
     const t = setTimeout(end, total);
     ov.querySelector('.opening-skip').onclick = () => { clearTimeout(t); end(); };
   });
+}
+
+// ---------- 演出（設定で たっぷり／ひかえめ／なし を選べる） ----------
+export const fx = () => window.__TOMORI_FX || 'full';
+
+// 手紙を運んでくる：トモリは空から、レンとリツは左から走ってくる。押すと開く。×で閉じる。
+export function carry({ by = 'auto', message = '', label = '開く', onOpen, onNo, noLabel = '' } = {}) {
+  document.querySelectorAll('.carry').forEach(x => x.remove());
+  const who = by === 'auto' ? (Math.random() < 0.5 ? 'owl' : 'dogs') : by;
+  const w = document.createElement('div');
+  w.className = `carry carry-${who} fx-${fx()}`;
+  w.setAttribute('role', 'status');
+  w.innerHTML = `<div class="carry-who">${who === 'owl' ? owlSVG({ size: 84, mood: 'fly' }) : '<img src="img/dogs.png" alt="レンとリツ" draggable="false">'}<span class="letter" aria-hidden="true"></span></div>
+    <div class="carry-say"><p></p><div class="row"><button type="button" class="primary small" data-a="open"></button>${noLabel ? '<button type="button" class="ghost small" data-a="no"></button>' : ''}<button type="button" class="ghost small" data-a="x" aria-label="閉じる">×</button></div></div>`;
+  w.querySelector('p').textContent = message;
+  w.querySelector('[data-a=open]').textContent = label;
+  if (noLabel) w.querySelector('[data-a=no]').textContent = noLabel;
+  document.body.appendChild(w);
+  if (who === 'owl') setTimeout(() => setMood(w.querySelector('img.owl'), 'idea'), 1300);
+  const bye = () => { w.classList.add('leave'); setTimeout(() => w.remove(), 900); };
+  w.onclick = e => { const a = e.target.dataset?.a; if (!a) return; bye(); if (a === 'open') onOpen?.(); if (a === 'no') onNo?.(); };
+  return w;
+}
+
+// よろこぶ：レンとリツが下を走りぬけ、灯がいくつか上がる
+export function cheer(message = '') {
+  if (fx() === 'off') return;
+  if (fx() === 'quiet') { if (message) flyIn(message); return; }
+  document.querySelectorAll('.cheer').forEach(x => x.remove());
+  const w = document.createElement('div');
+  w.className = 'cheer'; w.setAttribute('aria-hidden', 'true');
+  w.innerHTML = `<img class="run" src="img/dogs.png" alt="">${Array.from({ length: 9 }, (_, i) => `<i style="left:${8 + i * 10 + Math.random() * 6}%;animation-delay:${(i % 5) * 0.18}s"></i>`).join('')}`;
+  document.body.appendChild(w);
+  if (message) flyIn(message);
+  setTimeout(() => w.remove(), 4200);
+}
+
+// 灯る：書いたところ・できたところが、ふわっと橙に光る
+export function glow(el) {
+  if (!el || fx() === 'off') return;
+  el.classList.remove('lit'); void el.offsetWidth; el.classList.add('lit');
+  setTimeout(() => el.classList.remove('lit'), 1800);
 }

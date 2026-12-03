@@ -37,6 +37,11 @@ async function recordUsage(inTok, outTok, batch, note, searches = 0) {
   return yen;
 }
 
+export async function estimateHint(nSearch, chars = 1200, maxTokens = 3000) { // 設定画面に見せる「多くても◯円」
+  const s = await settings();
+  return yenOf(s.model, Math.ceil(chars * 1.3) + nSearch * SEARCH_TOK, maxTokens, false, s.yen) + nSearch * SEARCH_USD * s.yen;
+}
+
 export function yenOf(model, inTok, outTok, batch, yenPerUsd) {
   const p = MODELS[model] || MODELS[DEFAULT_MODEL];
   const long = p.longFrom && inTok > p.longFrom;
@@ -101,13 +106,14 @@ const fmtYen = y => y === 0 ? '0円' : y < 1 ? '1円未満' : `約${Math.round(y
  * jobs: [{ customId, system, user }]  ※user は匿名化ずみの文章
  * opts: { title, batch, maxTokens, book }
  */
-export async function ask(jobs, { title = 'AIに頼む', batch = false, maxTokens = 2500, book, webSearch = 0 }) {
+export async function ask(jobs, { title = 'AIに頼む', batch = false, maxTokens = 2500, book, webSearch = 0, silent = false, silentCapYen = 0 }) {
   assertNotReviewRoom();
   const s = await settings();
 
   // 見張り：本名・番号が1つでも残っていたら送らない
   const allText = jobs.map(j => j.user).join('\n');
   const leaks = guard(allText, book || { entries: [] });
+  if (leaks.length && silent) return { skipped: true, why: '名前らしい言葉が残っているため' };
   if (leaks.length) {
     alert('送るのを止めました。\nまだ本名・番号が残っています：\n・' + leaks.join('\n・') + '\n\n名前の鍵帳に登録してから、もう一度お試しください。');
     return null;
@@ -126,6 +132,12 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
   const over = s.apiKey && used + worst > s.cap;
   const practice = !s.apiKey;
 
+  if (silent) { // 先生が設定で「おまかせ」を選んだときだけ通る道。上限をこえるなら送らない。
+    if (leaks.length) return null;
+    if (practice) return practiceAnswer(jobs, batch);
+    if (over || worst > silentCapYen) return { skipped: true, why: over ? '今月の上限額をこえるため' : '1回の上限額をこえるため', worst };
+    return runNow(s, jobs, maxTokens, webSearch);
+  }
   const ok = await confirmDialog({
     title: practice ? `${title}（練習モード：AIには送りません・0円）` : `${title} — 送る前に金額のご確認`,
     rows: [

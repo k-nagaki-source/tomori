@@ -1,14 +1,14 @@
 // Tomori 本体：画面の切り替えと、今日の机・論文の部屋・設定・控え・育てる
 import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD } from './config.js';
 import * as db from './store.js';
-import { owlSVG, setMood, flyIn, peekDogs, playOpening } from './owl.js';
+import { owlSVG, setMood, flyIn, peekDogs, playOpening, carry, cheer, glow } from './owl.js';
 import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
 import { splitChapters, mechanicalCheck, commentSystem, commentUser } from './check.js';
 import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak } from './voice.js';
-import { renderRooms, renderRoom, markTerms, photoTool } from './rooms.js';
+import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
 import { renderFactPane } from './factcheck.js';
 import './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
 
@@ -313,7 +313,7 @@ async function renderPaper(id) {
     view.querySelectorAll('.pane.mid .tabpane').forEach(x => x.hidden = x.dataset.p !== t.dataset.t);
   });
   view.querySelectorAll('.chap-nav a').forEach(a => a.onclick = e => { e.preventDefault(); $('#c' + a.dataset.c).scrollIntoView({ behavior: 'smooth' }); });
-  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); };
+  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') cheer('ここまで、おつかれさまでした'); };
   view.querySelectorAll('[data-speak]').forEach(btn => btn.onclick = () => {
     if (btn.dataset.on) { stopSpeak(); btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; return; }
     if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
@@ -330,7 +330,7 @@ async function renderPaper(id) {
     const f = new FormData(e.target);
     const bb = await book();
     await karte(id, 'teacher', mask(f.get('what'), bb), { next: mask(f.get('next') || '', bb), share: !!f.get('share') });
-    renderPaper(id).then(() => view.querySelector('[data-t=kt]').click());
+    renderPaper(id).then(() => { view.querySelector('[data-t=kt]').click(); const li = view.querySelector('.karte li:last-child'); li?.scrollIntoView({ block: 'nearest' }); glow(li); });
   };
   $('#student-ver').onclick = async () => {
     const list = (await db.karteOf(id)).filter(k => k.share && isTeacher(k));
@@ -555,10 +555,13 @@ async function renderSettings() {
       <label>モデル<select id="s-model">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}" ${k === s.model ? 'selected' : ''}>${v.label}（入力$${v.inUsd}・出力$${v.outUsd}／100万トークン）</option>`).join('')}</select></label>
       <label>月の上限額（円）<input id="s-cap" type="number" min="0" step="100" value="${s.cap || DEFAULT_MONTHLY_CAP_YEN}"></label>
       <label>1ドル何円で計算するか<input id="s-yen" type="number" min="50" step="1" value="${s.yen || DEFAULT_YEN_PER_USD}"></label>
-      <p class="note">AIに頼むときは毎回、先に「いくらかかるか」をお見せし、もう一度押すまで送りません。上限額を超えるときは送れないようにしています。</p>
+      <p class="note">AIに頼むときは毎回、先に「いくらかかるか」をお見せし、もう一度押すまで送りません。上限額を超えるときは送れないようにしています。（例外は1つだけ：「先回りのヒント」の部屋で、ご自身で「おまかせ」を選んだとき。）</p>
     </div>
     <div class="card"><h3>オープニング</h3>
       ${[['full', '毎回ぜんぶ見る'], ['short', '2回目からは短く（おすすめ）'], ['skip', 'とばす']].map(([k, v]) => `<label><input type="radio" name="op" value="${k}" ${k === opening ? 'checked' : ''}> ${v}</label>`).join('')}
+    </div>
+    <div class="card"><h3>演出（トモリ・レン・リツの動き）</h3>
+      ${[['full', 'たっぷり（運んでくる・走ってくる・灯る）'], ['quiet', 'ひかえめ（小さく知らせるだけ）'], ['off', 'なし']].map(([k, v]) => `<label><input type="radio" name="fx" value="${k}" ${k === (window.__TOMORI_FX || 'full') ? 'checked' : ''}> ${v}</label>`).join('')}
     </div>
     <div class="card"><h3>声</h3><p class="note">音声入力：${vs.ok ? '使えます（端末の中で聞き取ります）' : esc(vs.why)}</p></div>
     <div class="row end"><button class="primary" id="s-save" type="button">保存</button></div>
@@ -574,6 +577,7 @@ async function renderSettings() {
     await db.setKV('yenPerUsd', Number($('#s-yen').value));
     await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
     await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
+    window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX);
     await db.setKV('teacherName', $('#s-teacher').value.trim());
     const nl = {}; view.querySelectorAll('[data-label]').forEach(i => nl[i.dataset.label] = i.value.trim() || DEFAULT_LABELS[i.dataset.label]);
     await db.setKV('labels', nl);
@@ -606,6 +610,7 @@ async function route() {
 // ---------- 起動 ----------
 async function boot() {
   $('#brand-owl').innerHTML = owlSVG({ size: 42 });
+  window.__TOMORI_FX = await db.getKV('fx', 'full');
   const seen = await db.getKV('openedOnce', false);
   const op = await db.getKV('opening', 'short');
   await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short');
@@ -616,6 +621,7 @@ async function boot() {
   await route();
   refreshUsage();
   checkBatches(false);
+  if (await db.getKV('setupDone', false)) setTimeout(() => maybeAutoHint().catch(() => {}), 1500);
   // ときどき、レンとリツがのぞきにくる
   setInterval(() => { if (Math.random() < 0.25 && document.visibilityState === 'visible') peekDogs(); }, 4 * 60 * 1000);
   // しばらく触らないと、トモリが眠そうにする

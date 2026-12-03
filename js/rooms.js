@@ -2,7 +2,7 @@
 // まだ中身が育っていない部屋は「見本」と書いて、画面と動きだけ先に入れてある。
 // 見本の文献・数字は本物ではない。本物の結果を出すときは、出典リンクのないものを必ず「未確認」と書く。
 import * as db from './store.js';
-import { owlSVG } from './owl.js';
+import { owlSVG, carry } from './owl.js';
 import { unmask } from './anon.js';
 import { wireQuick, datePill } from './datepick.js';
 
@@ -64,12 +64,57 @@ function hintSystem() {
 - 先生への問い：（考えを広げる問いを1つ）
 最後に「## いちばん意外だったこと」を1つだけ、2文以内で。`;
 }
+// ヒントを1回探して、記録に入れる（部屋のボタンと、自動のお届けの両方から使う）
+export async function runHint({ theme, viewKeys, silent = false, silentCapYen = 0 }) {
+  const { ask } = await import('./ai.js');
+  const bk = await db.getKV('nameBook', { entries: [] });
+  const views = VIEWS.filter(([k]) => viewKeys.includes(k));
+  const user = `【テーマ】\n${theme}\n\n【探してほしい見方】\n${views.map(([, n, d]) => `・${n}：${d}`).join('\n')}`;
+  const res = await ask([{ customId: 'hint-1', system: hintSystem(), user }], { title: '先回りのヒント（ウェブ検索つき）', maxTokens: 3000, book: bk, webSearch: Math.min(8, views.length + 2), silent, silentCapYen });
+  if (!res || res.skipped) return res;
+  const r = res.results[0];
+  const log = await db.getKV('hintLog', []);
+  log.unshift({ at: new Date().toISOString(), theme, text: r.text, sources: r.sources || [], found: r.found || [], searches: r.searches || 0, unread: true, auto: silent });
+  await db.setKV('hintLog', log.slice(0, 10));
+  return { ok: true };
+}
+export const HINT_AUTO_DEFAULT = { mode: 'off', every: 7, words: '', capYen: 50, last: '' };
+// アプリを開いたときに、お届けの時期が来ていたら動く（閉じている間は動かない）
+export async function maybeAutoHint() {
+  const a = { ...HINT_AUTO_DEFAULT, ...(await db.getKV('hintAuto', {})) };
+  if (a.mode === 'off' || !a.words.trim()) return;
+  if (a.last && Date.now() - new Date(a.last) < a.every * 864e5) return;
+  const { mask } = await import('./anon.js');
+  const bk = await db.getKV('nameBook', { entries: [] });
+  const theme = mask(a.words.trim(), bk);
+  const viewKeys = await db.getKV('hintViews', VIEWS.map(v => v[0]));
+  const stamp = () => db.setKV('hintAuto', { ...a, last: new Date().toISOString() });
+  const bring = () => carry({ by: 'auto', message: 'ヒントを見つけてきました。', label: '読む', onOpen: () => { if (location.hash === '#room/hint') window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = '#room/hint'; } });
+  const span = a.every >= 30 ? '今月' : '今週';
+  if (a.mode === 'ask') {
+    carry({ by: 'owl', message: `${span}のヒントを探しに行きましょうか？（金額は次の画面でお見せします）`, label: '行ってきて', noLabel: `${span}はいい`, onNo: stamp,
+      onOpen: async () => { try { const r = await runHint({ theme, viewKeys }); if (r?.ok) { await stamp(); bring(); } } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); } } });
+  } else {
+    try {
+      const r = await runHint({ theme, viewKeys, silent: true, silentCapYen: Number(a.capYen) || 0 });
+      await stamp();
+      if (r?.ok) bring();
+      else if (r?.skipped) carry({ by: 'owl', message: `${span}のヒントは、${r.why}、探しに行きませんでした。`, label: '設定を見る', onOpen: () => { location.hash = '#room/hint'; } });
+    } catch { /* つながらないときは、次に開いたときにもう一度 */ }
+  }
+}
+
 async function hint(el) {
   const { ask } = await import('./ai.js');
   const { mask } = await import('./anon.js');
   const bk = await db.getKV('nameBook', { entries: [] });
   const seed = await db.getKV('hintSeed', '');
   const log = await db.getKV('hintLog', []);
+  const fresh = log.filter(h => h.unread).length;
+  if (fresh) { log.forEach(h => delete h.unread); await db.setKV('hintLog', log); }
+  const au = { ...HINT_AUTO_DEFAULT, ...(await db.getKV('hintAuto', {})) };
+  const { estimateHint } = await import('./ai.js');
+  const est = Math.ceil(await estimateHint(8));
   const on = await db.getKV('hintViews', VIEWS.map(v => v[0]));
   const mdLite = t => esc(t).replace(/^## (.+)$/gm, '<h4>$1</h4>').replace(/\[(\d+(?:,\d+)*)\]/g, '<sup>[$1]</sup>').replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
   const card = h => `<div class="card hint-card"><small class="note">${new Date(h.at).toLocaleString('ja-JP')}　テーマ：${esc(unmask(h.theme, bk)).slice(0, 60)}${h.searches ? `　検索${h.searches}回` : ''}</small>
@@ -83,20 +128,40 @@ async function hint(el) {
       <div class="row end"><button class="primary" id="hi-go" type="button">ヒントを探してもらう</button></div>
       <p class="note">送るのはこの欄の文だけです（名前の鍵を通します）。論文の本文は送りません。検索は有料なので、送る前に金額をお見せします。査読の原稿のことは、ここに書かないでください。</p>
     </div>
+    <details class="card hint-auto" ${au.mode !== 'off' ? 'open' : ''}><summary><b>📮 自動で届けてもらう</b> <small class="note">いま：${{ off: '切', ask: '聞いてから', omakase: 'おまかせ' }[au.mode]}${au.mode !== 'off' ? `・${au.every >= 30 ? '月1回' : '週1回'}` : ''}</small></summary>
+      <p class="note">関心の言葉を入れておくと、時期が来たときにトモリやレン・リツがヒントを運んできます。<b>アプリを開いたときに動きます</b>（閉じている間は動きません）。検索はお金がかかるので、動かし方を選べます。</p>
+      <div class="hint-mode">
+        <label><input type="radio" name="ha-mode" value="off" ${au.mode === 'off' ? 'checked' : ''}> <b>切</b>　自動では探しません（0円）</label>
+        <label><input type="radio" name="ha-mode" value="ask" ${au.mode === 'ask' ? 'checked' : ''}> <b>聞いてから</b>（おすすめ）　トモリが「行きましょうか？」と聞き、金額を見てから送ります</label>
+        <label><input type="radio" name="ha-mode" value="omakase" ${au.mode === 'omakase' ? 'checked' : ''}> <b>おまかせ</b>　聞かずに探しに行きます（下の上限額まで）</label>
+      </div>
+      <div class="row"><label class="row"><input type="radio" name="ha-every" value="7" ${au.every < 30 ? 'checked' : ''}> 週1回</label><label class="row"><input type="radio" name="ha-every" value="30" ${au.every >= 30 ? 'checked' : ''}> 月1回</label>
+        <label class="row">1回の上限 <input id="ha-cap" type="number" min="0" step="10" value="${Number(au.capYen)}" style="width:6em"> 円</label></div>
+      <label>関心の言葉（テーマ）<textarea id="ha-words" rows="2" placeholder="例：精神障害　地域生活　セルフマネジメント　ウェルビーイング">${esc(au.words)}</textarea></label>
+      <p class="note">いまの設定だと、1回 多くても約${est}円の見込みです（概算。検索8回ぶんまで）。週1回なら月に多くて約${est * 5}円、月1回なら約${est}円。上限額より高くなりそうな回は、送りません。今月の上限額（設定）も守ります。</p>
+      <div class="row end"><button type="button" id="ha-save" class="primary">この届け方にする</button></div>
+    </details>
+    ${fresh ? `<p class="hint-new">🕯 新しいヒントが${fresh}件届いています。</p>` : ''}
     <div id="hi-out">${log.map(card).join('') || '<p class="note">まだありません。</p>'}</div>`;
   el.querySelectorAll('[data-view]').forEach(c => c.onchange = () => db.setKV('hintViews', [...el.querySelectorAll('[data-view]:checked')].map(x => x.dataset.view)));
+  $('#ha-save', el).onclick = async () => {
+    const mode = el.querySelector('[name=ha-mode]:checked').value, words = $('#ha-words', el).value.trim();
+    if (mode !== 'off' && !words) { alert('関心の言葉を書いてください。'); return; }
+    if (mode === 'omakase' && !confirm(`「おまかせ」にすると、時期が来たら金額の確認なしで探しに行きます（1回の上限 ${$('#ha-cap', el).value}円まで）。\nよろしいですか？`)) return;
+    await db.setKV('hintAuto', { ...au, mode, words, every: Number(el.querySelector('[name=ha-every]:checked').value), capYen: Number($('#ha-cap', el).value) || 0 });
+    hint(el);
+  };
   $('#hi-go', el).onclick = async () => {
     const theme = mask($('#hi-theme', el).value.trim(), bk);
     const views = VIEWS.filter(([k]) => el.querySelector(`[data-view="${k}"]`).checked);
     if (!theme) { alert('テーマを書いてください。'); return; }
     if (!views.length) { alert('見方を1つ以上選んでください。'); return; }
     await db.setKV('hintSeed', theme);
-    const user = `【テーマ】\n${theme}\n\n【探してほしい見方】\n${views.map(([, n, d]) => `・${n}：${d}`).join('\n')}`;
     const btn = $('#hi-go', el); btn.disabled = true; btn.textContent = '探しています…（1〜2分かかることがあります）';
-    try {
-      const res = await ask([{ customId: 'hint-1', system: hintSystem(), user }], { title: '先回りのヒント（ウェブ検索つき）', maxTokens: 3000, book: bk, webSearch: Math.min(8, views.length + 2) });
-      if (res) { const r = res.results[0]; log.unshift({ at: new Date().toISOString(), theme, text: r.text, sources: r.sources || [], found: r.found || [], searches: r.searches || 0 }); await db.setKV('hintLog', log.slice(0, 10)); }
-    } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    let got = false;
+    try { got = !!(await runHint({ theme, viewKeys: views.map(v => v[0]) }))?.ok; }
+    catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    if (got) carry({ by: 'auto', message: 'ヒントを見つけてきました。', label: '読む', onOpen: () => $('#hi-out', el)?.scrollIntoView({ behavior: 'smooth' }) });
     hint(el);
   };
 }

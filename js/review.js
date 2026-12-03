@@ -95,6 +95,7 @@ export async function renderReview(root) {
     const text = makeReport(m);
     const out = root.querySelector('#rv-out');
     out.textContent = text; out.hidden = false;
+    import('./owl.js').then(o => o.glow(out)); // 絵と動きだけ。AIやネットは使わない
     root.querySelector('#rv-actions').hidden = false;
     root.querySelector('#rv-copy').onclick = () => navigator.clipboard.writeText(text);
     root.querySelector('#rv-dl').onclick = () => download(`査読報告_${m.title || '無題'}.txt`, text);

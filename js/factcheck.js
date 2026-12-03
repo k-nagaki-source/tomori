@@ -175,6 +175,7 @@ export function renderFactPane(el, p, show, opts = {}) {
       await new Promise(r => setTimeout(r, 400)); // 相手のサーバーにやさしく
     }
     run.textContent = '確かめ終わりました';
+    const okN = el.querySelectorAll('.fc-st.ok').length; import('./owl.js').then(o => o.flyIn(`${refs.length}件のうち${okN}件、確かめられました`));
   };
 }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
