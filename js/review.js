@@ -1,11 +1,12 @@
 // 査読の部屋（鍵付き）
-// このファイルは AI の呼び出し口（ai.js）を読み込まない。ネットにも一切送らない。
-// 先生が書いたメモを、報告書の形に整えて出すだけ。メモは端末の中だけに置く。
+// このファイルは AI の呼び出し口（ai.js）を読み込まない。ネットにも一切送らない（fetch も使わない）。
+// 下書きは、先生がつけた ◯・△・× と一言メモを、決まった言い回しに並べるだけ。原稿は読まない。メモは端末の中だけに置く。
 import { getKV, setKV } from './store.js';
 import { dateField, wireQuick, jpDate } from './datepick.js';
 
 const FIELDS = [
   ['summary', '論文の概要（ご自身の言葉で）'],
+  ['overall', '総評'],
   ['strengths', 'よい点'],
   ['major', '主な指摘（大きな修正が必要な点）'],
   ['minor', '細かな指摘（表現・図表・文献など）'],
@@ -13,44 +14,162 @@ const FIELDS = [
   ['verdict', '判定（採択／小修正／大修正／不採択 など）'],
 ];
 
-// 研究デザインごとの観点（報告の指針の名前は目印。項目は要点をやさしく言い直したもの）
+// 研究デザインごとの観点。[画面に出す文, 日本語の主題（〜が／〜について）, 英語の主題（the …）]
+// 指針の名前は目印で、項目は要点をやさしく言い直したもの（指針の本文そのものではない）。判定は必ず指針の原文と論文誌の案内で。
 const CHECKS = {
-  qual: ['質的研究（COREQ などが目印）', ['研究者の立場・対象者との関係が書かれている', '対象者の選び方とその理由', 'データ収集の場・方法・時間', 'データが飽和したかの判断', '分析の手順が追える', '結果の主張を支える語りの引用がある', '信用性を高める工夫（メンバーチェック等）']],
-  scale: ['尺度開発（COSMIN などが目印）', ['測りたい概念の定義がはっきりしている', '項目の作り方（文献・聞き取り・専門家）', '内容妥当性の確かめ方', '対象者と人数が分析に足りている', '因子構造の確かめ方', '信頼性（内的整合性・再テスト）', '妥当性（基準・構成概念）', '使える場面と限界']],
-  rct: ['介入研究（CONSORT などが目印）', ['対象の選び方と除外の基準', '割り付けの方法と隠し方', '介入の中身が再現できるほど具体的', '主な評価項目が事前に決まっている', '脱落とその扱い', '効果の大きさと幅（信頼区間）', '害・不利益の報告']],
-  obs: ['観察研究・調査（STROBE などが目印）', ['研究の型（横断・縦断など）がはっきり', '対象と募集の方法', '変数の定義と測り方', '偏りへの手当て', '人数の決め方', '交絡の調整', '結果の一般化の範囲']],
-  review: ['文献レビュー（PRISMA などが目印）', ['問いがはっきり', '検索したデータベースと検索式', '選んだ・除いた基準と流れ', '質の評価の方法', 'まとめ方の方法', '限界と偏り']],
+  qual: { name: '質的研究', en: 'qualitative study', guide: 'COREQ', url: 'https://www.equator-network.org/reporting-guidelines/coreq/', items: [
+    ['研究者の立場・対象者との関係が書かれている', '研究者の立場と対象者との関係', "the researchers' positionality and their relationship with participants"],
+    ['対象者の選び方とその理由', '対象者の選定方法とその理由', 'the sampling strategy and its rationale'],
+    ['データ収集の場・方法・時間', 'データ収集の場・方法・所要時間', 'the setting, methods, and duration of data collection'],
+    ['データが飽和したかの判断', 'データの飽和に関する判断', 'how data saturation was judged'],
+    ['分析の手順が追える', '分析の手順', 'the analytic procedure'],
+    ['結果の主張を支える語りの引用がある', '結果を支える語りの引用', 'participant quotations supporting the findings'],
+    ['信用性を高める工夫（メンバーチェック等）', '信用性を高めるための手続き', 'the strategies used to enhance trustworthiness'],
+  ] },
+  scale: { name: '尺度開発', en: 'instrument development study', guide: 'COSMIN', url: 'https://www.cosmin.nl/', items: [
+    ['測りたい概念の定義がはっきりしている', '測定する概念の定義', 'the definition of the construct to be measured'],
+    ['項目の作り方（文献・聞き取り・専門家）', '項目の作成過程', 'the item generation process'],
+    ['内容妥当性の確かめ方', '内容妥当性の検討方法', 'the assessment of content validity'],
+    ['対象者と人数が分析に足りている', '対象者数とその根拠', 'the sample size and its justification'],
+    ['因子構造の確かめ方', '因子構造の検討方法', 'the examination of the factor structure'],
+    ['信頼性（内的整合性・再テスト）', '信頼性の検討', 'the evaluation of reliability'],
+    ['妥当性（基準・構成概念）', '妥当性の検討', 'the evaluation of validity'],
+    ['使える場面と限界', '尺度の適用範囲と限界', 'the intended use and limitations of the instrument'],
+  ] },
+  rct: { name: '介入研究', en: 'intervention study', guide: 'CONSORT', url: 'https://www.equator-network.org/reporting-guidelines/consort/', items: [
+    ['対象の選び方と除外の基準', '選定基準と除外基準', 'the eligibility criteria'],
+    ['割り付けの方法と隠し方', '割り付けの方法とその隠蔽', 'the randomization and allocation concealment procedures'],
+    ['介入の中身が再現できるほど具体的', '介入内容の具体的な記述', 'the details of the intervention'],
+    ['主な評価項目が事前に決まっている', '主要評価項目の事前の設定', 'the prespecification of the primary outcome'],
+    ['脱落とその扱い', '脱落者とその扱い', 'participant attrition and how it was handled'],
+    ['効果の大きさと幅（信頼区間）', '効果量と信頼区間', 'effect sizes and confidence intervals'],
+    ['害・不利益の報告', '有害事象・不利益の報告', 'the reporting of harms'],
+  ] },
+  obs: { name: '観察研究・調査', en: 'observational study', guide: 'STROBE', url: 'https://www.equator-network.org/reporting-guidelines/strobe/', items: [
+    ['研究の型（横断・縦断など）がはっきり', '研究デザイン', 'the study design'],
+    ['対象と募集の方法', '対象者と募集方法', 'the participants and recruitment methods'],
+    ['変数の定義と測り方', '変数の定義と測定方法', 'the definition and measurement of variables'],
+    ['偏りへの手当て', 'バイアスへの対処', 'the efforts to address potential bias'],
+    ['人数の決め方', '対象者数の設定根拠', 'how the sample size was determined'],
+    ['交絡の調整', '交絡因子の調整', 'the adjustment for confounding factors'],
+    ['結果の一般化の範囲', '結果の一般化可能性', 'the generalizability of the findings'],
+  ] },
+  review: { name: '文献レビュー', en: 'literature review', guide: 'PRISMA', url: 'https://www.equator-network.org/reporting-guidelines/prisma/', items: [
+    ['問いがはっきり', 'レビューの問い', 'the review question'],
+    ['検索したデータベースと検索式', '検索したデータベースと検索式', 'the databases searched and the search strategy'],
+    ['選んだ・除いた基準と流れ', '採択・除外の基準と選定の流れ', 'the eligibility criteria and the study selection process'],
+    ['質の評価の方法', '文献の質の評価方法', 'the quality appraisal methods'],
+    ['まとめ方の方法', '統合の方法', 'the methods of synthesis'],
+    ['限界と偏り', 'レビューの限界とバイアス', 'the limitations and potential biases of the review'],
+  ] },
 };
-const PHRASES = [
-  ['根拠', 'この主張を支える根拠（文献またはデータ）を示してください。', 'Please provide evidence (references or data) to support this claim.'],
-  ['明確化', 'この用語の定義を本文の早い段階で示すと、読者に伝わりやすくなります。', 'Defining this term early in the manuscript would help readers.'],
-  ['方法', '対象者の選定基準と人数の根拠を追記してください。', 'Please describe the inclusion criteria and the rationale for the sample size.'],
-  ['限界', '研究の限界と、結果を一般化できる範囲について考察を加えてください。', 'Please discuss the limitations and the generalizability of the findings.'],
-  ['よい点', '臨床・地域の実践に役立つ、意義のある問いだと考えます。', 'This study addresses an important question relevant to clinical and community practice.'],
-  ['整合', '目的・方法・結果・考察のつながりを、もう一度整えてください。', 'Please ensure consistency among the aims, methods, results, and discussion.'],
-];
+const MARKS = [['o', '◯', 'よい'], ['d', '△', '補足がほしい'], ['x', '×', '大きな修正が要る']];
+
+// ◯・△・× と一言メモから、決まった言い回しで下書きを組み立てる（端末の中だけ。原稿は読まない）
+export function buildDraft(type, marks, lang) {
+  const c = CHECKS[type];
+  const rows = c.items.map(([, ja, en], i) => ({ ja, en, m: marks[`${type}-${i}`]?.m || '', note: (marks[`${type}-${i}`]?.note || '').trim() })).filter(r => r.m);
+  const by = k => rows.filter(r => r.m === k);
+  const o = by('o'), d = by('d'), x = by('x');
+  if (!rows.length) return null;
+  if (lang === 'en') {
+    const note = r => r.note ? ` [Reviewer's note: ${r.note}]` : '';
+    return {
+      overall: `This manuscript reports ${/^[aeiou]/i.test(c.en) ? 'an' : 'a'} ${c.en}. Of the ${rows.length} aspects I reviewed, ${o.length} ${o.length === 1 ? 'was' : 'were'} adequately addressed, ${d.length} would benefit from clarification, and ${x.length} ${x.length === 1 ? 'requires' : 'require'} substantial revision.`,
+      strengths: o.map(r => `The manuscript clearly describes ${r.en}.${note(r)}`),
+      major: x.map(r => `The manuscript does not adequately describe ${r.en}.${note(r)} Please address this point in the revision.`),
+      minor: d.map(r => `The description of ${r.en} would benefit from further detail.${note(r)}`),
+    };
+  }
+  const note = r => r.note ? `${r.note.replace(/[。．.]$/, '')}。` : '';
+  return {
+    overall: `本論文は${c.name}として報告されている。確認した${rows.length}の観点のうち、${o.length}項目は適切に記述されていた。一方、${d.length}項目に補足が、${x.length}項目に大きな修正が必要と考える。`,
+    strengths: o.map(r => `${r.ja}が、適切に記述されている。${note(r)}`),
+    major: x.map(r => `${r.ja}について、記述が不十分である。${note(r)}追記または修正をお願いしたい。`),
+    minor: d.map(r => `${r.ja}について、もう少し説明を加えると、読者に伝わりやすくなる。${note(r)}`),
+  };
+}
+
+// 言い回し帳（分野別）。よく使われる査読の言い回しを、やさしい形にしたもの。特定の本や論文誌からの引用ではない。
+const PHRASES = {
+  '総評・よい点': [
+    ['臨床・地域の実践に役立つ、意義のある問いだと考えます。', 'This study addresses an important question relevant to clinical and community practice.'],
+    ['論文は全体としてよく整理されており、読みやすいと感じました。', 'The manuscript is generally well organized and clearly written.'],
+    ['本研究の着眼点には独自性があります。', 'The study offers an original perspective on the topic.'],
+    ['以下の点を修正することで、論文はさらによくなると考えます。', 'I believe the manuscript would be strengthened by addressing the following points.'],
+  ],
+  '序論・目的': [
+    ['研究の背景から目的までの流れを、もう少し明確に示してください。', 'Please clarify the logical flow from the background to the study aims.'],
+    ['先行研究で何が分かっていて、何が分かっていないのかを整理してください。', 'Please clarify what is already known and what gap this study addresses.'],
+    ['この用語の定義を本文の早い段階で示すと、読者に伝わりやすくなります。', 'Defining this term early in the manuscript would help readers.'],
+    ['研究目的と研究の問いを、一文で明確に述べてください。', 'Please state the study aim and research question clearly in a single sentence.'],
+  ],
+  '方法': [
+    ['対象者の選定基準と人数の根拠を追記してください。', 'Please describe the inclusion criteria and the rationale for the sample size.'],
+    ['データ収集の手順を、再現できる程度に詳しく記述してください。', 'Please describe the data collection procedure in sufficient detail to allow replication.'],
+    ['分析方法の選択理由を説明してください。', 'Please explain the rationale for the choice of analytic method.'],
+    ['使用した尺度の信頼性と妥当性について、情報を追記してください。', 'Please provide information on the reliability and validity of the instruments used.'],
+    ['欠損値の扱いについて記述してください。', 'Please describe how missing data were handled.'],
+  ],
+  '倫理': [
+    ['倫理審査の承認と、同意を得た方法を明記してください。', 'Please state the ethics approval and how informed consent was obtained.'],
+    ['対象者の匿名性を守るための配慮を追記してください。', 'Please describe the measures taken to protect participant anonymity.'],
+    ['利益相反の有無を記載してください。', 'Please declare any conflicts of interest.'],
+  ],
+  '結果': [
+    ['この主張を支える根拠（文献またはデータ）を示してください。', 'Please provide evidence (references or data) to support this claim.'],
+    ['表と本文の数値が一致しているか、確認してください。', 'Please check that the values in the tables are consistent with those in the text.'],
+    ['結果と解釈を分けて記述してください。', 'Please separate the results from their interpretation.'],
+    ['効果量と信頼区間もあわせて示してください。', 'Please report effect sizes and confidence intervals in addition to p-values.'],
+  ],
+  '考察・結論': [
+    ['研究の限界と、結果を一般化できる範囲について考察を加えてください。', 'Please discuss the limitations and the generalizability of the findings.'],
+    ['結論が、得られた結果の範囲を超えていないか、確認してください。', 'Please ensure that the conclusions do not go beyond what the data support.'],
+    ['先行研究との共通点と相違点を、もう少し具体的に論じてください。', 'Please discuss in more detail how the findings agree or differ from previous studies.'],
+    ['実践や今後の研究への示唆を、具体的に述べてください。', 'Please state the implications for practice and future research more specifically.'],
+    ['目的・方法・結果・考察のつながりを、もう一度整えてください。', 'Please ensure consistency among the aims, methods, results, and discussion.'],
+  ],
+  '文献・表現': [
+    ['本文の引用と文献リストが対応しているか、確認してください。', 'Please check that all in-text citations correspond to the reference list.'],
+    ['より新しい文献を加えることをご検討ください。', 'Please consider adding more recent references.'],
+    ['用語の使い方を、論文全体で統一してください。', 'Please use terminology consistently throughout the manuscript.'],
+    ['図表のタイトルと注を、図表だけで内容が分かるように整えてください。', 'Please revise the table and figure titles and notes so that each can be understood on its own.'],
+    ['英文の校正を受けることをお勧めします。', 'I recommend that the manuscript be edited for English language.'],
+  ],
+};
 
 export async function renderReview(root) {
   window.__TOMORI_ROOM = 'review';
   const memo = await getKV('reviewMemo', {});
+  const mine = await getKV('myPhrases', []);
+  const q = s => root.querySelector(s);
   root.innerHTML = `
     <div class="review-room">
       <div class="lock-banner">🔒 査読の部屋：ここで書いたものはAIに一切渡しません。インターネットにも送りません。下の道具もすべて端末の中だけで動きます。</div>
       <details class="card why-noai"><summary><b>なぜ査読ではAIを使わないの？（できること・できないこと）</b></summary>
         <p>査読で預かった原稿は、著者の秘密です。論文誌の多くは、査読者が原稿やその一部を生成AIに入れることを禁じています。たとえば大手出版社のElsevierは、原稿をAIに入れると著者の秘密や権利を損なうおそれがあり、個人情報の決まりにもふれうる、としています。査読の判断そのものも、査読者が自分で行い、責任を持つものとされています（<a href="https://www.elsevier.com/about/policies-and-standards/the-use-of-generative-ai-and-ai-assisted-technologies-in-the-review-process" target="_blank" rel="noopener">Elsevierの方針</a>）。決まりは論文誌ごとにちがうので、依頼のたびに、その論文誌の案内も確かめてください。</p>
-        <p><b>この部屋でできること（AIを使わず、端末の中だけ）</b>：研究の型ごとの観点チェックリスト／日本語と英語の言い回し集／締め切りの一覧／メモを報告書の形に並べる。</p>
-        <p><b>しないこと</b>：原稿や査読メモをAIやインターネットに送ること。端末の中だけで動くAIも、いまは入れていません。</p>
+        <p><b>この部屋でできること（AIを使わず、端末の中だけ）</b>：◯・△・×と一言メモから報告書の下書きを組み立てる／分野別の言い回し帳（日本語・英語）／締め切りの一覧／メモを報告書の形に並べる。</p>
+        <p><b>しないこと</b>：原稿や査読メモをAIやインターネットに送ること。原稿をこのアプリに入れることもしません（下書きは、先生がつけた印とメモだけで作ります）。</p>
       </details>
       <details class="card rv-tool" open><summary><b>📅 預かっている査読と締め切り</b></summary><div id="rv-list"></div>
         <div class="row"><input id="rl-t" placeholder="呼び名（例：○○誌 1回目）">${dateField('rl-d')}<button id="rl-add" type="button" class="small">足す</button></div></details>
-      <details class="card rv-tool"><summary><b>☑ 研究の型ごとの観点チェックリスト</b></summary>
-        <select id="rv-type">${Object.entries(CHECKS).map(([k, [n]]) => `<option value="${k}">${n}</option>`).join('')}</select>
-        <ul class="rv-checks" id="rv-checks"></ul><p class="note">気になった項目の「メモへ」を押すと、主な指摘の欄に見出しだけ入ります。中身はご自身の言葉で。</p></details>
-      <details class="card rv-tool"><summary><b>💬 言い回し集（日本語・英語）</b></summary>
-        <p class="note">押すと、最後にさわった欄の末尾に入ります。</p>
-        <div class="phrases">${PHRASES.map(([k, ja, en], i) => `<div class="phrase"><em>${k}</em><button type="button" class="ghost small" data-ph="${i}" data-l="ja">${ja}</button><button type="button" class="ghost small en" data-ph="${i}" data-l="en">${en}</button></div>`).join('')}</div></details>
+      <details class="card rv-tool" open><summary><b>🧩 チェックで組み立てる下書き</b></summary>
+        <p class="note">原稿を読みながら、観点ごとに ◯（よい）・△（補足がほしい）・×（大きな修正が要る）を選び、気づいたことを一言メモします。「下書きを組み立てる」を押すと、決まった言い回しで「総評 → よい点 → 主な指摘 → 細かな指摘」が並びます。AIは使いません。</p>
+        <div class="row"><select id="rv-type">${Object.entries(CHECKS).map(([k, c]) => `<option value="${k}">${c.name}（${c.guide} などが目印）</option>`).join('')}</select><a id="rv-guide" target="_blank" rel="noopener" class="small"></a></div>
+        <ul class="rv-checks rv-marks" id="rv-checks"></ul>
+        <div class="row"><button type="button" class="primary" id="rv-build-ja">下書きを組み立てる（日本語）</button><button type="button" id="rv-build-en">英語で組み立てる</button><button type="button" class="ghost small" id="rv-marks-clear">印を全部はずす</button></div>
+        <div id="rv-draft" hidden><pre class="report" id="rv-draft-out"></pre>
+          <p class="note">これは決まった言い回しを並べただけの下書きです。判断と言葉は、ご自身で直して仕上げてください。<span id="rv-draft-en-note"></span></p>
+          <div class="row"><button type="button" class="primary" id="rv-draft-put">この下書きを、下のメモ欄に入れる</button><button type="button" id="rv-draft-copy">コピー</button></div></div>
+        <p class="note">観点は、報告の指針（COREQ・COSMIN・CONSORT・STROBE・PRISMA）を目印に、要点をやさしく言い直したものです。指針そのものではありません。正確な項目は、上のリンクの原文と、論文誌の案内で確かめてください。</p>
+      </details>
+      <details class="card rv-tool"><summary><b>💬 言い回し帳（分野別・日本語と英語）</b></summary>
+        <p class="note">押すと、最後にさわった欄の末尾に入ります。よく使われる査読の言い回しを、やさしい形にしたものです（特定の本や論文誌からの引用ではありません）。</p>
+        <div class="row ph-tabs">${[...Object.keys(PHRASES), '自分の言い回し'].map((k, i) => `<button type="button" class="tab ${i ? '' : 'on'}" data-pc="${k}">${k}</button>`).join('')}</div>
+        <div class="phrases" id="rv-phrases"></div>
+        <div class="row" id="ph-add" hidden><input id="ph-new" placeholder="よく使う言い回しを足す（端末の中だけに置きます）"><button type="button" class="small" id="ph-new-add">足す</button></div></details>
       <label>原稿の呼び名（例：○○誌 2026-12 依頼分）<input id="rv-title" value="${esc(memo.title || '')}"></label>
-      ${FIELDS.map(([k, label]) => `<label>${label}<textarea id="rv-${k}" rows="${k === 'verdict' ? 2 : 4}">${esc(memo[k] || '')}</textarea></label>`).join('')}
+      ${FIELDS.map(([k, label]) => `<label>${label}<textarea id="rv-${k}" rows="${k === 'verdict' ? 2 : k === 'overall' ? 3 : 4}">${esc(memo[k] || '')}</textarea></label>`).join('')}
       <div class="row">
         <button class="primary" id="rv-make" type="button">報告書の形に整える</button>
         <button class="ghost" id="rv-clear" type="button">このメモを消す</button>
@@ -62,47 +181,92 @@ export async function renderReview(root) {
       </div>
     </div>`;
   const save = async () => {
-    const m = { title: root.querySelector('#rv-title').value };
-    for (const [k] of FIELDS) m[k] = root.querySelector(`#rv-${k}`).value;
+    const m = { title: q('#rv-title').value };
+    for (const [k] of FIELDS) m[k] = q(`#rv-${k}`).value;
     await setKV('reviewMemo', m);
     return m;
   };
-  root.querySelectorAll('textarea, #rv-title').forEach(el => el.addEventListener('input', save));
-  let last = root.querySelector('#rv-major');
-  root.querySelectorAll('textarea').forEach(t => t.addEventListener('focus', () => last = t));
+  root.querySelectorAll('.review-room > label textarea, #rv-title').forEach(el => el.addEventListener('input', save));
+  let last = q('#rv-major');
+  root.querySelectorAll('.review-room > label textarea').forEach(t => t.addEventListener('focus', () => last = t));
   const append = async (t, text) => { t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + text; await save(); };
-  root.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => append(last, PHRASES[b.dataset.ph][b.dataset.l === 'en' ? 2 : 1]));
-  const ticks = await getKV('reviewTicks', {});
-  const drawChecks = () => {
-    const k = root.querySelector('#rv-type').value;
-    root.querySelector('#rv-checks').innerHTML = CHECKS[k][1].map((c, i) => `<li><label class="row"><input type="checkbox" data-c="${k}-${i}" ${ticks[k + '-' + i] ? 'checked' : ''}> ${c}</label><button type="button" class="ghost small" data-to="${i}">メモへ</button></li>`).join('');
-    root.querySelectorAll('[data-c]').forEach(c => c.onchange = () => { ticks[c.dataset.c] = c.checked; setKV('reviewTicks', ticks); });
-    root.querySelectorAll('[data-to]').forEach(b => b.onclick = () => append(root.querySelector('#rv-major'), `【${CHECKS[k][1][b.dataset.to]}】`));
+
+  // ---- 言い回し帳 ----
+  let cat = Object.keys(PHRASES)[0];
+  const drawPhrases = () => {
+    const isMine = cat === '自分の言い回し';
+    q('#ph-add').hidden = !isMine;
+    q('#rv-phrases').innerHTML = isMine
+      ? (mine.length ? mine.map((t, i) => `<div class="phrase mine"><button type="button" class="ghost small" data-my="${i}">${esc(t)}</button><button type="button" class="ghost small" data-my-rm="${i}">外す</button></div>`).join('') : '<p class="note">まだありません。下の欄から足せます。</p>')
+      : PHRASES[cat].map(([ja, en], i) => `<div class="phrase two"><button type="button" class="ghost small" data-ph="${i}" data-l="0">${ja}</button><button type="button" class="ghost small en" data-ph="${i}" data-l="1">${en}</button></div>`).join('');
+    root.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => append(last, PHRASES[cat][b.dataset.ph][b.dataset.l]));
+    root.querySelectorAll('[data-my]').forEach(b => b.onclick = () => append(last, mine[b.dataset.my]));
+    root.querySelectorAll('[data-my-rm]').forEach(b => b.onclick = async () => { mine.splice(+b.dataset.myRm, 1); await setKV('myPhrases', mine); drawPhrases(); });
   };
-  root.querySelector('#rv-type').onchange = drawChecks; drawChecks();
+  root.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { cat = b.dataset.pc; root.querySelectorAll('[data-pc]').forEach(x => x.classList.toggle('on', x === b)); drawPhrases(); });
+  q('#ph-new-add').onclick = async () => { const t = q('#ph-new').value.trim(); if (!t) return; mine.push(t); await setKV('myPhrases', mine); q('#ph-new').value = ''; drawPhrases(); };
+  drawPhrases();
+
+  // ---- チェックで組み立てる下書き ----
+  const marks = await getKV('reviewMarks', {});
+  const saveMarks = () => setKV('reviewMarks', marks);
+  const drawChecks = () => {
+    const k = q('#rv-type').value, c = CHECKS[k];
+    const g = q('#rv-guide'); g.href = c.url; g.textContent = `${c.guide} の原文を開く`;
+    q('#rv-checks').innerHTML = c.items.map(([label], i) => { const id = `${k}-${i}`, v = marks[id] || {}; return `<li><div class="rv-item"><span>${label}</span><span class="rv-mk" role="radiogroup" aria-label="${label}">${MARKS.map(([m, s, t]) => `<button type="button" class="mk mk-${m} ${v.m === m ? 'on' : ''}" data-id="${id}" data-m="${m}" title="${t}" aria-pressed="${v.m === m}">${s}</button>`).join('')}</span></div><input class="rv-note" data-note="${id}" value="${esc(v.note || '')}" placeholder="一言メモ（例：選定基準が書かれていない）"></li>`; }).join('');
+    root.querySelectorAll('.mk').forEach(b => b.onclick = () => { const id = b.dataset.id; marks[id] ||= {}; marks[id].m = marks[id].m === b.dataset.m ? '' : b.dataset.m; saveMarks(); drawChecks(); });
+    root.querySelectorAll('[data-note]').forEach(n => n.oninput = () => { (marks[n.dataset.note] ||= {}).note = n.value; saveMarks(); });
+  };
+  q('#rv-type').value = await getKV('reviewType', 'qual');
+  q('#rv-type').onchange = () => { setKV('reviewType', q('#rv-type').value); q('#rv-draft').hidden = true; drawChecks(); };
+  drawChecks();
+  let draft = null;
+  const build = lang => {
+    draft = buildDraft(q('#rv-type').value, marks, lang);
+    if (!draft) { alert('先に、観点に ◯・△・× をつけてください。'); return; }
+    const H = lang === 'en' ? ['Overall assessment', 'Strengths', 'Major comments', 'Minor comments'] : ['総評', 'よい点', '主な指摘', '細かな指摘'];
+    const list = xs => xs.length ? xs.map((x, i) => `${i + 1}. ${x}`).join('\n') : (lang === 'en' ? '(none)' : '（なし）');
+    q('#rv-draft-out').textContent = `■ ${H[0]}\n${draft.overall}\n\n■ ${H[1]}\n${list(draft.strengths)}\n\n■ ${H[2]}\n${list(draft.major)}\n\n■ ${H[3]}\n${list(draft.minor)}`;
+    q('#rv-draft-en-note').textContent = lang === 'en' ? ' 一言メモは [Reviewer\'s note: …] の中に書いたままの言葉で入っています。英語に直してください。' : '';
+    q('#rv-draft').hidden = false;
+    import('./owl.js').then(o => o.glow(q('#rv-draft-out'))); // 絵と動きだけ。AIやネットは使わない
+  };
+  q('#rv-build-ja').onclick = () => build('ja');
+  q('#rv-build-en').onclick = () => build('en');
+  q('#rv-draft-copy').onclick = () => navigator.clipboard.writeText(q('#rv-draft-out').textContent).catch(() => {});
+  q('#rv-draft-put').onclick = async () => {
+    if (!draft) return;
+    for (const k of ['overall', 'strengths', 'major', 'minor']) { const t = q(`#rv-${k}`); const add = Array.isArray(draft[k]) ? draft[k].join('\n') : draft[k]; if (add) t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + add; }
+    await save(); q('#rv-overall').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  q('#rv-marks-clear').onclick = async () => { if (!confirm('この型の ◯・△・× と一言メモを、全部はずしますか？')) return; const k = q('#rv-type').value; for (const id of Object.keys(marks)) if (id.startsWith(k + '-')) delete marks[id]; await saveMarks(); q('#rv-draft').hidden = true; drawChecks(); };
+
+  // ---- 締め切りの一覧 ----
   const list = await getKV('reviewList', []);
   const drawList = () => {
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    root.querySelector('#rv-list').innerHTML = list.length ? `<ul class="rv-dl">${list.sort((a, b) => a.due.localeCompare(b.due)).map((r, i) => { const d = Math.round((new Date(r.due + 'T00:00') - today) / 864e5); return `<li class="${r.done ? 'done' : d <= 3 ? 'soon' : ''}"><label class="row"><input type="checkbox" data-done="${i}" ${r.done ? 'checked' : ''}> ${esc(r.title)}</label><span>${jpDate(r.due)}　${r.done ? '提出済み' : d < 0 ? `${-d}日すぎています` : d === 0 ? '今日まで' : `あと${d}日`}</span><button type="button" class="ghost small" data-rm="${i}">外す</button></li>`; }).join('')}</ul>` : '<p class="note">まだありません。</p>';
+    q('#rv-list').innerHTML = list.length ? `<ul class="rv-dl">${list.sort((a, b) => a.due.localeCompare(b.due)).map((r, i) => { const d = Math.round((new Date(r.due + 'T00:00') - today) / 864e5); return `<li class="${r.done ? 'done' : d <= 3 ? 'soon' : ''}"><label class="row"><input type="checkbox" data-done="${i}" ${r.done ? 'checked' : ''}> ${esc(r.title)}</label><span>${jpDate(r.due)}　${r.done ? '提出済み' : d < 0 ? `${-d}日すぎています` : d === 0 ? '今日まで' : `あと${d}日`}</span><button type="button" class="ghost small" data-rm="${i}">外す</button></li>`; }).join('')}</ul>` : '<p class="note">まだありません。</p>';
     root.querySelectorAll('[data-done]').forEach(c => c.onchange = async () => { list[c.dataset.done].done = c.checked; await setKV('reviewList', list); drawList(); });
     root.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { list.splice(+b.dataset.rm, 1); await setKV('reviewList', list); drawList(); });
   };
   drawList();
   wireQuick(root);
-  root.querySelector('#rl-add').onclick = async () => { const t = root.querySelector('#rl-t').value.trim(), d = root.querySelector('#rl-d').value; if (!t || !d) return; list.push({ title: t, due: d, done: false }); await setKV('reviewList', list); root.querySelector('#rl-t').value = ''; drawList(); };
-  root.querySelector('#rv-make').onclick = async () => {
+  q('#rl-add').onclick = async () => { const t = q('#rl-t').value.trim(), d = q('#rl-d').value; if (!t || !d) return; list.push({ title: t, due: d, done: false }); await setKV('reviewList', list); q('#rl-t').value = ''; drawList(); };
+
+  // ---- 報告書の形に整える ----
+  q('#rv-make').onclick = async () => {
     const m = await save();
     const text = makeReport(m);
-    const out = root.querySelector('#rv-out');
+    const out = q('#rv-out');
     out.textContent = text; out.hidden = false;
     import('./owl.js').then(o => o.glow(out)); // 絵と動きだけ。AIやネットは使わない
-    root.querySelector('#rv-actions').hidden = false;
-    root.querySelector('#rv-copy').onclick = () => navigator.clipboard.writeText(text);
-    root.querySelector('#rv-dl').onclick = () => download(`査読報告_${m.title || '無題'}.txt`, text);
+    q('#rv-actions').hidden = false;
+    q('#rv-copy').onclick = () => navigator.clipboard.writeText(text);
+    q('#rv-dl').onclick = () => download(`査読報告_${m.title || '無題'}.txt`, text);
   };
-  root.querySelector('#rv-clear').onclick = async () => {
-    if (!confirm('この査読メモを消しますか？（毎日の控えには残っています）')) return;
-    await setKV('reviewMemo', {}); renderReview(root);
+  q('#rv-clear').onclick = async () => {
+    if (!confirm('この査読メモを消しますか？（◯・△・×の印も消します。毎日の控えには残っています）')) return;
+    await setKV('reviewMemo', {}); await setKV('reviewMarks', {}); renderReview(root);
   };
 }
 
@@ -113,7 +277,7 @@ export function makeReport(m) {
     `査読報告書${m.title ? `（${m.title}）` : ''}`,
     `作成日：${new Date().toLocaleDateString('ja-JP')}`,
     '',
-    ...FIELDS.flatMap(([k, label]) => m[k]?.trim() ? [`■ ${label.replace(/（.*）/, '')}`, ['summary', 'verdict'].includes(k) ? m[k].trim() : bullets(m[k]), ''] : []),
+    ...FIELDS.flatMap(([k, label]) => m[k]?.trim() ? [`■ ${label.replace(/（.*）/, '')}`, ['summary', 'overall', 'verdict'].includes(k) ? m[k].trim() : bullets(m[k]), ''] : []),
   ].join('\n').trim() + '\n';
 }
 
@@ -123,4 +287,4 @@ function download(name, text) {
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
