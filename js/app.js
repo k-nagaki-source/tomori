@@ -2,7 +2,7 @@
 import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD } from './config.js';
 import * as db from './store.js';
 import { owlSVG, setMood, flyIn, peekDogs, playOpening, carry, cheer, glow } from './owl.js';
-import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
+import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, protectAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
 import { splitChapters, mechanicalCheck, commentSystem, commentUser, secondSystem, secondUser } from './check.js';
@@ -32,9 +32,10 @@ function deskGreeting(papers) {
 
 // ---------- 共通 ----------
 async function book() { return db.getKV('nameBook', { entries: [] }); }
-// 先生の呼び名（端末の設定。はじめは「先生」）。カルテの書き手は 'teacher'（AIは 'クロちゃん'）で持つ。
+// 先生の呼び名（端末の設定。はじめは「先生」）。カルテの書き手は 'teacher'（AIは 'トモリ'）で持つ。
 async function teacherName() { return (await db.getKV('teacherName', '')) || '先生'; }
-const isTeacher = k => k.who !== 'クロちゃん';
+const AI_WHO = 'トモリ'; // カルテに書くAIの名前（前の版の記録には 'クロちゃん' が残っている）
+const isTeacher = k => !['クロちゃん', 'トモリ'].includes(k.who);
 async function labels() { return db.getKV('labels', DEFAULT_LABELS); }
 const show = (b, text) => unmask(text, b); // 画面に出すときだけ本名に戻す
 
@@ -169,7 +170,7 @@ async function intake(batch) {
   for (const n of picked) { const e = addEntry(b, n.real, n.kind, lb); if (n.real === author) authorEntry = e; }
   await db.setKV('nameBook', b);
 
-  const masked = mask(text, b);
+  const masked = mask(protectAliases(text, lb), b); // もとから「学生A」と書いてある所は、別物として守る
   const chapters = splitChapters(masked);
   const mech = mechanicalCheck(masked);
   const alias = authorEntry ? authorEntry.alias : '（書いた人：未登録）';
@@ -179,17 +180,17 @@ async function intake(batch) {
     chapters, mech, comments: {}, createdAt: new Date().toISOString(),
   };
   await db.put('papers', paper);
-  await karte(paper.id, 'クロちゃん', `論文を受け取り、${chapters.length}つの章に分けました。機械チェックで${mech.length}件の気づき。`);
+  await karte(paper.id, AI_WHO, `論文を受け取り、${chapters.length}つの章に分けました。機械チェックで${mech.length}件の気づき。`);
 
   const jobs = chapters.filter(c => !/引用文献|参考文献|^文献|謝辞/.test(c.title) && c.text.length > 30 && !(c.title === '冒頭' && c.text.length < 400))
     .map(c => ({ customId: `${paper.id}-${c.no}`, system: commentSystem(mode), user: commentUser(c, alias) }));
   try {
     const res = await ask(jobs, { title: batch ? 'やっといて（内容へのコメント下書き）' : '内容へのコメント下書き', batch, book: b, forceApi: batch });
-    if (!res) { await karte(paper.id, 'クロちゃん', 'AIへの依頼は見送りました（機械チェックのみ）。'); location.hash = `#paper/${paper.id}`; return; }
+    if (!res) { await karte(paper.id, AI_WHO, 'AIへの依頼は見送りました（機械チェックのみ）。'); location.hash = `#paper/${paper.id}`; return; }
     if (res.mode === 'batch') {
       paper.batchId = res.batchId; if (res.practice) paper.practice = res.practice;
       await db.put('papers', paper);
-      await karte(paper.id, 'クロちゃん', '「やっといて」で受け付けました。終わったら、論文カードが緑に変わります。');
+      await karte(paper.id, AI_WHO, '「やっといて」で受け付けました。終わったら、論文カードが緑に変わります。');
       location.hash = '#desk'; renderDesk();
       flyIn('受け付けました。裏で読んでおきますね');
     } else {
@@ -229,7 +230,7 @@ async function applyResults(paper, results) {
   }
   paper.status = 'drafted'; paper.updatedAt = new Date().toISOString(); delete paper.batchId; delete paper.practice;
   await db.put('papers', paper);
-  await karte(paper.id, 'クロちゃん', `内容へのコメント下書きを${results.length}章ぶん用意しました。`);
+  await karte(paper.id, AI_WHO, `内容へのコメント下書きを${results.length}章ぶん用意しました。`);
   flyIn('下読みが終わりました');
 }
 
@@ -292,7 +293,7 @@ async function renderPaper(id) {
         ${p.mech.length ? `<ul class="mech">${p.mech.map(m => `<li><span class="tag">${esc(m.kind)}</span>${m.line ? `${m.line}行目：` : ''}${esc(m.hint)}${m.snippet ? `<br><small>${esc(show(b, m.snippet))}</small>` : ''}</li>`).join('')}</ul>` : '<p class="note">機械チェックで気になるところはありませんでした。</p>'}
       </div>
       <div class="tabpane" data-p="kt" hidden>
-        <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'mayu' : 'kuro'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : k.who)}</b>${esc(show(b, k.what))}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.share ? '<span class="share">学生に見せる</span>' : ''}</li>`).join('')}</ol>
+        <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'by-teacher' : 'by-ai'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : AI_WHO)}</b>${esc(show(b, k.what))}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.share ? '<span class="share">学生に見せる</span>' : ''}</li>`).join('')}</ol>
         <form id="kform" class="card">
           <label>指摘したこと・変わったこと<textarea name="what" rows="3" required></textarea></label>
           ${often.length ? `<div class="often"><small class="note">よく書く言葉（押すと入ります）：</small>${often.map(t => `<button type="button" class="ghost small chip" data-often="${esc(t)}">${esc(t.length > 24 ? t.slice(0, 24) + '…' : t)}</button>`).join('')}</div>` : ''}
@@ -327,7 +328,7 @@ async function renderPaper(id) {
       const res = await ask(jobs, { title: 'ふたつの目（コメント下書きの見直し）', batch: false, maxTokens: 1200, book: b });
       if (!res) return;
       p.second = {}; for (const r of res.results) p.second[r.customId.split('-').pop()] = r.text;
-      await db.put('papers', p); await karte(id, 'クロちゃん', `ふたつの目で、コメント下書きを${res.results.length}章ぶん見直しました。`);
+      await db.put('papers', p); await karte(id, AI_WHO, `ふたつの目で、コメント下書きを${res.results.length}章ぶん見直しました。`);
       flyIn('見直しが終わりました'); renderPaper(id);
     } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
   };
@@ -351,7 +352,7 @@ async function renderPaper(id) {
       '■ 指摘したこと', ...list.map((k, i) => `${i + 1}. ${show(b, k.what)}`), '', '■ 次にやること', ...list.filter(k => k.next).map((k, i) => `${i + 1}. ${show(b, k.next)}`)].join('\n');
     const d = document.createElement('dialog'); d.className = 'name-dialog';
     const soft = [`${show(b, p.alias)} さんへ`, '', 'ここまでよく取り組みましたね。読ませてもらって、次に進むためのポイントをまとめました。', '', '■ 見直してほしいところ', ...list.map((k, i) => `${i + 1}. ${show(b, k.what)}`), '', '■ 次にやること（ひとつずつで大丈夫です）', ...list.filter(k => k.next).map((k, i) => `${i + 1}. ${show(b, k.next)}`), '', 'わからないところは、いつでも聞きにきてください。'].join('\n');
-    d.innerHTML = `<h3>学生に見せられる版</h3><p class="note">「学生に見せる」にした、先生の指摘だけを並べています。クロちゃんの下書きは入りません。言い方を選べます（端末の中で整えるだけで、AIには送りません）。</p>
+    d.innerHTML = `<h3>学生に見せられる版</h3><p class="note">「学生に見せる」にした、先生の指摘だけを並べています。トモリ（AI）の下書きは入りません。言い方を選べます（端末の中で整えるだけで、AIには送りません）。</p>
       <div class="row"><label class="row"><input type="radio" name="tone" value="plain" checked> そのまま</label><label class="row"><input type="radio" name="tone" value="soft"> やわらかく</label></div><pre class="report"></pre><div class="row end"><button data-a="print">印刷・PDFにする</button><button data-a="copy">コピー</button><button class="primary" data-a="close">閉じる</button></div>`;
     let cur = text; d.querySelector('pre').textContent = cur;
     d.querySelectorAll('[name=tone]').forEach(r => r.onchange = () => { cur = r.value === 'soft' ? soft : text; d.querySelector('pre').textContent = cur; });
@@ -375,7 +376,7 @@ async function renderPaper(id) {
   $('#radio3').onclick = () => {
     const b2 = $('#radio3');
     if (b2.dataset.on) { stopSpeak(); b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; return; }
-    const first = t => (t || '').replace(/[#*>\-・]/g, '').split(/(?<=。)/).slice(0, 2).join('').trim();
+    const first = t => ((t || '').replace(/[#*>\-・]/g, '') || ' ').match(/[^。]*。|[^。]+$/g)?.slice(0, 2).join('').trim() || '';
     const parts = [`${show(b, p.alias)}さんの論文、${show(b, p.title || '')}。${p.mode === 'grad' ? '院生' : '卒論'}モードです。全部で${p.chapters.length}章。機械チェックの気づきは${p.mech.length}件でした。`,
       ...p.chapters.filter(c => p.comments[c.no]).map(c => `${c.title}。${first(show(b, p.comments[c.no]))}`), '気になるところは、コメント下書きで確かめてください。以上です。'];
     let text = parts.join('\n'); if (text.length > 1000) text = text.slice(0, 1000) + '。続きは画面で。';
@@ -426,13 +427,13 @@ async function renderGrow() {
       <div class="row end">${vs.ok ? '<button type="button" id="w-mic">🎙 声で</button>' : ''}<button class="primary" id="w-add" type="button">箱に入れる</button></div>
     </div>
     ${Object.entries(KIND).map(([k, v]) => `<h3>${v}</h3><ul class="wishes">${wishes.filter(w => w.kind === k).map(w => `<li>${esc(w.text)} <small>${new Date(w.at).toLocaleDateString('ja-JP')}</small> <button class="ghost small" data-del="${w.id}">取り消す</button></li>`).join('') || '<li class="note">まだありません</li>'}</ul>`).join('')}
-    <button id="w-export" type="button">クロちゃんへの依頼書をつくる</button>
+    <button id="w-export" type="button">作り手への依頼書をつくる</button>
   </section>`;
   if ($('#w-mic')) { let stop; $('#w-mic').onclick = () => { if (stop) { stop(); stop = null; return; } stop = listen($('#w-text')); }; }
   $('#w-add').onclick = async () => { const t = $('#w-text').value.trim(); if (!t) return; await db.put('wishes', { id: db.uid(), at: new Date().toISOString(), kind: $('#w-kind').value, text: t }); renderGrow(); };
   view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await db.del('wishes', b.dataset.del); renderGrow(); });
   $('#w-export').onclick = () => {
-    const text = ['# Tomori 改修の依頼書', `作成：${new Date().toLocaleString('ja-JP')}`, '', 'クロちゃんへ。同梱の「育て方メモ.md」を先に読み、変更前に必ず控えを取ってから進めてください。わからない点は推測で埋めず、質問してください。', '',
+    const text = ['# Tomori 改修の依頼書', `作成：${new Date().toLocaleString('ja-JP')}`, '', 'アプリの作り手へ。同梱の「育て方メモ.md」を先に読み、変更前に必ず控えを取ってから進めてください。わからない点は推測で埋めず、質問してください。', '',
       ...Object.entries(KIND).flatMap(([k, v]) => { const l = wishes.filter(w => w.kind === k); return l.length ? [`## ${v}`, ...l.map(w => `- ${w.text}`), ''] : []; })].join('\n');
     downloadText('Tomori_依頼書.md', text);
   };
@@ -641,7 +642,7 @@ async function renderSettings() {
     await db.setKV('apiKey', $('#s-key').value.trim());
     await db.setKV('model', $('#s-model').value);
     await db.setKV('monthlyCapYen', Number($('#s-cap').value));
-    await db.setKV('yenPerUsd', Number($('#s-yen').value));
+    { const y = Number($('#s-yen').value); await db.setKV('yenPerUsd', y >= 50 && y <= 1000 ? y : 150); }
     await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
     await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
     await db.setKV('aiRoute', view.querySelector('input[name=route]:checked').value);
@@ -689,7 +690,7 @@ async function boot() {
   const op = await db.getKV('opening', 'short');
   await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short');
   await db.setKV('openedOnce', true);
-  await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {}));
+  await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => console.warn('毎日の控えがとれませんでした', e)); // 控えがとれなくても、アプリは開く
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
   window.addEventListener('hashchange', route);
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };

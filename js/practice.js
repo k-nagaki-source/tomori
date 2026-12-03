@@ -4,7 +4,7 @@
 //   （2026-12-03 に Crossref で実在を確認：doi 10.1207/s15324796abm2601_01）。「架空」とついた文献は「未確認」になるのが正しい動きです。
 // ・わざと、まちがいを仕込んであります（下の PLANTED に一覧）。
 import * as db from './store.js';
-import { mask, addEntry, DEFAULT_LABELS } from './anon.js';
+import { mask, addEntry, protectAliases, DEFAULT_LABELS } from './anon.js';
 import { splitChapters, mechanicalCheck } from './check.js';
 
 export const PLANTED = [
@@ -150,7 +150,7 @@ export async function loadPractice() {
   const added = names.map(n => n[0]).filter(r => !had.has(r));
 
   const make = (raw, author, title, mode, status, createdDaysAgo) => {
-    const text = mask(raw, book);
+    const text = mask(protectAliases(raw, labels), book);
     return { id: db.uid(), alias: ent[author].alias, title, mode, status, text, chapters: splitChapters(text), mech: mechanicalCheck(text), comments: {}, createdAt: ago(createdDaysAgo), practice0: true };
   };
   const p1 = make(SOTSURON, '青葉 みのり', '卒論・服薬セルフマネジメント（練習）', 'thesis', 'drafted', 9);
@@ -162,10 +162,10 @@ export async function loadPractice() {
 
   const kIds = [];
   const k = async (paperId, daysAgo, who, what, extra = {}) => { const id = db.uid(); kIds.push(id); await db.put('karte', { id, paperId, at: ago(daysAgo), who, what, ...extra }); };
-  await k(p1.id, 9, 'クロちゃん', `論文を受け取り、${p1.chapters.length}つの章に分けました。機械チェックで${p1.mech.length}件の気づき。`);
+  await k(p1.id, 9, 'トモリ', `論文を受け取り、${p1.chapters.length}つの章に分けました。機械チェックで${p1.mech.length}件の気づき。`);
   await k(p1.id, 8, 'teacher', '数字には出典をつけましょう。\n目的と結論が対応しているか、見直しましょう。', { next: '「約6割」「3倍」の出どころを探す', share: true });
   await k(p1.id, 3, 'teacher', '数字には出典をつけましょう。\n「待つ」の場面はとてもよく書けています。', { next: '考察の言いすぎを直す', share: true });
-  await k(p2.id, 2, 'クロちゃん', `論文を受け取り、${p2.chapters.length}つの章に分けました。機械チェックで${p2.mech.length}件の気づき。`);
+  await k(p2.id, 2, 'トモリ', `論文を受け取り、${p2.chapters.length}つの章に分けました。機械チェックで${p2.mech.length}件の気づき。`);
   await k(p2.id, 1, 'teacher', '目的と結論が対応しているか、見直しましょう。', { next: '確認的因子分析を行うか、限界に書く', share: true });
 
   const rl = await db.getKV('reviewList', []);
@@ -193,9 +193,10 @@ export async function removePractice() {
   for (const id of s.papers) await db.del('papers', id);
   await db.setKV('reviewList', (await db.getKV('reviewList', [])).filter(r => !r.practice));
   const book = await db.getKV('nameBook', { entries: [] });
-  book.entries = book.entries.filter(e => !s.names.includes(e.real));
+  const rest = JSON.stringify([await db.all('papers'), await db.all('karte')]);
+  book.entries = book.entries.filter(e => !s.names.includes(e.real) || rest.includes(e.alias)); // 本物の論文で使われている仮名は残す
   await db.setKV('nameBook', book);
-  if (s.kaken) { const kd = await db.getKV('kakenDraft', {}); await db.setKV('kakenDraft', { ...kd, mat: {}, ai: {} }); }
+  if (s.kaken) { const kd = await db.getKV('kakenDraft', {}); if ((kd.mat?.theme || '').includes('（練習）') && !Object.values(kd.mine || {}).join('').trim()) await db.setKV('kakenDraft', { ...kd, mat: {}, ai: {} }); }
   if (s.seed) await db.setKV('hintSeed', '');
   await db.del('kv', 'practiceSet');
   return true;

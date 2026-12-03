@@ -4,13 +4,13 @@
 // 送る前に必ず：①査読の部屋なら止める ②本名・番号が残っていないか見張る ③金額を見せて、もう一度押してもらう
 import { MODELS, DEFAULT_MODEL, BATCH_DISCOUNT, DEFAULT_YEN_PER_USD, DEFAULT_MONTHLY_CAP_YEN, API_BASE, API_VERSION } from './config.js';
 import { getKV, setKV, put, uid } from './store.js';
-import { guard } from './anon.js';
+import { guard, suspects } from './anon.js';
 
 export async function settings() {
   return {
     apiKey: await getKV('apiKey', ''),
     model: await getKV('model', DEFAULT_MODEL),
-    yen: Number(await getKV('yenPerUsd', DEFAULT_YEN_PER_USD)),
+    yen: (v => v >= 50 && v <= 1000 ? v : DEFAULT_YEN_PER_USD)(Number(await getKV('yenPerUsd', DEFAULT_YEN_PER_USD))), // 空や0では上限が効かなくなるので、ありえない値は150円に戻す
     cap: Number(await getKV('monthlyCapYen', DEFAULT_MONTHLY_CAP_YEN)),
   };
 }
@@ -22,7 +22,11 @@ const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
 
 export async function monthUsage() {
   const u = await getKV('usage', {});
-  return u[monthKey()] || { yen: 0, calls: 0, inTok: 0, outTok: 0 };
+  const m = { ...(u[monthKey()] || { yen: 0, calls: 0, inTok: 0, outTok: 0 }) };
+  // 受け付けたまま、まだ受け取っていない「やっといて」は、多めの見込みで数えておく（続けて出して上限をこえないため）
+  const rs = Object.values(await getKV('batchReserve', {})).reduce((a, b) => a + (Number(b) || 0), 0);
+  m.reserved = rs; m.yen += rs;
+  return m;
 }
 
 async function recordUsage(inTok, outTok, batch, note, searches = 0) {
@@ -120,7 +124,7 @@ export function splitClaudeAnswer(text, jobs) {
   if (!out.length) out.push({ customId: jobs[0].customId, text: '（番号の区切りが見つからなかったので、答えをまとめてここに入れました）\n\n' + text.trim() });
   return out;
 }
-function claudeDialog({ title, jobs, webSearch, apiLabel }) {
+function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
   return new Promise(resolve => {
     const prompt = buildClaudePrompt(jobs, webSearch);
     const d = document.createElement('dialog');
@@ -128,6 +132,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel }) {
     d.innerHTML = `
       <h3>${title} — Claudeで聞く（0円）</h3>
       <p class="note">ご自分の Claude に聞きます。APIの料金はかかりません（Claude の契約の範囲で使えます）。名前は「学生A」などに伏せてあります。</p>
+      ${maybe.length ? `<p class="warn">名前かもしれない言葉があります：${maybe.map(x => x.replace(/[&<>]/g, '')).join('、')}。伏せたいものは、やめてから名前の鍵帳に足してください。</p>` : ''}
       <ol class="claude-steps">
         <li><button type="button" class="primary" data-a="copy">依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>
         <li>Claude の入力欄に<b>貼り付けて</b>送る（Ctrl+V／長押しでペースト）</li>
@@ -211,10 +216,12 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
     return runNow(s, jobs, maxTokens, webSearch);
   }
   if (!silent && !forceApi && (await getKV('aiRoute', 'claude')) === 'claude') {
-    const r = await claudeDialog({ title, jobs, webSearch, practice, apiLabel: practice ? '練習の見本で試す（0円）' : `APIで聞く（多くて${fmtYen(worst)}）` });
+    const r = await claudeDialog({ title, jobs, webSearch, practice, maybe: suspects(allText, book || { entries: [] }), apiLabel: practice ? '練習の見本で試す（0円）' : `APIで聞く（多くて${fmtYen(worst)}）` });
     if (r !== 'api') return r;
     if (practice) return practiceAnswer(jobs, false);
   }
+  const maybe = suspects(allText, book || { entries: [] });
+  const maybeNote = maybe.length ? `名前かもしれない言葉があります：${maybe.join('、')}。伏せたいものは、やめてから名前の鍵帳に足してください。` : '';
   const ok = await confirmDialog({
     title: practice ? `${title}（練習モード：AIには送りません・0円）` : `${title} — 送る前に金額のご確認`,
     rows: [
@@ -228,13 +235,13 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
     ],
     preview: jobs.map(j => `--- ${j.customId} ---\n${j.user}`).join('\n\n').slice(0, 6000),
     canSend: !over,
-    warn: over ? '今月の上限額を超えてしまうため、送れません。設定で上限額を変えるか、来月までお待ちください。' : (practice ? 'APIキーが未設定のため、練習モードです。見本の答えを返します。' : ''),
+    warn: (maybeNote ? maybeNote + '　' : '') + (over ? '今月の上限額を超えてしまうため、送れません。設定で上限額を変えるか、来月までお待ちください。' : (practice ? 'APIキーが未設定のため、練習モードです。見本の答えを返します。' : '')),
     sendLabel: practice ? '練習で試す' : `${fmtYen(worst)}まで使って送る`,
   });
   if (!ok) return null;
 
   if (practice) return practiceAnswer(jobs, batch);
-  return batch ? createBatch(s, jobs, maxTokens) : runNow(s, jobs, maxTokens, webSearch);
+  return batch ? createBatch(s, jobs, maxTokens, worst) : runNow(s, jobs, maxTokens, webSearch);
 }
 
 async function runNow(s, jobs, maxTokens, webSearch = 0) {
@@ -242,20 +249,31 @@ async function runNow(s, jobs, maxTokens, webSearch = 0) {
   for (const j of jobs) {
     assertNotReviewRoom();
     const messages = [{ role: 'user', content: j.user }];
-    const body = { model: s.model, max_tokens: maxTokens, system: j.system, messages };
-    if (webSearch) body.tools = [{ type: 'web_search_20260209', name: 'web_search', max_uses: webSearch }];
-    let content = [], inTok = 0, outTok = 0, searches = 0, first = null;
-    for (let turn = 0; turn < 4; turn++) { // 検索が長引いて一時停止（pause_turn）したら、そのまま続きを頼む
-      const r = await fetch(`${API_BASE}/v1/messages`, { method: 'POST', headers: headers(s.apiKey), body: JSON.stringify(body) });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data?.error?.message || `AIの呼び出しに失敗しました（${r.status}）`);
-      first ??= data.usage.input_tokens;
-      inTok += data.usage.input_tokens; outTok += data.usage.output_tokens;
-      searches += data.usage.server_tool_use?.web_search_requests || 0;
-      content = data.content;
-      if (data.stop_reason === 'refusal') throw new Error('AIがこの内容には答えられないと判断しました。言葉を変えて試してください。');
-      if (data.stop_reason !== 'pause_turn') break;
-      body.messages = [...messages, { role: 'assistant', content: data.content }];
+    let content = [], inTok = 0, outTok = 0, searches = 0, first = null, cut = false;
+    try {
+      // 検索が長引いて一時停止（pause_turn）したら続きを頼む。ただし、検索の回数と答えの長さは「残り」だけを渡し、
+      // はじめに見せた「多くても」をこえないようにする。
+      for (let turn = 0; turn < 4; turn++) {
+        const left = maxTokens - outTok, sLeft = webSearch - searches;
+        if (turn > 0 && (left < 200 || (webSearch && sLeft <= 0))) { cut = true; break; }
+        const body = { model: s.model, max_tokens: Math.max(200, left), system: j.system, messages: content.length ? [...messages, { role: 'assistant', content }] : messages };
+        if (webSearch) body.tools = [{ type: 'web_search_20260209', name: 'web_search', max_uses: Math.max(1, sLeft) }];
+        const r = await fetch(`${API_BASE}/v1/messages`, { method: 'POST', headers: headers(s.apiKey), body: JSON.stringify(body) });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data?.error?.message || `AIの呼び出しに失敗しました（${r.status}）`);
+        first ??= data.usage.input_tokens;
+        inTok += data.usage.input_tokens; outTok += data.usage.output_tokens;
+        searches += data.usage.server_tool_use?.web_search_requests || 0;
+        content = [...content, ...data.content];
+        if (data.stop_reason === 'refusal') throw new Error('AIがこの内容には答えられないと判断しました。言葉を変えて試してください。');
+        if (data.stop_reason === 'max_tokens') cut = true;
+        if (data.stop_reason !== 'pause_turn') break;
+      }
+    } catch (e) {
+      if (inTok || outTok) await recordUsage(inTok, outTok, false, j.customId + '（途中で失敗）', searches); // 失敗しても、使ったぶんは必ず記録する
+      if (!results.length) throw e;
+      alert(`${results.length}件は受け取れました。残りは途中でつまずきました：${e.message}\n受け取れたぶんだけ入れます。`);
+      return { mode: 'now', results, partial: true };
     }
     await recordUsage(inTok, outTok, false, j.customId, searches);
     if (!webSearch) await calibrate((j.system || '').length + j.user.length, first);
@@ -265,20 +283,22 @@ async function runNow(s, jobs, maxTokens, webSearch = 0) {
       for (const ci of c.citations || []) if (ci.url) cited.set(ci.url, ci.title || ci.url);
       if (c.type === 'web_search_tool_result' && Array.isArray(c.content)) for (const w of c.content) if (w.url) found.set(w.url, w.title || w.url);
     }
-    const text = content.map(c => c.type === 'text' ? c.text + ((c.citations || []).filter(x => x.url).length ? ` [${[...new Set(c.citations.filter(x => x.url).map(x => [...cited.keys()].indexOf(x.url) + 1))].join(',')}]` : '') : '').join('');
+    const text0 = content.map(c => c.type === 'text' ? c.text + ((c.citations || []).filter(x => x.url).length ? ` [${[...new Set(c.citations.filter(x => x.url).map(x => [...cited.keys()].indexOf(x.url) + 1))].join(',')}]` : '') : '').join('');
+    const text = text0 + (cut ? '\n\n（ここで答えが途切れました。長さの上限に届いたためです。足りないときは、もう一度頼んでください）' : '');
     results.push({ customId: j.customId, text, sources: [...cited].map(([url, title]) => ({ url, title })), found: [...found].filter(([u]) => !cited.has(u)).map(([url, title]) => ({ url, title })), searches });
   }
   return { mode: 'now', results };
 }
 
 // ---- やっといて（まとめて処理）----
-async function createBatch(s, jobs, maxTokens) {
+async function createBatch(s, jobs, maxTokens, worst = 0) {
   const r = await fetch(`${API_BASE}/v1/messages/batches`, {
     method: 'POST', headers: headers(s.apiKey),
     body: JSON.stringify({ requests: jobs.map(j => ({ custom_id: j.customId, params: { model: s.model, max_tokens: maxTokens, system: j.system, messages: [{ role: 'user', content: j.user }] } })) }),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data?.error?.message || `まとめて処理の受付に失敗しました（${r.status}）`);
+  const rs = await getKV('batchReserve', {}); rs[data.id] = worst; await setKV('batchReserve', rs);
   return { mode: 'batch', batchId: data.id };
 }
 
@@ -298,6 +318,7 @@ export async function collectBatch(batchId) {
       results.push({ customId: row.custom_id, text: m.content.map(c => c.text || '').join('') });
     } else results.push({ customId: row.custom_id, text: `（この部分は処理できませんでした：${row.result?.type}）` });
   }
+  { const rs = await getKV('batchReserve', {}); delete rs[batchId]; await setKV('batchReserve', rs); }
   try { await fetch(`${API_BASE}/v1/messages/batches/${batchId}`, { method: 'DELETE', headers: headers(s.apiKey) }); } catch {}
   return { done: true, results };
 }

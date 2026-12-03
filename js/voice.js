@@ -99,7 +99,7 @@ export function speak(text, onEnd, opts = {}) {
   // 長い文は、文ごとに区切って順に読む（長いと途中で止まるブラウザがあるため）
   const clean = say.replace(/【[^】]*】/g, m => m.slice(1, -1) + '。').replace(/[#*>_`]/g, '').replace(/^[-・]\s?/gm, '').replace(/\[(\d+(?:,\d+)*)\]/g, '');
   const parts = [];
-  for (const s of clean.split(/(?<=[。！？\n])/)) { const t = s.trim(); if (!t) continue; if (parts.length && (parts[parts.length - 1] + t).length <= 160) parts[parts.length - 1] += t; else parts.push(t); }
+  for (const s of (clean.match(/[^。！？\n]*[。！？\n]|[^。！？\n]+$/g) || [])) { const t = s.trim(); if (!t) continue; if (parts.length && (parts[parts.length - 1] + t).length <= 160) parts[parts.length - 1] += t; else parts.push(t); }
   const my = ++queue;
   parts.forEach((t, i) => {
     const u = new SpeechSynthesisUtterance(t);

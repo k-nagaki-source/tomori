@@ -29,6 +29,7 @@ async function tx(store, mode, fn) {
     const out = fn(t.objectStore(store));
     t.oncomplete = () => res(out && 'result' in out ? out.result : out);
     t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('保存できませんでした（空き容量など）'));
   });
 }
 
@@ -72,8 +73,15 @@ export async function restore(backupId) {
   await loadDump(b.data);
 }
 
+// 読み込んでも消さないもの：AIのキー・保管フォルダ・使った金額（上限を守るため、巻き戻さない）。
+// 名前の鍵帳は、読み込む控えに入っていないとき（外へ出した控えファイル）は、いまのものを残す。
+const KEEP_ALWAYS = ['apiKey', 'folderHandle', 'usage', 'batchReserve', 'setupDone', 'openedOnce'];
 export async function loadDump(data) {
   const db = await open();
+  const curKv = await all('kv');
+  const incoming = new Set((data.kv || []).map(r => r.id));
+  const keep = curKv.filter(r => KEEP_ALWAYS.includes(r.id) || String(r.id).startsWith('usageLog-') || (r.id === 'nameBook' && !incoming.has('nameBook')));
+  if (data.kv) data = { ...data, kv: [...data.kv.filter(r => !keep.some(k => k.id === r.id)), ...keep] };
   for (const s of Object.keys(data)) {
     if (!STORES.includes(s) || s === 'backups') continue;
     await new Promise((res, rej) => {
@@ -88,7 +96,7 @@ export async function loadDump(data) {
 
 // もう1台（スマホ⇔PC）の控えを「足す」。いまのデータは消さず、同じ論文は新しい方で上書きする。
 // 端末ごとの設定（使用額・はじめての設定など）は持ち込まない。
-const LOCAL_ONLY_KV = ['apiKey', 'nameBook', 'folderHandle', 'setupDone', 'openedOnce', 'lastDailyBackup', 'tokPerChar', 'usage', 'opening'];
+const LOCAL_ONLY_KV = ['apiKey', 'nameBook', 'folderHandle', 'setupDone', 'openedOnce', 'lastDailyBackup', 'tokPerChar', 'usage', 'batchReserve', 'opening', 'practiceSet', 'hintAuto'];
 export async function mergeDump(data) {
   const db = await open();
   let n = 0;
@@ -102,6 +110,7 @@ export async function mergeDump(data) {
         const g = os.get(row.id);
         g.onsuccess = () => {
           const cur = g.result;
+          if (s === 'kv' && cur) return; // 設定や自分で書いた文（科研費・査読メモなど）は、いまの端末のものを残す
           const newer = !cur || (row.updatedAt || row.createdAt || row.at || '') >= (cur.updatedAt || cur.createdAt || cur.at || '');
           if (newer) { os.put(row); n++; }
         };

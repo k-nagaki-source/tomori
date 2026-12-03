@@ -24,34 +24,70 @@ export function addEntry(book, real, kind = 'student', labels) {
   return e;
 }
 
-const norm = s => (s || '').replace(/[\s　]/g, '');
+// ---- 文字をそろえる（全角・半角、異体字）。1文字は1文字のまま置き換えるので、元の文の位置とずれない ----
+const VAR = { '髙': '高', '﨑': '崎', '德': '徳', '濵': '浜', '濱': '浜', '邊': '辺', '邉': '辺', '齋': '斉', '齊': '斉', '斎': '斉', '澤': '沢', '廣': '広', '國': '国', '嶋': '島', '嶌': '島', '櫻': '桜', '眞': '真', '惠': '恵', '榮': '栄', '圓': '円', '條': '条', '靜': '静', '淺': '浅', '瀨': '瀬', '龍': '竜', '曾': '曽', '彌': '弥', '壽': '寿', '將': '将', '晴': '晴', '淵': '渕', '萬': '万', '與': '与', '藏': '蔵', '櫛': '櫛', '塚': '塚', '吉': '吉', '𠮷': '吉' };
+const canonChar = c => { const v = VAR[c] || c; const n = v.normalize('NFKC'); return [...n].length === 1 ? n : v; };
+export const canon = s => [...(s || '')].map(canonChar).join('');
+const norm = s => canon(s).replace(/[\s　]/g, '');
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// 本名の書き方のゆれ（空白あり・なし・姓だけ・名だけ）をすべて拾う
-function variants(real) {
-  const v = new Set([real, norm(real)]);
-  const parts = real.split(/[\s　]+/).filter(p => p.length >= 2);
-  if (parts.length >= 2) { parts.forEach(p => v.add(p)); v.add(parts.join('　')); v.add(parts.join(' ')); }
-  return [...v].filter(Boolean);
+// 呼び方（さん・先生など）。姓や名が1文字のとき、また空白なしで登録された名前の前半だけが出てきたときは、これが続く場合だけ伏せる。
+const HON = '(?=[\\s　]*(?:さん|氏|君|くん|ちゃん|様|さま|先生|教授|准教授|講師|助教|師長|所長|院長|主任|看護師|保健師|ら(?![ぁ-ん])))';
+const loose = t => [...norm(t)].map(esc).join('[\\s　]*'); // 文字の間の空白（均等割り・全角空白）を許す
+
+// 1人ぶんの「伏せる形」の一覧（長いものから）
+function nameRules(real) {
+  const parts = canon(real).split(/[\s　]+/).filter(Boolean);
+  const rules = [loose(real)];
+  if (parts.length >= 2) {
+    const fam = parts[0], given = parts.slice(1).join('');
+    for (const p of [fam, given]) rules.push([...p].length >= 2 ? loose(p) : esc(p) + HON);
+  } else {
+    const cs = [...norm(real)];
+    // 空白なしで登録された日本語の名前（3〜6文字）：前半の1〜3文字＋呼び方（山田花子 → 山田さん）
+    if (cs.length >= 3 && cs.length <= 6 && /^[一-鿿々ぁ-んァ-ヶー]+$/.test(cs.join(''))) for (let n = Math.min(3, cs.length - 1); n >= 1; n--) rules.push(cs.slice(0, n).map(esc).join('[\\s　]*') + HON);
+  }
+  return [...new Set(rules)].filter(Boolean);
 }
 
+// 番号のたぐい。そろえた文（全角数字は半角になっている）に当てる。ok(前の1文字, 後ろの1文字) で、統計値（p=0.000123 など）を除く。
+const notNum = (b, a) => !/[\d.,]/.test(b) && !/[\d.]/.test(a);
 const PATTERNS = [
-  // 統計値（p=0.000123 など）を壊さないよう、前に小数点・数字があるものは対象外
-  { re: /(?<![\d.,．])[A-Za-z]{0,2}\d{6,10}(?![\d.])/g, label: '［番号］', why: '学籍番号などの番号' },
   { re: /[\w.+-]+@[\w-]+\.[\w.-]+/g, label: '［メール］', why: 'メールアドレス' },
-  { re: /0\d{1,4}[-‐ー−]\d{1,4}[-‐ー−]\d{3,4}/g, label: '［電話］', why: '電話番号' },
+  { re: /0\d{1,4}[-‐ー−(（]\d{1,4}[-‐ー−)）]\d{3,4}/g, label: '［電話］', why: '電話番号' },
+  { re: /0[5789]0\d{8}/g, label: '［電話］', why: '電話番号', ok: notNum },
+  { re: /[A-Za-z]{0,2}\d{6,10}/g, label: '［番号］', why: '学籍番号などの番号', ok: notNum },
+  { re: /\d{2}[A-Za-z]{1,2}\d{3,6}/g, label: '［番号］', why: '学籍番号などの番号', ok: (b, a) => !/[\w.]/.test(b) && !/[\w]/.test(a) },
+  { re: /\d{2}[-‐−]\d{4,6}/g, label: '［番号］', why: '学籍番号などの番号', ok: (b, a) => !/[\d.,\-‐−]/.test(b) && !/[\d\-‐−]/.test(a) },
 ];
 
-const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// 文の中から、伏せる場所をぜんぶ見つける。戻り値：[{ from, to, label, why }]（文字の番号は元の文のもの）
+function findHits(text, book) {
+  const o = [...(text || '')], cs = o.map(canonChar), c = cs.join('');
+  const pos = []; let p = 0; cs.forEach((x, i) => { for (let k = 0; k < x.length; k++) pos[p++] = i; }); pos[p] = cs.length;
+  const hits = [];
+  const add = (m, label, why) => hits.push({ from: pos[m.index], to: pos[m.index + m[0].length], label, why, len: m[0].length });
+  for (const e of book?.entries || []) for (const r of nameRules(e.real)) for (const m of c.matchAll(new RegExp(r, 'g'))) if (m[0] && !(r.endsWith(HON) && /[一-鿿々]/.test(c[m.index - 1] || ''))) add(m, e.alias, `${e.alias}の本名（${[...m[0]].length}文字）`);
+  for (const pt of PATTERNS) for (const m of c.matchAll(pt.re)) { if (pt.ok && !pt.ok(c[m.index - 1] || '', c[m.index + m[0].length] || '')) continue; add(m, pt.label, pt.why); }
+  // 長いものを先に取り、重なるものは捨てる
+  hits.sort((a, b) => b.len - a.len || a.from - b.from);
+  const used = new Array(o.length).fill(false), keep = [];
+  for (const h of hits) { let free = true; for (let i = h.from; i < h.to; i++) if (used[i]) { free = false; break; } if (!free) continue; for (let i = h.from; i < h.to; i++) used[i] = true; keep.push(h); }
+  return { o, keep: keep.sort((a, b) => a.from - b.from) };
+}
 
 // 送る前の置き換え
 export function mask(text, book) {
-  let out = text;
-  const pairs = [];
-  for (const e of book.entries) for (const v of variants(e.real)) pairs.push([v, e.alias]);
-  pairs.sort((a, b) => b[0].length - a[0].length);
-  for (const [v, a] of pairs) out = out.replace(new RegExp(esc(v), 'g'), a);
-  for (const p of PATTERNS) out = out.replace(p.re, p.label);
-  return out;
+  const { o, keep } = findHits(text, book);
+  let out = '', at = 0;
+  for (const h of keep) { out += o.slice(at, h.from).join('') + h.label; at = h.to; }
+  return out + o.slice(at).join('');
+}
+
+// 論文にもとから「学生A」などと書いてあると、戻すときに別の人の本名に化ける。取り込むときに、見えない区切りを1つはさんで別物にしておく。
+export function protectAliases(text, labels = DEFAULT_LABELS) {
+  const bases = [...new Set([...Object.values(DEFAULT_LABELS), ...Object.values(labels || {})])].filter(Boolean).map(esc).join('|');
+  return (text || '').replace(new RegExp(`(${bases})(?=[A-Z](?![a-zA-Z]))`, 'g'), '$1\u2060');
 }
 
 // 画面に出すときだけ本名に戻す
@@ -64,15 +100,30 @@ export function unmask(text, book) {
 
 // 最後の見張り：送る文章に本名・番号が残っていないか。残っていたら送らない。
 export function guard(text, book) {
-  const hits = [];
-  for (const e of book.entries) for (const v of variants(e.real)) if (text.includes(v)) hits.push(`${e.alias}の本名（${v.length}文字）`);
-  for (const p of PATTERNS) { const m = text.match(p.re); if (m) hits.push(`${p.why} ${m.length}件`); }
-  return [...new Set(hits)];
+  return [...new Set(findHits(text, book).keep.map(h => h.why.replace(/ \d+件$/, '')))];
+}
+
+// もうひとつの見張り（鍵帳とは別の決まり）：鍵帳にない「名前かもしれない言葉」を拾う。送るのは止めず、送る前の画面で見せる。
+const COMMON = /^(患者|利用者|対象者|参加者|協力者|当事者|家族|皆|みな|看護師|保健師|助産師|医師|学生|院生|先輩|後輩|子ども|子供|お子|お母|お父|母親|父親|息子|娘|夫|妻|本人|相手|他|各|全|担当|指導|主治|訪問|病棟|外来|実習|お客|お医者|ご家族|ご本人|お一人|皆様|[A-ZＡ-Ｚ])$/;
+export function suspects(text, book) {
+  const c = canon(text || ''), out = new Set();
+  for (const m of c.matchAll(/([一-鿿々]{1,4}|[ァ-ヶー]{2,8}|[ぁ-ん]{2,5})(さん|氏|君|くん|ちゃん|様|先生|教授|師長|所長|院長)/g)) {
+    const v = m[1];
+    if (COMMON.test(v) || /[はがをにでとのもへや]$/.test(v) && /^[ぁ-ん]+$/.test(v)) continue;
+    out.add(v + m[2]);
+  }
+  for (const m of c.matchAll(/([一-鿿々ァ-ヶー]{2,10}|[ぁ-ん]{2,6})(病院|医院|クリニック|診療所|訪問看護ステーション|ステーション|大学|高校|学園|施設|事業所|センター|ホーム)/g)) {
+    if (/^(大学|精神科|総合|一般|地域|当|本|同|各|某|公立|私立|国立|県立|市立|単科|看護|医科|医療|福祉|介護|就労継続支援|就労移行支援|地域活動支援|訪問看護|特別養護老人|グループ|デイケア|保健)+$/.test(m[1])) continue;
+    if (/^[ぁ-ん]+$/.test(m[1]) && /[ぁ-ん]/.test(c[m.index - 1] || '')) continue; // 「…のような病院」などは除く
+    out.add(/^[ぁ-ん]+$/.test(m[1]) && m[1].length > 3 ? m[0].replace(/^[がはをにでとのもへや]/, '') : m[0]); // 「…がひまわり病院」の助詞を落とす
+  }
+  return [...out].slice(0, 12);
 }
 
 // 論文の表紙などから「名前らしいもの」を拾って、鍵にかける候補を出す
 export function detectCandidates(text, book) {
   const cands = new Map();
+  const has = v => book.entries.some(e => norm(e.real).includes(norm(v)));
   const lines = text.split(/\r?\n/).slice(0, 80); // 表紙・前書きのあたり
   const label = /(氏\s*名|名\s*前|著\s*者|提\s*出\s*者|学生氏名|指導教員|指導教授|共同研究者|研究協力者)\s*[:：]?\s*(.+)/;
   for (const ln of lines) {
@@ -83,14 +134,13 @@ export function detectCandidates(text, book) {
       if (val && val.length <= 20 && !book.entries.some(e => norm(e.real) === norm(val))) cands.set(val, kind);
     }
   }
-  // 「〇〇さん」「〇〇氏」「〇〇君」の呼びかけ（漢字2〜4文字）
-  for (const m of text.matchAll(/([一-鿿]{2,4})(さん|氏|君|くん|様)/g)) {
-    const v = m[1];
-    if (!book.entries.some(e => norm(e.real).includes(v)) && !cands.has(v)) cands.set(v, 'person');
+  // 「〇〇さん」「〇〇先生」などの呼びかけと、施設の名前
+  for (const s of suspects(text, book)) {
+    const v = s.replace(/(さん|氏|君|くん|ちゃん|様|先生|教授|師長|所長|院長)$/, '');
+    const isPlace = v === s;
+    if (!has(v) && !cands.has(v)) cands.set(v, isPlace ? 'other' : /先生|教授/.test(s) ? 'coresearcher' : 'person');
   }
-  const numbers = [];
-  for (const p of PATTERNS) for (const m of text.matchAll(p.re)) numbers.push(`${p.why}`);
-  return { names: [...cands].map(([real, kind]) => ({ real, kind })), numberCount: numbers.length };
+  return { names: [...cands].map(([real, kind]) => ({ real, kind })), numberCount: findHits(text, { entries: [] }).keep.length };
 }
 
 // もう1台の鍵帳を足す。同じ本名は今の仮名にそろえ、仮名がぶつかるときは新しい仮名を付ける。

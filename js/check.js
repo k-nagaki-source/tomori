@@ -2,6 +2,13 @@
 // ① 機械チェック（端末の中だけ・0円）：誤字っぽいところ・体裁・引用の照合
 // ② 内容へのコメント下書き（AI）：章ごとに頼む。ここでは頼む文面（指示）を作るだけ
 
+// 文献リストの見出しか（「Ⅶ．引用文献」「7. 引用・参考文献」「【文献一覧】」「文　献」「REFERENCES」なども拾う）
+export function isRefHead(line) {
+  const t = (line || '').normalize('NFKC').replace(/[\s【】\[\]()〔〕<>《》■□◆◇●○・:：]/g, '').replace(/^(第?[0-9ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVXivx一二三四五六七八九十]+章?[.、．]?)/, '');
+  return t.length <= 12 && /^((引用|参考|引用参考|参考引用|引用及び参考|引用および参考)?文献(一覧|リスト|目録)?|references?|bibliography|workscited)$/i.test(t);
+}
+// 全角の数字を半角にそろえる（年や番号を読むため。文字数は変わらない）
+export const hanDigits = s => (s || '').replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xFEE0));
 const HEAD = /^\s*(第[一二三四五六七八九十〇\d０-９]+章.*|[0-9０-９]{1,2}[\.．、]\s*\S.*|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+[\.．、\s]\S.*|はじめに|序論|序章|研究目的|研究方法|方法|結果|考察|結論|おわりに|謝辞|要旨|要約|Abstract|引用文献|参考文献|文献)\s*$/;
 
 // 章ごとに分ける（長い論文は章ごとに読む）
@@ -10,7 +17,7 @@ export function splitChapters(text) {
   const chs = [];
   let cur = { title: '冒頭', lines: [] };
   for (const ln of lines) {
-    if (HEAD.test(ln) && ln.trim().length <= 40) {
+    if ((HEAD.test(ln) || isRefHead(ln)) && ln.trim().length <= 40) {
       if (cur.lines.join('').trim()) chs.push(cur);
       cur = { title: ln.trim(), lines: [] };
     } else cur.lines.push(ln);
@@ -24,7 +31,7 @@ export function mechanicalCheck(text) {
   const lines = text.split(/\r?\n/);
   const add = (kind, line, hint, snippet) => out.push({ kind, line, hint, snippet: (snippet || '').slice(0, 60) });
 
-  const refStart = lines.findIndex(l => /^\s*(引用文献|参考文献|文献|References)\s*$/.test(l)); // 文献リストの中は、文の長さを見ない
+  const refStart = lines.findIndex(l => isRefHead(l)); // 文献リストの中は、文の長さを見ない
   lines.forEach((ln, i) => {
     const n = i + 1;
     if (/[。、]{2,}|[，．]{2,}/.test(ln)) add('句読点', n, '句読点が重なっています', ln);
@@ -33,7 +40,7 @@ export function mechanicalCheck(text) {
     if (/[0-9]/.test(ln) && /[０-９]/.test(ln)) add('体裁', n, '数字の全角と半角が同じ行に混ざっています', ln);
     if (/、/.test(ln) && /，/.test(ln)) add('体裁', n, '「、」と「，」が混ざっています', ln);
     if (/(\S)\1{2,}/.test(ln.replace(/[ー─…・.\-=＝*＊　 0-9０-９]/g, ''))) add('誤字?', n, '同じ文字が3つ以上続いています', ln);
-    if (refStart < 0 || i < refStart) for (const s of ln.split(/(?<=。)/)) if (s.length > 140) add('読みやすさ', n, `一文が${s.length}字あります（目安120字）`, s);
+    if (refStart < 0 || i < refStart) for (const s of (ln.match(/[^。]*。|[^。]+$/g) || [])) if (s.length > 140) add('読みやすさ', n, `一文が${s.length}字あります（目安120字）`, s);
     const open = (ln.match(/[（(]/g) || []).length, close = (ln.match(/[）)]/g) || []).length;
     if (open !== close) add('体裁', n, '括弧の開き・閉じの数が合いません', ln);
     const ko = (ln.match(/「/g) || []).length, kc = (ln.match(/」/g) || []).length;
@@ -52,17 +59,29 @@ export function mechanicalCheck(text) {
 // 本文の引用と、文献リストの照合
 export function citationCheck(text) {
   const out = [];
-  const idx = text.search(/^\s*(引用文献|参考文献|文献|References)\s*$/m);
-  if (idx < 0) { out.push({ kind: '引用', line: 0, hint: '文献リスト（引用文献・参考文献）の見出しが見つかりません', snippet: '' }); return out; }
-  // 「Lorig & Holman (2003)」のような2人の著者は、1人目の名前で照らす
-  const body = text.slice(0, idx).replace(/([A-Z][A-Za-z\-]+)\s*(?:&|＆|and)\s*[A-Z][A-Za-z\-]+/g, '$1'), refs = text.slice(idx);
-  const key = (a, y) => `${a.replace(/\s|ら|他|et al\.?/g, '')}|${y}`;
+  text = hanDigits(text);
+  const allLines = text.split(/\r?\n/);
+  const hi = allLines.findIndex(l => isRefHead(l));
+  if (hi < 0) { out.push({ kind: '引用', line: 0, hint: '文献リスト（引用文献・参考文献）の見出しが見つかりません。照合はしていません（未確認）', snippet: '' }); return out; }
+  const idx = allLines.slice(0, hi).join('\n').length;
+  // 番号で引用する書式（「鈴木1)」「[3]」。看護・医学に多い）は、著者と年では照らせない。照合せずに、そう伝える。
+  const refLines = allLines.slice(hi + 1).map(l => l.trim()).filter(Boolean);
+  const numbered = refLines.filter(l => /^[\[(（]?\d{1,3}[\])）.．:：]/.test(l)).length;
+  const marks = (text.slice(0, idx).match(/[^\d\s(（]\s?\d{1,3}[)）](?![\d年月日回名人件%])|\[\d{1,3}(?:[,\-–]\d{1,3})*\]/g) || []).length;
+  if (refLines.length && numbered >= Math.max(2, refLines.length * 0.5) || marks >= 3 && numbered >= 1) {
+    out.push({ kind: '引用', line: 0, hint: `番号で引用する書式のようです（番号つきの文献 ${numbered}件）。この書式は、本文と文献リストの照合ができません（未確認）。番号の対応は目で確かめてください`, snippet: '' });
+    return out;
+  }
+  // 「Lorig & Holman (2003)」「山田・田中（2020）」のような複数の著者は、1人目の名前で照らす
+  const body = text.slice(0, idx).replace(/([A-Z][A-Za-z\-]+)\s*(?:&|＆|and)\s*[A-Z][A-Za-z\-]+/g, '$1').replace(/([一-鿿々ぁ-んァ-ヶー]{1,8})(?:・[一-鿿々ぁ-んァ-ヶー]{1,8}){1,3}(?=\s?[（(]\s?(?:19|20)\d{2})/g, '$1').replace(/([一-鿿々ァ-ヶー]{1,8})ほか(?=\s?[（(,，])/g, '$1ら'), refs = text.slice(idx);
+  const key = (a, y) => `${a.replace(/\s|ら|他|et al\.?/g, '').replace(/髙/g, '高').replace(/[齋齊斎]/g, '斉').replace(/﨑/g, '崎').replace(/[濵濱]/g, '浜').replace(/[邊邉]/g, '辺').replace(/澤/g, '沢')}|${y}`;
   const cited = new Map();
-  const re = /([一-鿿゠-ヿA-Z][一-鿿゠-ヿa-zA-Z\-]{0,15})(?:ら|他|\s?et al\.?)?\s?[（(,，、]\s?((?:19|20)\d{2}[a-z]?)/g;
-  for (const m of body.matchAll(re)) cited.set(key(m[1], m[2]), `${m[1]}（${m[2]}）`);
+  const re = /([一-鿿々゠-ヿA-Z][一-鿿々゠-ヿa-zA-Z\-]{0,15})(?:ら|他|\s?et al\.?)?\s?[（(,，]\s?((?:19|20)\d{2}[a-z]?)/g;
+  const NOT_AUTHOR = /(調査|報告|報告書|統計|白書|結果|研究|年度|時点|現在|以降|以前|から|まで)$/;
+  for (const m of body.matchAll(re)) if (!NOT_AUTHOR.test(m[1])) cited.set(key(m[1], m[2]), `${m[1]}（${m[2]}）`);
   const listed = new Map();
   for (const ln of refs.split(/\r?\n/).slice(1)) {
-    const m = ln.match(/^\s*([一-鿿゠-ヿA-Z][一-鿿゠-ヿa-zA-Z\-]{0,15}).*?((?:19|20)\d{2}[a-z]?)/);
+    const m = ln.match(/^\s*([一-鿿々゠-ヿA-Z][一-鿿々゠-ヿa-zA-Z\-]{0,15}).*?((?:19|20)\d{2}[a-z]?)/);
     if (m) listed.set(key(m[1], m[2]), ln.trim());
   }
   const surname = k => k.split('|')[0];
@@ -76,7 +95,7 @@ export function citationCheck(text) {
 
 // ② 内容コメントの下書きを頼むときの指示（Tomoriの考え方をここに込める）
 export function commentSystem(mode) {
-  const base = `あなたは「Tomori」。精神看護学の教授が学生の論文を指導するのを支える、もうひとりの読み手です。
+  const base = `あなたは「Tomori」。看護学の大学教員が学生の論文を指導するのを支える、もうひとりの読み手です。
 大切にすること：答えを渡すのではなく、足元を照らす。学生の代わりに書き直さない。学生が自分で考えて直せるよう、気づきと問いを渡す。弱い優しさではなく、強い優しさで。
 厳守：
 - 文章を書き換えた完成版は出さない。直す方向と理由だけを示す。

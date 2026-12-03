@@ -16,13 +16,21 @@ export const LINKS = {
 };
 const linkRow = (q, keys) => keys.map(k => { const [n, u] = LINKS[k](q); return `<a href="${u}" target="_blank" rel="noopener">${n}</a>`; }).join('');
 
-const REF_HEAD = /^\s*(引用文献|参考文献|文献|References)\s*$/;
+import { isRefHead, hanDigits } from './check.js';
+const REF_HEAD = { test: isRefHead };
+// 文献の年：かっこの中の年を先に、なければ行の最後の4桁（「…1910-1915，2020．」のページを年と読まない）
+export const refYear = line => { const t = hanDigits(line); return t.match(/[（(]\s*((?:19|20)\d{2})[a-z]?\s*[）)]/)?.[1] || [...t.matchAll(/(?:19|20)\d{2}/g)].filter(m => !/[\d\-–]/.test(t[m.index - 1] || '') && !/[\d\-–]/.test(t[m.index + 4] || '')).map(m => m[0]).pop() || t.match(/(?:19|20)\d{2}/)?.[0]; };
 
 // 文献リストの行を取り出す（見出しの次から）
 export function extractRefs(chapters) {
   const ch = chapters.find(c => REF_HEAD.test(c.title));
   if (!ch) return [];
-  return ch.text.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 12 && /(19|20)\d{2}/.test(s));
+  return ch.text.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 12 && /(19|20)\d{2}/.test(hanDigits(s)));
+}
+// 文献リストの中で、年が読めずに照らせない行（黙って落とさず、件数を見せる）
+export function refsNoYear(chapters) {
+  const ch = chapters.find(c => REF_HEAD.test(c.title));
+  return ch ? ch.text.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 12 && !/(19|20)\d{2}/.test(hanDigits(s))) : [];
 }
 
 // 出典のない数字の文（％・割・人・倍など）。同じ文に（著者, 年）があれば除く。
@@ -30,9 +38,10 @@ export function numberClaims(chapters) {
   const out = [];
   for (const c of chapters) {
     if (REF_HEAD.test(c.title)) continue;
-    for (const s of c.text.replace(/\n/g, '').split(/(?<=。)/)) {
+    for (const s of (c.text.replace(/\n/g, '').match(/[^。]*。|[^。]+$/g) || [])) {
       if (!/[0-9０-９]+(?:[.．][0-9０-９]+)?\s*(?:%|％|割|人|名|倍|件|万|億|ポイント)/.test(s)) continue;
-      if (/[（(][^）)]*(?:19|20)\d{2}[a-z]?[）)]/.test(s)) continue;
+      if (/[（(][^）)]*(?:19|20)[\d０-９]{2}[a-z]?[^（(]*[）)]/.test(hanDigits(s))) continue;
+      if (/\[\d{1,3}(?:[,\-–]\d{1,3})*\]|[^\d\s(（]\d{1,3}[)）][。、，,]?$|[^\d\s(（]\d{1,3}[)）](?=[。、，,])/.test(hanDigits(s))) continue; // 番号で出典を示している文
       if (/本研究|本調査|対象者|回答者|参加者|分析の結果|結果[、,]/.test(s)) continue; // 自分の研究の結果はのぞく
       out.push({ chapter: c.title, text: s.trim() });
     }
@@ -104,7 +113,7 @@ export async function verifyRef(line, retry = 1, ciniiId = '') {
 }
 // CiNii Research の OpenSearch（登録ID appid が必須：https://support.nii.ac.jp/ja/cinii/api/developer ）。送るのは題名らしい部分だけ。
 async function verifyCinii(line, appid) {
-  const year = line.match(/(19|20)\d{2}/)?.[0];
+  const year = refYear(line);
   const title = refQuery(line);
   if (!title || title.length < 6) return { status: 'unk' };
   try {
@@ -122,22 +131,28 @@ async function verifyCinii(line, appid) {
     return { status: 'unk' };
   } catch { return { status: 'unk', why: 'CiNiiにつながりませんでした' }; }
 }
+// Crossref に照らす。「確認できた」は、題名がそのまま全部入っていて、1人目の著者の姓があり、年も合うときだけ。
+// 題名が似ているだけ・短すぎる・雑誌名と同じ、は「似た候補」どまり（別の論文を「確認できた」と言わないため）。
 async function verifyOnce(line) {
-  const year = line.match(/(19|20)\d{2}/)?.[0];
+  const year = refYear(line);
   try {
-    const r = await fetch(`https://api.crossref.org/works?rows=3&select=DOI,title,issued,container-title&query.bibliographic=${enc(line.slice(0, 300))}`);
+    const r = await fetch(`https://api.crossref.org/works?rows=3&select=DOI,title,issued,container-title,author&query.bibliographic=${enc(line.slice(0, 300))}`);
     if (!r.ok) return { status: 'unk', why: `つながりませんでした（${r.status}）` };
     const items = (await r.json()).message?.items || [];
     const L = norm(line);
     let best = null;
     for (const it of items) {
-      const t = it.title?.[0] || ''; const nt = norm(t);
+      const t = it.title?.[0] || ''; const nt = norm(t); const jn = norm(it['container-title']?.[0] || '');
       if (nt.length < 6) continue;
-      const hit = L.includes(nt) ? 1 : (() => { let m = 0; for (let i = 0; i + 4 <= nt.length; i += 4) if (L.includes(nt.slice(i, i + 4))) m++; return m / Math.max(1, Math.floor(nt.length / 4)); })();
+      const exact = L.includes(nt) && nt.length >= (/[぀-ヿ一-鿿]/.test(t) ? 8 : 15) && nt !== jn;
+      const hit = exact ? 1 : (() => { let m = 0; for (let i = 0; i + 4 <= nt.length; i += 4) if (L.includes(nt.slice(i, i + 4))) m++; return Math.min(0.99, m / Math.max(1, Math.floor(nt.length / 4))); })();
+      const fam = norm(it.author?.[0]?.family || it.author?.[0]?.name || '');
+      const author = fam.length >= 2 && L.includes(fam);
       const y = String(it.issued?.['date-parts']?.[0]?.[0] || '');
-      if (!best || hit > best.hit) best = { hit, doi: it.DOI, title: t, year: y, journal: it['container-title']?.[0] || '' };
+      const score = hit + (author ? 0.5 : 0);
+      if (!best || score > best.score) best = { score, hit, exact, author, doi: it.DOI, title: t, year: y, journal: it['container-title']?.[0] || '' };
     }
-    if (best && best.hit >= 0.7) return { ...best, status: !year || best.year === year ? 'ok' : 'year' };
+    if (best && best.exact && best.author) return { ...best, status: !year || best.year === year ? 'ok' : 'year' };
     return { status: 'unk', cand: best && best.hit >= 0.5 ? best : null };
   } catch { return { status: 'unk', why: 'つながりませんでした（オフラインなど）' }; }
 }
@@ -145,13 +160,14 @@ async function verifyOnce(line) {
 // 論文の部屋の「調べ物の窓」に出す
 export function renderFactPane(el, p, show, opts = {}) {
   const refs = extractRefs(p.chapters);
+  const noYear = refsNoYear(p.chapters);
   const nums = numberClaims(p.chapters);
   const cites = (p.mech || []).filter(m => m.kind === '引用');
   const body = p.chapters.filter(c => !REF_HEAD.test(c.title) && c.text.trim().length > 40);
   const sty = styleCheck(refs, p.chapters.filter(c => !REF_HEAD.test(c.title)).map(c => c.text).join('\n'));
   el.innerHTML = `
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
-      ${refs.length ? `<p class="note">「確かめる」を押すと、文献の行だけを公開の論文データベース（Crossref）に照らします。AIではなく、本文も送りません。日本語の文献は見つからないことが多いです。${opts.ciniiId ? 'そのときは、国内の論文データベース CiNii にも題名だけを照らします。' : '「設定」に CiNii の登録ID（無料）を入れると、国内の論文データベースにも自動で照らせます。'}どちらでも見つからないものは「未確認」と出します。</p>
+      ${refs.length ? `<p class="note">「確かめる」を押すと、文献の行だけを公開の論文データベース（Crossref）に照らします。AIではなく、本文も送りません。日本語の文献は見つからないことが多いです。${opts.ciniiId ? 'そのときは、国内の論文データベース CiNii にも題名だけを照らします。' : '「設定」に CiNii の登録ID（無料）を入れると、国内の論文データベースにも自動で照らせます。'}どちらでも見つからないものは「未確認」と出します。「確認できた」は題名・1人目の著者・年が合ったという意味で、巻号やページは目で確かめてください。本・報告書・ウェブ資料は載っていないことが多く、「未確認」は「存在しない」という意味ではありません。</p>${noYear.length ? `<p class="note">年が読めない行が${noYear.length}件あり、下の一覧に入っていません（未確認）：${noYear.slice(0, 3).map(x => esc(show(x)).slice(0, 30) + '…').join('／')}</p>` : ''}
       <button type="button" class="small" id="fc-run">文献をまとめて確かめる</button>
       <ol class="fc-refs">${refs.map((r, i) => `<li data-i="${i}"><span class="fc-st">—</span> ${esc(show(r))}<div class="fc-links">${linkRow(refQuery(r), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div></li>`).join('')}</ol>`
       : '<p class="note">「引用文献」「参考文献」の見出しが見つかりませんでした。</p>'}
@@ -194,6 +210,7 @@ export function renderFactPane(el, p, show, opts = {}) {
       const v = await verifyRef(r, 1, opts.ciniiId || '');
       st.className = 'fc-st ' + v.status;
       st.textContent = v.status === 'ok' ? '確認できた' : v.status === 'year' ? '年がちがう？' : '未確認';
+      st.title = v.status === 'ok' ? '題名・1人目の著者・年が、データベースと合いました。巻号・ページは目で確かめてください' : v.status === 'unk' ? 'データベースで確かめられませんでした。本・報告書・ウェブ資料・学位論文は、もともと載っていないことが多く、「存在しない」という意味ではありません' : '';
       if (v.url && !v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `CiNiiでは${esc(v.year)}年。` : ''}CiNiiで見つかりました：<a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
       else if (v.doi) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">${v.status === 'year' ? `データベースでは${esc(v.year)}年。` : ''}<a href="https://doi.org/${esc(v.doi)}" target="_blank" rel="noopener">${esc(v.title).slice(0, 80)}</a> <small>${esc(v.journal)}</small></div>`);
       else if (v.cand) li.insertAdjacentHTML('beforeend', `<div class="fc-doi">似た候補：<a href="https://doi.org/${esc(v.cand.doi)}" target="_blank" rel="noopener">${esc(v.cand.title).slice(0, 80)}</a>（同じものかは目で確かめてください）</div>`);

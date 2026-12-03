@@ -82,27 +82,34 @@ export async function runHint({ theme, viewKeys, silent = false, silentCapYen = 
 export const HINT_AUTO_DEFAULT = { mode: 'off', every: 7, words: '', capYen: 50, last: '' };
 // アプリを開いたときに、お届けの時期が来ていたら動く（閉じている間は動かない）
 export async function maybeAutoHint() {
-  const a = { ...HINT_AUTO_DEFAULT, ...(await db.getKV('hintAuto', {})) };
-  if (a.mode === 'off' || !a.words.trim()) return;
-  if (a.last && Date.now() - new Date(a.last) < a.every * 864e5) return;
-  const { mask } = await import('./anon.js');
-  const bk = await db.getKV('nameBook', { entries: [] });
-  const theme = mask(a.words.trim(), bk);
-  const viewKeys = await db.getKV('hintViews', VIEWS.map(v => v[0]));
-  const stamp = () => db.setKV('hintAuto', { ...a, last: new Date().toISOString() });
-  const bring = () => carry({ by: 'auto', message: 'ヒントを見つけてきました。', label: '読む', onOpen: () => { if (location.hash === '#room/hint') window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = '#room/hint'; } });
-  const span = a.every >= 30 ? '今月' : '今週';
-  if (a.mode === 'ask') {
-    carry({ by: 'owl', message: `${span}のヒントを探しに行きましょうか？（金額は次の画面でお見せします）`, label: '行ってきて', noLabel: `${span}はいい`, onNo: stamp,
-      onOpen: async () => { try { const r = await runHint({ theme, viewKeys }); if (r?.ok) { await stamp(); bring(); } } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); } } });
-  } else {
-    try {
-      const r = await runHint({ theme, viewKeys, silent: true, silentCapYen: Number(a.capYen) || 0 });
+  if (window.__TOMORI_ROOM === 'review') return; // 査読の部屋にいるあいだは動かさない
+  const run = async () => {
+    const a = { ...HINT_AUTO_DEFAULT, ...(await db.getKV('hintAuto', {})) };
+    if (a.mode === 'off' || !a.words.trim()) return;
+    if (a.last && Date.now() - new Date(a.last) < a.every * 864e5) return;
+    const { mask } = await import('./anon.js');
+    const bk = await db.getKV('nameBook', { entries: [] });
+    const theme = mask(a.words.trim(), bk);
+    const viewKeys = await db.getKV('hintViews', VIEWS.map(v => v[0]));
+    const stamp = () => db.setKV('hintAuto', { ...a, last: new Date().toISOString() });
+    const bring = () => carry({ by: 'auto', message: 'ヒントを見つけてきました。', label: '読む', onOpen: () => { if (location.hash === '#room/hint') window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = '#room/hint'; } });
+    const span = a.every >= 30 ? '今月' : '今週';
+    if (a.mode === 'ask') {
+      carry({ by: 'owl', message: `${span}のヒントを探しに行きましょうか？（金額は次の画面でお見せします）`, label: '行ってきて', noLabel: `${span}はいい`, onNo: stamp,
+        onOpen: async () => { await stamp(); try { const r = await runHint({ theme, viewKeys }); if (r?.ok) bring(); } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); } } });
+    } else {
+      // おまかせ：先に「行った」印をつける。途中で読み込み直しても、つまずいても、次の時期まで二度は行かない（お金が重ならないように）。
       await stamp();
-      if (r?.ok) bring();
-      else if (r?.skipped) carry({ by: 'owl', message: `${span}のヒントは、${r.why}、探しに行きませんでした。`, label: '設定を見る', onOpen: () => { location.hash = '#room/hint'; } });
-    } catch { /* つながらないときは、次に開いたときにもう一度 */ }
-  }
+      try {
+        const r = await runHint({ theme, viewKeys, silent: true, silentCapYen: Number(a.capYen) || 0 });
+        if (r?.ok) bring();
+        else if (r?.skipped) carry({ by: 'owl', message: `${span}のヒントは、${r.why}、探しに行きませんでした。`, label: '設定を見る', onOpen: () => { location.hash = '#room/hint'; } });
+      } catch (e) { carry({ by: 'owl', message: `${span}のヒントは、うまく探せませんでした（${String(e.message).slice(0, 40)}）。部屋から、もう一度頼めます。`, label: '部屋を開く', onOpen: () => { location.hash = '#room/hint'; } }); }
+    }
+  };
+  // 画面を2つ開いていても、同時に動くのは1つだけ
+  if (navigator.locks?.request) return navigator.locks.request('tomori-auto-hint', { ifAvailable: true }, lock => lock ? run() : null);
+  return run();
 }
 
 async function hint(el) {
@@ -122,7 +129,7 @@ async function hint(el) {
     <div class="hint-body">${mdLite(unmask(h.text, bk))}</div>
     ${h.sources.length ? `<p class="hint-src"><b>出典（<span class="fc-st unk">未確認</span> リンク先を読んで確かめてから使ってください）</b></p><ol class="hint-src">${h.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title).slice(0, 90)}</a></li>`).join('')}</ol>` : '<p class="note">出典のリンクがついていません。この回の内容は、手がかりとしてだけ見てください。</p>'}
     ${h.found?.length ? `<details><summary class="note">ほかに検索で見つかったページ ${h.found.length}件</summary><ul class="hint-src">${h.found.slice(0, 15).map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title).slice(0, 90)}</a></li>`).join('')}</ul></details>` : ''}</div>`;
-  el.innerHTML = `<p class="note">テーマを書くと、クロちゃんが世界中のウェブを検索して、<b>いろいろな見方からの気づきと問い</b>を出典つきで持ってきます。論文データベースだけでは出会いにくい、制度・海外・当事者の声・ほかの分野の話も探します。答えではなく、考えを広げる手がかりです。</p>
+  el.innerHTML = `<p class="note">テーマを書くと、トモリが世界中のウェブを検索して、<b>いろいろな見方からの気づきと問い</b>を出典つきで持ってきます。論文データベースだけでは出会いにくい、制度・海外・当事者の声・ほかの分野の話も探します。答えではなく、考えを広げる手がかりです。</p>
     <div class="card">
       <label>テーマ・いま考えていること<textarea id="hi-theme" rows="3" placeholder="例：地域で暮らす精神障害のある人のセルフマネジメントを、ウェルビーイングの考え方で支えるプログラム">${esc(unmask(seed, bk))}</textarea></label>
       <div class="hint-views">${VIEWS.map(([k, n, d]) => `<label class="row" title="${d}"><input type="checkbox" data-view="${k}" ${on.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
@@ -257,7 +264,7 @@ async function growth(el) {
   el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。名前は端末の中でだけ本名に戻しています。</p>
     ${Object.keys(by).length ? Object.entries(by).map(([alias, ps]) => `<div class="card"><h3>${esc(real(alias))} <small class="note">（${esc(alias)}）</small></h3>
       <ol class="timeline">${ps.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')).map(p => {
-        const ks = karte.filter(k => k.paperId === p.id && k.who !== 'クロちゃん');
+        const ks = karte.filter(k => k.paperId === p.id && !['クロちゃん', 'トモリ'].includes(k.who));
         return `<li><time>${new Date(p.createdAt || Date.now()).toLocaleDateString('ja-JP')}</time> <a href="#paper/${p.id}">${esc(unmask(p.title || '論文', bookData))}</a><ul>${ks.map(k => `<li>${esc(unmask(k.what, bookData))}${k.next ? ` → <i>${esc(unmask(k.next, bookData))}</i>` : ''}</li>`).join('') || '<li class="note">先生の指摘はまだありません</li>'}</ul></li>`;
       }).join('')}</ol></div>`).join('') : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>論文を入れると、ここに学生ごとのノートができます。</p></div>`}`;
 }
@@ -277,7 +284,7 @@ async function eiyaku(el) {
   $('#ey-go', el).onclick = () => { $('#ey-out', el).innerHTML = `<p class="report">${SAMPLE} The aim of this study is to develop a program that supports self-management among people living in the community.</p><p class="note">用語は辞書の訳にそろえます（self-management）。</p>`; };
 }
 
-// ---------- 科研費の部屋（クロちゃんがたたき台を考え、先生が自分の言葉で仕上げる） ----------
+// ---------- 科研費の部屋（トモリ（AI）がたたき台を考え、先生が自分の言葉で仕上げる） ----------
 // 見出しは 令和9(2027)年度 基盤研究(C) 研究計画調書（日本学術振興会・様式S-14）で確かめたもの。年度ごとに公募要領で確認する。
 const KAKEN_FORM = 'https://www.jsps.go.jp/file/storage/kaken_kiban_2026_g_4978/zentai_kiban_c.pdf';
 const KAKEN_DEFAULT_SECTIONS = [
@@ -345,7 +352,7 @@ async function kaken(el) {
   const form = await kakenForm();
   const SECS = form.sections;
   const mdLite = t => esc(t).replace(/〔[^〕]*未確認[^〕]*〕/g, m => `<mark>${m}</mark>`).replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
-  el.innerHTML = `<p class="note">材料を少し書くと、クロちゃんが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。</p>
+  el.innerHTML = `<p class="note">材料を少し書くと、トモリが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。</p>
     <details class="card kk-form"><summary><b>📄 様式：${esc(form.year)} ${esc(form.kind)}</b> <small class="note">見出し${SECS.length}個・${esc(form.checked || '')}に確認</small> <span class="small kk-change">変える</span></summary>
       <p class="note">種目や年度が変わったら、ここで更新します。日本学術振興会の<a href="https://www.jsps.go.jp/j-grantsinaid/" target="_blank" rel="noopener">科研費のページ</a>から、その年の公募要領と研究計画調書（様式）を開いてください。${form.url ? `いまの様式は<a href="${esc(form.url)}" target="_blank" rel="noopener">こちら</a>。` : ''}</p>
       <div class="kf-grid"><label>種目<input id="kf-kind" value="${esc(form.kind)}" placeholder="例：基盤研究(B)（一般）"></label><label>年度<input id="kf-year" value="${esc(form.year)}" placeholder="例：令和10(2028)年度"></label></div>
@@ -354,7 +361,7 @@ async function kaken(el) {
       <div class="row"><button type="button" id="kf-pick" class="small">貼った文から見出しを拾う</button></div>
       <label>見出し（1行に1つ。直接なおしてもOK）<textarea id="kf-heads" rows="9">${esc(SECS.map(([, h]) => h).join('\n'))}</textarea></label>
       <div class="row end"><button type="button" id="kf-reset" class="ghost small">はじめの様式に戻す</button><button type="button" id="kf-save" class="primary">この様式にする</button></div>
-      <p class="note">見出しを変えても、同じ見出しのところに書いた文は残ります。新しい見出しのたたき台は、もう一度クロちゃんに頼んでください。</p>
+      <p class="note">見出しを変えても、同じ見出しのところに書いた文は残ります。新しい見出しのたたき台は、もう一度トモリに頼んでください。</p>
     </details>
     <details class="card" ${d.ai.s1 ? '' : 'open'}><summary><b>① 材料（短くて大丈夫）</b></summary>
       <div class="rm-box"><b>これまでの研究を researchmap から写す</b>
@@ -362,10 +369,10 @@ async function kaken(el) {
         <small class="note">開いたページの「論文」の一覧を選んでコピーし、下の「これまでの研究」の欄に貼ってから「整える」を押すと、年と題名の行にそろえます。researchmap の自動取り込み（Web API）は科学技術振興機構（JST）への利用申請と承認が要る決まりなので、使っていません。</small>
         <div class="row"><button type="button" id="kk-rm-tidy" class="small ghost">貼った業績を整える</button></div></div>
       ${MAT.map(([k, l, ph]) => `<label>${l}<textarea data-mat="${k}" rows="${k === 'past' ? 5 : 2}" placeholder="${ph}">${esc(d.mat[k] || '')}</textarea></label>`).join('')}
-      <div class="row end"><button class="primary" id="kk-go" type="button">クロちゃんにたたき台を頼む</button></div>
+      <div class="row end"><button class="primary" id="kk-go" type="button">トモリにたたき台を頼む</button></div>
       <p class="note">送る前に、いつものように金額をお見せします。文献や数字は作らず、根拠が要るところには「未確認」と印をつけます。</p></details>
     <div id="kk-secs">${SECS.map(([k, h]) => `<div class="card kk-sec"><h3>${h}</h3>
-      ${d.ai[k] ? `<div class="kk-ai"><small class="note">🦉 クロちゃんのたたき台</small><div>${mdLite(d.ai[k])}</div></div>` : ''}
+      ${d.ai[k] ? `<div class="kk-ai"><small class="note">🦉 トモリのたたき台</small><div>${mdLite(d.ai[k])}</div></div>` : ''}
       <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
     <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;
   el.querySelectorAll('[data-mat]').forEach(t => t.oninput = () => { d.mat[t.dataset.mat] = t.value; save(); });
@@ -399,8 +406,9 @@ async function kaken(el) {
   };
   $('#kk-go', el).onclick = async () => {
     if (!Object.values(d.mat).join('').trim()) { alert('材料を1つ以上書いてください。'); return; }
-    const user = MAT.map(([k, l]) => `【${l}】\n${d.mat[k] || '（未記入）'}`).join('\n\n');
     const book = await db.getKV('nameBook', { entries: [] });
+    const { mask } = await import('./anon.js');
+    const user = mask(MAT.map(([k, l]) => `【${l}】\n${d.mat[k] || '（未記入）'}`).join('\n\n'), book);
     try {
       const res = await ask([{ customId: 'kaken-1', system: kakenSystem(form), user }], { title: '科研費のたたき台', batch: false, maxTokens: 4000, book });
       if (!res) return;
