@@ -164,7 +164,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
       <ol class="claude-steps">
         ${multi ? `<li><b>長い論文なので、${prompts.length}回に分けて聞きます。</b>1回めを送って答えを下に貼り、2回めへ、と順に進めてください（同じ Claude の画面に続けて貼ってかまいません）。<br>${prompts.map((p, i) => `<button type="button" class="${i ? '' : 'primary'}" data-a="copy" data-b="${i}">${i + 1}回めの依頼文をコピー${i ? '' : 'して、Claudeを開く'} <small>（${p.length.toLocaleString()}字）</small></button>`).join(' ')} <span class="note" data-s="copied"></span>${big.length ? `<br><span class="note">とても長い章があります（${big.length}つ）。1回で貼れないときは、Claudeの画面に知らせが出ます。そのときは「やめる」を押し、論文の部屋から章ごとに頼んでください。</span>` : ''}</li>`
         : `<li><button type="button" class="primary" data-a="copy" data-b="0">依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>`}
-        <li>Claude の入力欄に<b>貼り付けて</b>送る（Ctrl+V／長押しでペースト）</li>
+        <li>開いた Claude の入力欄は<b>空のまま</b>です（依頼文は長く、論文の中身も入るので、自動では入れていません）。入力欄を1回クリックして、<b>Ctrl+V で貼り付けて</b>送る（スマホは長押しでペースト）</li>
         <li>Claude の答えを<b>コピー</b>する（答えの下のコピーのボタン）</li>
         <li><button type="button" data-a="paste">${multi ? '答えを貼り足す（1回ごとに押す）' : '答えを貼り付ける'}</button> <span class="note" data-s="pasted"></span><textarea rows="6" placeholder="ボタンで入らないときは、ここに貼り付け（Ctrl+V／長押しでペースト）"></textarea></li>
       </ol>
@@ -189,7 +189,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
         let ok = true;
         try { await navigator.clipboard.writeText(one); } catch { ok = false; }
         if (multi) e.target.closest('[data-b]').classList.add('did');
-        d.querySelector('[data-s=copied]').textContent = ok ? 'コピーしました。開いた Claude に貼り付けてください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
+        d.querySelector('[data-s=copied]').textContent = ok ? 'コピーしました。開いた Claude の入力欄は空です。そこをクリックして Ctrl+V で貼り付け、送ってください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
         if (!ok) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
         d.querySelector('[data-s=copied]').textContent += ' 貼り付けて送ったら、この画面（Tomori）に戻ってきてください。';
       }
