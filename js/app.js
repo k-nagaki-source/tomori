@@ -341,6 +341,7 @@ async function renderPaper(id) {
     <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small></h2>
     <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <select id="stg" title="稿の段階（AIへの頼み方が変わります）">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === (p.stage || 'first') ? 'selected' : ''}>${v.split('（')[0]}</option>`).join('')}</select>
+    <button type="button" class="primary small" id="ask-top">🦉 ${Object.keys(p.comments).length ? 'トモリに下書きを頼み直す' : 'トモリに下書きを頼む'}</button>
     <button type="button" class="ghost small" id="radio3">▶ 要点ラジオ（約3分）</button>
     ${hasPrev ? `<a class="small cmp-link" href="#compare/${p.id}">🔁 前の稿とくらべる</a>` : ''}
     ${pileMeter(tokens)}
@@ -365,7 +366,7 @@ async function renderPaper(id) {
           : `<p class="note">${p.batchId ? '裏で読んでいるところです。今日の机の「やっといての結果を受け取る」で受け取れます。' : 'まだコメント下書きはありません。'}</p>
              <button class="primary" id="redo" type="button">内容へのコメント下書きを頼む</button>`}
         ${Object.keys(p.comments).length && missing.length ? `<div class="card"><p class="note">まだ下書きのない章が${missing.length}つあります（${missing.map(c => esc(c.title)).join('・').slice(0, 60)}）。</p><button type="button" id="redo-rest">残りの章を頼む</button></div>` : ''}
-        ${Object.keys(p.comments).length ? `<details class="redo-all"><summary class="note">稿の段階を変えた・もう一度ぜんぶ頼み直したいとき</summary><button type="button" class="ghost small" id="redo-all">下書きをぜんぶ頼み直す（いまの下書きは置きかわります）</button></details>` : ''}
+        ${Object.keys(p.comments).length ? `<p class="note">稿の段階を変えたとき・もう一度頼みたいときは、いちばん上の「🦉 トモリに下書きを頼み直す」から。</p>` : ''}
         </div>
       </div>
       <div class="tabpane" data-p="mc" hidden>
@@ -438,7 +439,8 @@ async function renderPaper(id) {
     catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
   };
   if ($('#redo-rest')) $('#redo-rest').onclick = () => askAgain(missing.map(c => String(c.no)));
-  if ($('#redo-all')) $('#redo-all').onclick = () => { if (confirm('いまの下書きを置きかえて、ぜんぶ頼み直しますか？')) askAgain(null); };
+  // 頼むボタンは、論文を開いてすぐ見える所（題の横）にいつも出す。下書きがあるときは、置きかえてよいかだけ聞く。
+  $('#ask-top').onclick = () => { if (!Object.keys(p.comments).length || confirm('いまの下書きを置きかえて、もう一度トモリに頼みますか？（練習セットの見本の下書きも、これで本物の答えに置きかわります）')) askAgain(null); };
   // 下書きを、見出しごとに分けて、カルテの欄へ写す（そのまま使わず、先生が直してから書く）
   view.querySelectorAll('[data-copy-karte]').forEach(btn => btn.onclick = () => {
     const raw = show(b, p.comments[btn.dataset.copyKarte] || '');
