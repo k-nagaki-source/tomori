@@ -868,7 +868,7 @@ async function renderSettings() {
     await db.setKV('labels', nl);
     await db.setKV('setupDone', true);
     refreshUsage(); flyIn('保存しました');
-    if (view.querySelector('.settings')?.dataset.first) location.hash = '#desk'; else renderSettings();
+    if (view.querySelector('.settings')?.dataset.first) { location.hash = '#desk'; setTimeout(() => import('./letter.js').then(L => L.maybeShowLetterFirstTime()).catch(() => {}), 900); } else renderSettings(); // はじめての設定が済んだら、手紙（届いていれば）を見せる
   };
 }
 
