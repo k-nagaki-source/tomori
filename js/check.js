@@ -49,8 +49,9 @@ export function mechanicalCheck(text) {
     if (/、/.test(ln) && /，/.test(ln)) add('体裁', n, '「、」と「，」が混ざっています', ln);
     if (/(\S)\1{2,}/.test(ln.replace(/[ー─…・.\-=＝*＊　 0-9０-９]/g, ''))) add('誤字?', n, '同じ文字が3つ以上続いています', ln);
     if (refStart < 0 || i < refStart) for (const s of (ln.match(/[^。]*。|[^。]+$/g) || [])) if (s.length > 140) add('読みやすさ', n, `一文が${s.length}字あります（目安120字）`, s);
-    const open = (ln.match(/[（(]/g) || []).length, close = (ln.match(/[）)]/g) || []).length;
-    if (open !== close) add('体裁', n, '括弧の開き・閉じの数が合いません', ln);
+    // かっこの開きと閉じを、順に数える。「1)」「12）」のような、番号で引く書式の片かっこ（開きがなく、すぐ前が数字）は数えない。
+    { let bal = 0, bad = false; for (let k = 0; k < ln.length; k++) { const ch = ln[k]; if (ch === '（' || ch === '(') bal++; else if (ch === '）' || ch === ')') { if (bal > 0) bal--; else if (!/[0-9０-９]/.test(ln[k - 1] || '')) bad = true; } }
+      if (bad || bal > 0) add('体裁', n, '括弧の開き・閉じの数が合いません', ln); }
     const ko = (ln.match(/「/g) || []).length, kc = (ln.match(/」/g) || []).length;
     if (ko !== kc) add('体裁', n, '「」の開き・閉じの数が合いません', ln);
   });

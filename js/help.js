@@ -2,6 +2,7 @@
 import * as db from './store.js';
 import { owlSVG, cheer } from './owl.js';
 import { loadPractice, removePractice, practiceLoaded, PLANTED, PRACTICE_FILES } from './practice.js';
+import { loadPractice2, removePractice2, practice2Loaded, PLANTED2, PRACTICE2_FILES } from './practice2.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -18,7 +19,7 @@ const GUIDE = [
 
 // 試すことリスト（上から順にやると、全部の機能を1回ずつ通れます）
 const TRY = [
-  ['はじめに', [['p0', '下の「練習セットを入れる」を押す'], ['p1', '今日の机に、論文カードが2枚と🔔のお知らせが出ているのを見る']]],
+  ['はじめに', [['p0', '「練習セット」の箱の「練習セットを入れる」を押す'], ['p1', '今日の机に、論文カードが2枚と🔔のお知らせが出ているのを見る']]],
   ['論文の部屋（卒論・青葉さん）', [
     ['a1', '論文カードを開き、コメント下書きを読む。「▶ 論文ラジオ」「▶ 要点ラジオ」を鳴らして止める'],
     ['a2', '「機械チェック」タブで、句読点・文体・引用の食い違いが出ているのを見る'],
@@ -58,13 +59,14 @@ const TRY = [
     ['f1', '設定で「演出」を ひかえめ／なし に変えて、動きのちがいを見る'],
     ['f2', '控え・修理で「いま控えをとる」'],
     ['f3', 'スマホの幅でも開いてみる'],
-    ['f4', '下の「練習セットを片づける」を押す'],
+    ['f4', '「練習セット」の箱の「練習セットを片づける」を押す'],
   ]],
 ];
 
 export async function renderHelp(view) {
   window.__TOMORI_ROOM = 'help';
   const loaded = await practiceLoaded();
+  const loaded2 = await practice2Loaded();
   const ticks = await db.getKV('helpTicks', {});
   const notes = await db.getKV('helpNotes', '');
   const all = TRY.flatMap(([, xs]) => xs), doneN = all.filter(([k]) => ticks[k]).length;
@@ -94,6 +96,16 @@ export async function renderHelp(view) {
         <ul>${PLANTED.map(([k, v]) => `<li><b>${k}</b>：${v}</li>`).join('')}</ul></details>
     </div>
 
+
+    <div class="card" id="pr2-card"><h3>🎒 練習セット2（本番に近い練習）</h3>
+      <p>修士論文の<b>初稿と2稿</b>、番号で引用する<b>卒論</b>（下書きはまだ頼んでいない状態）、<b>査読のメモ2本ぶん</b>を入れます。稿をくらべる・名前の伏せ漏れ・文献の確かめ・ふたつの目・査読の切りかえを、ひととおり試せます。人の名前・施設・学会誌・調査の数字は作りものです（文献の確かめを試せるよう、実在の論文を3件だけ混ぜてあります）。いまのデータは消えません（先に控えをとります）。練習セット（1つめ）と一緒に入れておけます。</p>
+      <div class="row"><button type="button" id="pr2-load" class="primary" ${loaded2 ? 'disabled' : ''}>${loaded2 ? '練習セット2は入っています' : '練習セット2を入れる'}</button>
+        <button type="button" id="pr2-remove" class="ghost" ${loaded2 ? '' : 'disabled'}>練習セット2を片づける</button>
+        <button type="button" id="pr2-files">練習用ファイルを保存（3つ）</button></div>
+      <details><summary class="note">わざと仕込んである「まちがい」と、試せることの一覧（答え合わせ用）</summary>
+        <ul>${PLANTED2.map(([k, v]) => `<li><b>${k}</b>：${v}</li>`).join('')}</ul></details>
+    </div>
+
     <div class="card"><h3>☑ 試すことリスト <small class="note" id="try-n">${doneN} / ${all.length}</small></h3>
       <p class="note">上から順にやると、全部の機能を1回ずつ通れます。チェックは端末に残ります。</p>
       ${TRY.map(([h, xs]) => `<h4>${h}</h4><ul class="try">${xs.map(([k, t]) => `<li><label class="row"><input type="checkbox" data-try="${k}" ${ticks[k] ? 'checked' : ''}> <span>${t}</span></label></li>`).join('')}</ul>`).join('')}
@@ -112,6 +124,9 @@ export async function renderHelp(view) {
   import('./letter.js').then(async L => { const i = await L.letterInfo(); if (!i.id && !i.local) return; $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
   $('#pr-remove').onclick = async () => { if (!confirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };
+  $('#pr2-load').onclick = async () => { await loadPractice2(); location.hash = '#desk'; };
+  $('#pr2-remove').onclick = async () => { if (!confirm('練習セット2で足した論文・カルテ・査読のメモを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice2(); renderHelp(view); };
+  $('#pr2-files').onclick = () => PRACTICE2_FILES.forEach(([name, text], i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, i * 600));
   $('#pr-files').onclick = () => PRACTICE_FILES.forEach(([name, text], i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, i * 600));
   view.querySelectorAll('[data-try]').forEach(c => c.onchange = async () => {
     ticks[c.dataset.try] = c.checked; await db.setKV('helpTicks', ticks);

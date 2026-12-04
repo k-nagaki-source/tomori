@@ -77,7 +77,7 @@ export async function renderCompare(view, id) {
       return;
     }
     view.innerHTML = `<section class="narrow compare"><p class="note" role="status">くらべています…（長い論文は、少し時間がかかります）</p></section>`;
-    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); // 「くらべています」を先に見せる
+    await new Promise(r => setTimeout(r, 30)); // 「くらべています」を先に見せる
     const d = diffPapers(prev, cur);
     const prevKarte = (await db.karteOf(prev.id)).filter(k => !['クロちゃん', 'トモリ'].includes(k.who) && !/^状態を「|^（読んで最初に感じたこと）/.test(k.what || ''));
     const lines = (t) => (t || '').split(/\n/).map(x => x.trim()).filter(x => x.length >= 4);

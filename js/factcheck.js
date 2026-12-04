@@ -217,7 +217,7 @@ export function renderFactPane(el, p, show, opts = {}) {
   const short = (t, n = 36) => { const x = show(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n) + '…' : x; };
   const nextStep = r => `<div class="fc-next">つぎの一手：①下のリンクで題名を探す ②なければ、学生に現物（表紙・奥付・URL）を見せてもらう。本・報告書・ウェブ資料は、データベースに載らないことが多いです。 ${ask('問いにする', `文献「${short(refQuery(r) || r)}」は、どこで読みましたか。現物（表紙や奥付）を見せてもらえますか。`)}</div>`;
   const topLine = () => { const st = refs.map(r => chk[r]); const u = st.filter(v => v && !v.why && v.status === 'unk').length, net = st.filter(v => v && v.why).length, not = st.filter(v => !v).length;
-    return `一緒に確かめること：${not === refs.length && refs.length ? `文献 ${refs.length}件（まだ確かめていません）` : `文献 ${u}件`}${net ? `（つながらず ${net}件）` : ''}・数字 ${nums.length}件・本文と文献の食い違い ${cites.length}件`; };
+    return `一緒に確かめること：${not === refs.length && refs.length ? `文献 ${refs.length}件（まだ確かめていません）` : `文献 ${u}件${not ? `（ほかに、まだ確かめていない ${not}件）` : ''}`}${net ? `（つながらず ${net}件）` : ''}・数字 ${nums.length}件・本文と文献の食い違い ${cites.length}件`; };
   el.innerHTML = `
     <p class="fc-top" role="status">${topLine()}</p>
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
