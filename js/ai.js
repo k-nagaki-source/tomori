@@ -117,7 +117,11 @@ function confirmDialog({ title, rows, preview, canSend, warn, sendLabel }) {
 }
 
 // ---- Claudeで聞く（0円）：伏せた依頼文をコピー → Claudeを開く → 答えを貼り戻す ----
-// 依頼文は長く、論文の中身も入るので、アドレス（URL）には入れない。コピーして貼ってもらう。
+// 依頼文が短いとき（アドレスに載る長さ）は、開いた Claude の入力欄に依頼文を入れた状態で開く（claude.ai/new?q=…）。
+// 2026-12-04 に実物で確かめた：日本語7,000字（アドレスにして約63,000字）までは入り、8,000字（約72,000字）では開けない（414）。余裕をみて58,000字までにする。
+// 長いときは、これまでどおりコピーして貼ってもらう。どちらの場合も、行き先は同じ Claude で、中身は名前を伏せた文だけ。
+export const CLAUDE_URL_MAX = 58000;
+export const claudeUrlFor = text => { const q = encodeURIComponent(text); return q.length <= CLAUDE_URL_MAX ? 'https://claude.ai/new?q=' + q : null; };
 // 長い論文は、1回で貼れないことがあるので、章を切らずに束に分ける（字数は目安。Claudeの入力欄に入る長さは、契約や時期で変わる）
 export const CLAUDE_PART_CHARS = 30000;
 export function claudeBundles(jobs, limit = CLAUDE_PART_CHARS) {
@@ -154,6 +158,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
     const prompts = bs.length > 1 ? bs.map(ix => buildClaudePrompt(jobs, webSearch, ix)) : [buildClaudePrompt(jobs, webSearch)];
     const prompt = prompts.join('\n\n＝＝＝＝＝＝（ここから次の回）＝＝＝＝＝＝\n\n');
     const multi = prompts.length > 1;
+    const pre = !multi && !!claudeUrlFor(prompts[0]); // 開いたときに、依頼文が入った状態にできるか
     const big = jobs.map((j, i) => [i, (j.user || '').length]).filter(([, n]) => n > CLAUDE_PART_CHARS);
     const d = document.createElement('dialog');
     d.className = 'cost-dialog claude-dialog';
@@ -163,8 +168,8 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
       ${maybe.length ? `<p class="warn">名前かもしれない言葉があります：${maybe.map(x => x.replace(/[&<>]/g, '')).join('、')}。伏せたいものは、やめてから名前の鍵帳に足してください。</p>` : ''}
       <ol class="claude-steps">
         ${multi ? `<li><b>長い論文なので、${prompts.length}回に分けて聞きます。</b>1回めを送って答えを下に貼り、2回めへ、と順に進めてください（同じ Claude の画面に続けて貼ってかまいません）。<br>${prompts.map((p, i) => `<button type="button" class="${i ? '' : 'primary'}" data-a="copy" data-b="${i}">${i + 1}回めの依頼文をコピー${i ? '' : 'して、Claudeを開く'} <small>（${p.length.toLocaleString()}字）</small></button>`).join(' ')} <span class="note" data-s="copied"></span>${big.length ? `<br><span class="note">とても長い章があります（${big.length}つ）。1回で貼れないときは、Claudeの画面に知らせが出ます。そのときは「やめる」を押し、論文の部屋から章ごとに頼んでください。</span>` : ''}</li>`
-        : `<li><button type="button" class="primary" data-a="copy" data-b="0">依頼文をコピーして、Claudeを開く</button> <span class="note" data-s="copied"></span></li>`}
-        <li>開いた Claude の入力欄は<b>空のまま</b>です（依頼文は長く、論文の中身も入るので、自動では入れていません）。入力欄を1回クリックして、<b>Ctrl+V で貼り付けて</b>送る（スマホは長押しでペースト）</li>
+        : `<li><button type="button" class="primary" data-a="copy" data-b="0">${pre ? '依頼文を入れて、Claudeを開く' : '依頼文をコピーして、Claudeを開く'}</button> <span class="note" data-s="copied"></span></li>`}
+        <li>${pre ? '開いた Claude の入力欄に、<b>依頼文がもう入っています</b>。上に注意書きが出ますが、Tomoriが用意した文なので、そのまま<b>送信</b>する（入っていないときは、入力欄をクリックして Ctrl+V）' : '依頼文が長いので、自動では入りません。開いた Claude の入力欄を1回クリックして、<b>Ctrl+V で貼り付けて</b>送る（スマホは長押しでペースト）'}</li>
         <li>Claude の答えを<b>コピー</b>する（答えの下のコピーのボタン）</li>
         <li><button type="button" data-a="paste">${multi ? '答えを貼り足す（1回ごとに押す）' : '答えを貼り付ける'}</button> <span class="note" data-s="pasted"></span><textarea rows="6" placeholder="ボタンで入らないときは、ここに貼り付け（Ctrl+V／長押しでペースト）"></textarea></li>
       </ol>
@@ -185,13 +190,13 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
       const a = e.target.closest?.('[data-a]')?.dataset.a;
       if (a === 'copy') {
         const bi = +(e.target.closest('[data-b]')?.dataset.b || 0), one = prompts[bi];
-        if (bi === 0) window.open('https://claude.ai/new', '_blank', 'noopener'); // 先に開く（コピーを待ってからだと、開けないブラウザがある）。2回めからは、同じ画面に続けて貼るので開かない
+        if (bi === 0) window.open((pre && claudeUrlFor(one)) || 'https://claude.ai/new', '_blank', 'noopener'); // 先に開く（コピーを待ってからだと、開けないブラウザがある）。2回めからは、同じ画面に続けて貼るので開かない
         let ok = true;
         try { await navigator.clipboard.writeText(one); } catch { ok = false; }
         if (multi) e.target.closest('[data-b]').classList.add('did');
-        d.querySelector('[data-s=copied]').textContent = ok ? 'コピーしました。開いた Claude の入力欄は空です。そこをクリックして Ctrl+V で貼り付け、送ってください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
-        if (!ok) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
-        d.querySelector('[data-s=copied]').textContent += ' 貼り付けて送ったら、この画面（Tomori）に戻ってきてください。';
+        d.querySelector('[data-s=copied]').textContent = pre ? 'Claude を開きました。入力欄に依頼文が入っているので、そのまま送信してください。' : ok ? 'コピーしました。開いた Claude の入力欄をクリックして Ctrl+V で貼り付け、送ってください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
+        if (!ok && !pre) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
+        d.querySelector('[data-s=copied]').textContent += ' 送ったら、この画面（Tomori）に戻ってきてください。';
       }
       if (a === 'paste') { // コピーしてある答えを、ボタン1つで入れる（読むのは押したときだけ）
         const say = t => d.querySelector('[data-s=pasted]').textContent = t;
