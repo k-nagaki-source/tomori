@@ -130,6 +130,7 @@ async function renderDesk() {
   </div>
   ${window.__TOMORI_BACKUP_FAIL ? `<div class="card due-bell" role="alert"><b>今日の自動の控えがとれませんでした</b><p class="note">端末の空きが少ないのかもしれません。データはそのまま使えます。「控え」のページで、いま控えをとれるか確かめてください。</p><a href="#backup" class="small">控えのページへ</a></div>` : ''}
   ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
+  ${papers.length ? '' : `<div class="card first-try"><b>🎒 はじめての方へ</b><p>練習用の論文（作りものの修士論文・卒業論文と、査読のメモ）を入れて、すぐに試せます。あとで「？ ヘルプ」から片づけられます。</p><div class="row"><button type="button" class="primary" id="desk-pr2">練習用の論文を入れて試す</button></div></div>`}
   <section class="desk ${papers.length ? 'has-papers' : ''}">
     <${papers.length ? 'details' : 'div'} class="card input-card" id="input-card">
       ${papers.length ? '<summary><b>＋ 論文を入れる</b> <small class="note">（新しい論文・次の稿）</small></summary>' : '<h2>論文を入れる</h2>'}
@@ -195,6 +196,7 @@ async function renderDesk() {
   once($('#go-now'), () => intake(false));
   once($('#go-later'), () => intake(true));
   $('#check-batches').onclick = () => checkBatches(true);
+  if ($('#desk-pr2')) once($('#desk-pr2'), async () => { const P = await import('./practice2.js'); if (!(await P.loadPractice2())) { await P.removePractice2(); await P.loadPractice2(); } await renderDesk(); window.scrollTo(0, 0); flyIn('練習用の論文を入れました。カードを押して開いてみてください'); });
 }
 
 async function intake(batch) {
@@ -881,6 +883,7 @@ function downloadText(name, text) {
 // ---------- 画面の切り替え ----------
 async function route() {
   stopSpeak();
+  window.scrollTo(0, 0); // 画面を移ったら、いちばん上から見せる
   // 画面を移るとき、開いたままの窓（面談メモなど）を閉じる。閉じるときの後始末が動くよう、まず「やめる」を伝える。
   document.querySelectorAll('dialog[open]').forEach(d => { try { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(); } catch {} if (d.isConnected && !d.open && !d.id) d.remove(); });
   const h = location.hash || '#desk';

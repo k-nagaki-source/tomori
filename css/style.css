@@ -494,3 +494,6 @@ details.kk-ai > summary { cursor: pointer; }
 .claude-steps [data-b].did::after { content: ' ✓'; }
 
 .trial-badge { font-size: .75rem; color: var(--akari-d); border: 1.5px solid var(--akari); border-radius: 999px; padding: .05em .7em; background: var(--paper); white-space: nowrap; }
+
+.first-try { border-left: 4px solid var(--akari); margin-bottom: 1em; }
+.first-try p { margin: .3em 0 .6em; }
