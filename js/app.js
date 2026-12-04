@@ -901,6 +901,12 @@ async function route() {
 // ---------- 起動 ----------
 async function boot() {
   $('#brand-owl').innerHTML = owlSVG({ size: 42 });
+  { const { TRIAL } = await import('./config.js'); if (TRIAL) $('#trial-badge').hidden = false; }
+  // 手紙のリンクつきで開いたとき（…/?letter=ドライブのファイルの番号）：その端末の設定に手紙の場所を入れ、アドレスからは消す。
+  // 公開するプログラムの中には、手紙の場所を書かない。動画そのものはドライブにあり、見られるのは共有された人だけ。
+  { const q = new URLSearchParams(location.search), id = q.get('letter');
+    if (id && /^[\w-]{20,80}$/.test(id)) { await db.setKV('letterUrl', `https://drive.google.com/file/d/${id}/view`); if (!(await db.getKV('letterTitle', ''))) await db.setKV('letterTitle', (q.get('t') || '').slice(0, 30) || '手紙'); await db.setKV('letterSeen', false); }
+    if (q.has('letter')) history.replaceState(null, '', location.pathname + location.hash); }
   window.__TOMORI_FX = await db.getKV('fx', 'full');
   await initVoice();
   { const l = await db.getKV('labels', null); if (l && l.person === '当事者') await db.setKV('labels', { ...l, person: DEFAULT_LABELS.person }); } // 前の版のはじめの呼び方「当事者」を「協力者」に（すでに付けた仮名はそのまま使える）

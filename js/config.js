@@ -13,6 +13,7 @@ export const DEFAULT_MONTHLY_CAP_YEN = 3000;
 export const DESK_SIZE_TOKENS = 200000; // 書類の山メーターの「机の広さ」。安全側に小さめ
 export const API_BASE = 'https://api.anthropic.com';
 export const API_VERSION = '2023-06-01';
+export const TRIAL = true;              // お試し版のしるしを画面に出す（本番にするとき false）
 export const BACKUP_KEEP = 10;          // 控えを何世代とっておくか
 
 export const COLORS = {
