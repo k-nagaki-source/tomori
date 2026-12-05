@@ -1,7 +1,7 @@
 // 下からスーッと出る窓（ボトムシート）。PCでは画面の下の真ん中に浮かぶ。
 // 閉じ方：下へなでる・窓の外を押す・×・Escキー。画面を移ると、route0 が開いている窓を片づける。
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-export function openSheet({ title = '', html = '', label = '' } = {}) {
+export function openSheet({ title = '', html = '', label = '', onClose = null } = {}) {
   const d = document.createElement('dialog');
   d.className = 'sheet';
   d.setAttribute('aria-label', label || title || '窓');
@@ -11,6 +11,7 @@ export function openSheet({ title = '', html = '', label = '' } = {}) {
   let done = false;
   const close = () => {
     if (done) return; done = true;
+    try { onClose?.(d); } catch {}
     d.classList.add('closing');
     const quick = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.fx === 'off';
     setTimeout(() => { try { d.close(); } catch {} d.remove(); }, quick ? 0 : 220);

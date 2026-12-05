@@ -11,6 +11,7 @@ import { voiceStatus, installVoice, listen, speak, stopSpeak, initVoice, jaVoice
 import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
 import { renderFactPane } from './factcheck.js';
 import { ymd } from './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
+import { openSheet } from './sheet.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -394,23 +395,32 @@ async function renderPaper(id) {
   const pViews = await viewBook(), pPick = await panelPick();
   view.innerHTML = `
   <div class="paper-head">
-    <a href="#desk" class="ghost small">← 今日の机</a>
+    <a href="#desk" class="ghost small p-back">← 今日の机</a>
     <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small></h2>
-    <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
-    <select id="stg" title="稿の段階（AIへの頼み方が変わります）">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === (p.stage || 'first') ? 'selected' : ''}>${v.split('（')[0]}</option>`).join('')}</select>
-    <button type="button" class="primary small" id="ask-top">🦉 ${Object.keys(p.comments).length ? 'トモリに下書きを頼み直す' : 'トモリに下書きを頼む'}</button>
-    <button type="button" class="ghost small" id="radio3">▶ 要点ラジオ（約3分）</button>
+    <button type="button" class="p-state" id="p-state" aria-label="状態と稿の段階を変える"><span class="p-state-dot pd-${esc(p.status)}"></span>${esc(STATUS[p.status] || '')}・${esc((STAGES[p.stage || 'first'] || STAGES.first).split('（')[0])} <span aria-hidden="true">▾</span></button>
+    <div class="p-state-box" id="p-state-box">
+      <label class="small">状態 <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="small">稿の段階 <select id="stg" title="稿の段階（AIへの頼み方が変わります）">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === (p.stage || 'first') ? 'selected' : ''}>${v.split('（')[0]}</option>`).join('')}</select></label>
+      <p class="note p-state-note">稿の段階を変えると、トモリへの頼み方が変わります。</p>
+    </div>
     ${hasPrev ? `<a class="small cmp-link" href="#compare/${p.id}">🔁 前の稿とくらべる</a>` : ''}
     ${pileMeter(tokens)}
+    <div class="p-act" role="toolbar" aria-label="この論文でよく使う操作">
+    <button type="button" class="ghost" id="p-karte">✍ <span>カルテ</span></button>
+    <button type="button" class="primary" id="ask-top" title="${Object.keys(p.comments).length ? 'トモリに下書きを頼み直す' : 'トモリに下書きを頼む'}">🦉 <span>${Object.keys(p.comments).length ? '頼み直す' : 'トモリに頼む'}</span></button>
+    <button type="button" class="ghost" id="radio3" title="要点ラジオ（約3分）">▶ <span>ラジオ</span></button>
+    </div>
   </div>
-  <div class="three">
+  <div class="p-tabs" role="tablist" aria-label="論文の部屋の中">
+    <button class="tab tab-rd" data-t="rd" role="tab">読む</button><button class="tab" data-t="cm" role="tab">下書き${Object.keys(p.comments).length ? '<i class="tab-dot" aria-label="届いています"></i>' : ''}</button><button class="tab" data-t="fc" role="tab">調べ</button><button class="tab" data-t="kt" role="tab">カルテ${kl.filter(isTeacher).length ? `<small>${kl.filter(isTeacher).length}</small>` : ''}</button><button class="tab" data-t="mc" role="tab">機械${p.mech.length ? `<small>${p.mech.length}</small>` : ''}</button>
+  </div>
+  <div class="three" data-on="cm">
     <section class="pane left"><h3>論文</h3>
       ${paperMap(p)}
       <nav class="chap-nav">${p.chapters.map(c => `<a href="#c${c.no}" data-c="${c.no}">${esc(c.title)}</a>`).join('')}</nav>
       <div class="paper-text">${p.chapters.map(c => `<h4 id="c${c.no}">${esc(c.title)}</h4><p>${esc(show(b, c.text)).replace(/\n/g, '<br>')}</p>`).join('')}</div>
     </section>
     <section class="pane mid">
-      <div class="tabs"><button class="tab on" data-t="cm">コメント下書き</button><button class="tab" data-t="mc">機械チェック（${p.mech.length}）</button><button class="tab" data-t="kt">カルテ</button><button class="tab" data-t="fc">調べ物</button></div>
       <div class="tabpane" data-p="cm">
         ${Object.keys(p.comments).length ? `<div class="card first-word"><label>先に、ご自分の目で読んで感じたこと（一言でも）<textarea id="first-word" rows="2" placeholder="AIの下書きを読む前に書いておくと、見立てに引っぱられません。カルテに入ります"></textarea></label><div class="row end">${p.seenDraft ? '' : '<button type="button" class="ghost small" id="draft-open">書かずに下書きを見る</button>'}<button type="button" class="small" id="first-word-save">${p.seenDraft ? 'カルテに書く' : 'カルテに書いて、下書きを見る'}</button></div></div>` : ''}
         <div id="drafts" ${Object.keys(p.comments).length && !p.seenDraft ? 'hidden' : ''}>
@@ -458,10 +468,32 @@ async function renderPaper(id) {
     </section>
   </div>`;
 
-  view.querySelectorAll('.pane.mid .tab').forEach(t => t.onclick = () => {
-    view.querySelectorAll('.pane.mid .tab').forEach(x => x.classList.toggle('on', x === t));
-    view.querySelectorAll('.pane.mid .tabpane').forEach(x => x.hidden = x.dataset.p !== t.dataset.t);
-  });
+  // 部屋の中のタブ：スマホでは「読む」も1つのタブ。PCは左に本文を出したまま、右だけ切りかえる
+  const narrow = () => matchMedia('(max-width: 820px)').matches;
+  const tabTo = t => {
+    if (t === 'rd' && !narrow()) t = 'cm';
+    view.querySelectorAll('.p-tabs .tab').forEach(x => { const on = x.dataset.t === t; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); });
+    if (t !== 'rd') view.querySelectorAll('.pane.mid .tabpane').forEach(x => x.hidden = x.dataset.p !== t);
+    view.querySelector('.three').dataset.on = t;
+  };
+  view.querySelectorAll('.p-tabs .tab').forEach(t => t.onclick = () => { tabTo(t.dataset.t); if (narrow()) view.querySelector('.p-tabs').scrollIntoView({ block: 'start' }); });
+  tabTo(Object.keys(p.comments).length || !narrow() ? 'cm' : 'rd'); // 下書きが届いていれば下書きから。まだなら本文から
+  // 状態・稿の段階：上の小さな札を押すと、下から窓が出る（選ぶ欄はそのまま窓へ移し、閉じたら戻す）
+  $('#p-state').onclick = () => {
+    const box = $('#p-state-box'), home = box.parentNode, next = box.nextSibling;
+    const s = openSheet({ title: '状態と稿の段階', label: '状態と稿の段階', onClose: () => { if (home.isConnected) home.insertBefore(box, next); renderPaperHeadState(); } });
+    s.body.append(box);
+  };
+  const renderPaperHeadState = () => { const btn = $('#p-state'); if (btn) btn.innerHTML = `<span class="p-state-dot pd-${esc(p.status)}"></span>${esc(STATUS[p.status] || '')}・${esc((STAGES[p.stage || 'first'] || STAGES.first).split('（')[0])} <span aria-hidden="true">▾</span>`; };
+  // ✍ カルテ：本文を見たまま書けるよう、書く欄を下からの窓に移す（PCはカルテのタブへ）
+  $('#p-karte').onclick = () => {
+    const fm = $('#kform');
+    if (!narrow()) { tabTo('kt'); fm.scrollIntoView({ behavior: 'smooth', block: 'center' }); fm.querySelector('[name=what]').focus(); return; }
+    const home = fm.parentNode, next = fm.nextSibling;
+    const s = openSheet({ title: 'カルテに書く', label: 'カルテに書く', onClose: () => { if (home.isConnected) home.insertBefore(fm, next); } });
+    s.body.append(fm);
+    fm.addEventListener('submit', () => setTimeout(() => { if (!fm.querySelector('button[type=submit]').disabled) return; s.close(); }, 0));
+  };
   view.querySelectorAll('.chap-nav a').forEach(a => a.onclick = e => { e.preventDefault(); $('#c' + a.dataset.c).scrollIntoView({ behavior: 'smooth' }); });
   $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') (await import('./letter.js')).playSumiFx('ここまで、おつかれさまでした'); };
   view.querySelectorAll('[data-speak]').forEach(btn => btn.onclick = () => {
@@ -614,14 +646,14 @@ async function renderPaper(id) {
     toAsk: text => { const t = $('#kform [name=ask]'); t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + text; t.dispatchEvent(new Event('input', { bubbles: true })); view.querySelector('[data-t=kt]').click(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.focus(); flyIn('カルテの「学生への問い」に入れました。先生の言葉に直してどうぞ'); } });
   $('#radio3').onclick = () => {
     const b2 = $('#radio3');
-    if (b2.dataset.on) { stopSpeak(); b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; return; }
+    if (b2.dataset.on) { stopSpeak(); b2.innerHTML = '▶ <span>ラジオ</span>'; delete b2.dataset.on; return; }
     const point = (t, re) => { const m = t.split(/\n(?=#{1,3}\s|\*\*[^*\n]+\*\*\s*$)/m).find(x => re.test(x.split('\n')[0])); return m ? m.split('\n').slice(1).join('\n') : ''; };
     const first = t => ((t || '').replace(/[#*>\-・]/g, '') || ' ').match(/[^。]*。|[^。]+$/g)?.slice(0, 2).join('').trim() || '';
     const parts = [`${show(b, p.alias)}さんの論文、${show(b, p.title || '')}。${p.mode === 'grad' ? '院生' : '卒論'}モードです。全部で${p.chapters.length}章。機械チェックの気づきは${p.mech.length}件でした。`,
       ...(p.comments.all ? ['全体を通して。' + first(point(show(b, p.comments.all), /まず直す|まず取り組む/))] : []),
       ...p.chapters.filter(c => p.comments[c.no]).map(c => `${c.title}。${first(point(show(b, p.comments[c.no]), /気になる/)) || first(show(b, p.comments[c.no]))}`), 'くわしくは、コメント下書きで確かめてください。以上です。'];
     let text = parts.join('\n'); if (text.length > 1000) text = text.slice(0, 1000) + '。続きは画面で。';
-    if (speak(text, () => { b2.textContent = '▶ 要点ラジオ（約3分）'; delete b2.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { b2.textContent = '■ 止める'; b2.dataset.on = 1; }
+    if (speak(text, () => { b2.innerHTML = '▶ <span>ラジオ</span>'; delete b2.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { b2.innerHTML = '■ <span>止める</span>'; b2.dataset.on = 1; }
   };
   const owl = $('#brand-owl .owl');
   if (tokens / DESK_SIZE_TOKENS >= 0.9) setMood(owl, 'worry');
