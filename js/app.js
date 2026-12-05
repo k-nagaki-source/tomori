@@ -994,8 +994,15 @@ function downloadText(name, text) {
 let routing = null, routeAgain = false;
 function route() {
   if (routing) { routeAgain = true; return routing; }
-  routing = (async () => { do { routeAgain = false; try { await route0(); } catch (e) { console.error('画面を描けませんでした', e); } } while (routeAgain); })().finally(() => { routing = null; });
+  routing = (async () => { do { routeAgain = false; try { await swap(route0); } catch (e) { console.error('画面を描けませんでした', e); } } while (routeAgain); })().finally(() => { routing = null; });
   return routing;
+}
+// 画面の切りかえ：対応している端末では、新しい画面が少し下からふわっと入る（動きを減らす設定・「なし」では使わない）
+async function swap(fn) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || window.__TOMORI_FX === 'off' || !document.startViewTransition || document.visibilityState !== 'visible';
+  if (calm) return fn();
+  const t = document.startViewTransition(() => fn());
+  return t.updateCallbackDone;
 }
 async function route0() {
   stopSpeak();
@@ -1004,7 +1011,10 @@ async function route0() {
   document.querySelectorAll('dialog[open]').forEach(d => { try { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(); } catch {} if (d.isConnected && !d.open && !d.id) d.remove(); });
   const h = location.hash || '#desk';
   $('#back-btn').hidden = h === '#desk';
-  document.querySelectorAll('.nav a').forEach(a => { const here = h.startsWith(a.getAttribute('href')) || (a.getAttribute('href') === '#rooms' && h.startsWith('#room/')) || (a.getAttribute('href') === '#desk' && (h.startsWith('#paper/') || h.startsWith('#compare/'))); a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  // 下のタブ（PCでは上）の「いまここ」。論文と稿くらべは机、成長ノートは学生、ほかの部屋は道具
+  const tab = h.startsWith('#room/growth') ? '#room/growth' : h.startsWith('#room/') || h === '#rooms' ? '#rooms' : h === '#review' ? '#review' : /^#(desk|paper\/|compare\/)/.test(h) || h === '' ? '#desk' : '';
+  document.querySelectorAll('.nav a').forEach(a => { const here = a.getAttribute('href') === tab; a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('#more-btn').classList.toggle('on', /^#(backup|settings|grow|help)$/.test(h));
   if (h.startsWith('#paper/')) return renderPaper(h.slice(7));
   if (h.startsWith('#compare/')) return (await import('./compare.js')).renderCompare(view, h.slice(9));
   if (h === '#review') return renderReviewRoom();
@@ -1040,6 +1050,14 @@ async function boot() {
   document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
     if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => route()).catch(er => er.name !== 'AbortError' && alert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
+  // 「⋯」：控え・設定・アプリを育てる・ヘルプは、下から出る窓にまとめる（上の帯とタブを軽くするため）
+  $('#more-btn').onclick = async () => {
+    const { openSheet } = await import('./sheet.js');
+    const chip = $('#usage-chip');
+    const sh = openSheet({ title: 'そのほか', html: `<p class="note more-usage">${esc(chip.textContent)}</p><nav class="more-list" aria-label="そのほか">
+      ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', 'アプリを育てる', 'ほしい機能を書きとめる'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
+    sh.body.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sh.close()));
+  };
   await route();
   refreshUsage();
   checkBatches(false);
