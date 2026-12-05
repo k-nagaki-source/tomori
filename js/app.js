@@ -18,6 +18,14 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const view = $('#view');
 const STATUS = { reading: '下書き待ち', drafted: '下書きあり', finishing: '仕上げ待ち', done: '済' };
 const LANES = ['reading', 'drafted', 'finishing', 'done'];
+// 状態を色の線ではなく、芽・葉・つぼみ・花の一筆の絵で（色だけに頼らない）
+const ST_ICON = {
+  reading: '<path d="M12 21v-8"/><path d="M12 13c-.5-3-3-4.5-6-4.5.2 3 2.6 4.8 6 4.5z"/><path d="M12 15c.4-2.6 2.6-4 5.2-3.8-.3 2.6-2.4 4-5.2 3.8z"/>',
+  drafted: '<path d="M5 19C5 10 11 5 19 5c0 8-5 14-14 14z"/><path d="M5 19l8-8"/>',
+  finishing: '<path d="M12 21v-6"/><path d="M12 15c-3 0-4.5-2.5-4.5-5.5C7.5 6.5 12 3.5 12 3.5s4.5 3 4.5 6c0 3-1.5 5.5-4.5 5.5z"/><path d="M12 15c-1-2-1-5 0-8"/>',
+  done: '<circle cx="12" cy="10" r="2.2"/><path d="M12 7.8c-1-3 2-4.5 3-2.3M14.2 10c3-.6 3.8 2.6 1.4 3.2M13.3 12c1.3 2.8-1.5 4.2-2.6 2M9.8 10.5c-3 .5-3.5-2.7-1-3.1M10.6 8.2c-1.8-2.3.6-4.3 2.2-2.6"/><path d="M12 12.3V21"/>'
+};
+const stIcon = (st, size = 26) => `<svg class="st-ic st-ic-${st}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ST_ICON[st] || ''}</svg>`;
 
 // トモリのひとこと：いちばん先にやることを1つだけ。急かさず、足元を照らす。
 function deskGreeting(papers) {
@@ -143,13 +151,13 @@ async function renderDesk() {
   view.innerHTML = `
   <div class="desk-top${hero ? ' has-hero' : ''}">
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
-    <div class="stats">
-      ${LANES.filter(st => st !== 'done').map(st => `<div class="stat st-${st}"><b>${count(st)}</b><span>${STATUS[st]}</span></div>`).join('')}
-      <div class="stat money"><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '今月のAI代（キーなし）'}</span></div>
-    </div>
   </div>
   ${window.__TOMORI_BACKUP_FAIL ? `<div class="card due-bell" role="alert"><b>今日の自動の控えがとれませんでした</b><p class="note">端末の空きが少ないのかもしれません。データはそのまま使えます。「控え」のページで、いま控えをとれるか確かめてください。</p><a href="#backup" class="small">控えのページへ</a></div>` : ''}
   ${hero ? `<div class="card next-step" role="status"><img src="img/${hero.face}.png" width="64" height="64" alt=""><div><small class="note">次の一手</small><b>${hero.t}</b><p class="note">${hero.n}</p><div class="row"><button type="button" class="primary" data-go="${hero.go}">${hero.b}</button>${hero.alt ? `<button type="button" class="ghost" data-go="${hero.alt}">論文だけ見る</button>` : ''}</div></div></div>` : ''}
+  <div class="stats" aria-label="いまの論文の数とAI代">
+      ${LANES.filter(st => st !== 'done').map(st => `<span class="stat st-${st}">${stIcon(st, 18)}<span>${STATUS[st]}</span><b>${count(st)}</b></span>`).join('')}
+      <span class="stat money"><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '今月のAI代'}</span><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b></span>
+  </div>
   ${outRemind ? `<div class="card keep-card" role="status"><b>控えを外にも置いておきませんか</b><p class="note">${outRemind}</p><div class="row"><button type="button" class="primary" data-act="share-backup">いま控えを送る</button><button type="button" class="ghost" data-go="#backup">控えのページへ</button></div></div>` : ''}
   ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
   ${papers.length ? '' : `<div class="card first-try"><b>🎒 はじめての方へ</b><p>練習用の論文（作りものの修士論文・卒業論文と、査読のメモ）を入れて、すぐに試せます。あとで「？ ヘルプ」から片づけられます。</p><div class="row"><button type="button" class="primary" id="desk-pr2">練習用の論文を入れて試す</button></div></div>`}
@@ -188,24 +196,27 @@ async function renderDesk() {
     </${papers.length ? 'details' : 'div'}>
 
     <div class="cards">
-      <div class="cards-head"><h2>論文カード</h2><button type="button" class="ghost small" id="check-batches">やっといての結果を受け取る</button></div>
+      <div class="cards-head"><h2>論文</h2><span class="row"><button type="button" class="ghost small" id="check-batches">やっといての結果を受け取る</button>${papers.length ? '<button type="button" class="small desk-add" data-add>＋ 論文を入れる</button>' : ''}</span></div>
       ${papers.length ? `<div class="lanes">${LANES.map(st => {
         const list = front.filter(p => p.status === st);
         const cards = list.map(p => `
-          <a class="paper-card st-${p.status}" href="#paper/${p.id}">
+          <a class="paper-card st-${p.status}" href="#paper/${p.id}">${stIcon(p.status)}<span class="pc-body">
             <b>${esc(show(b, p.alias))}${draftNo(p) > 1 ? ` <small class="draft-no">${draftNo(p)}稿め</small>` : ''}</b><span>${esc(show(b, p.title || ''))}</span>
             ${nextLine(p) && st !== 'done' ? `<span class="card-next">次：${esc(show(b, nextLine(p))).slice(0, 44)}</span>` : ''}
             <small>${p.mode === 'grad' ? '院生' : '卒論'}・${new Date(p.updatedAt || p.createdAt).toLocaleDateString('ja-JP')}${p.batchId && p.status === 'reading' ? '・裏で進行中' : ''}</small>
-          </a>`).join('');
+          </span></a>`).join('');
         return st === 'done'
-          ? `<details class="lane lane-done"><summary><span class="dot st-${st}"></span>${STATUS[st]}（${list.length}）</summary>${cards}</details>`
-          : `<section class="lane"><h3><span class="dot st-${st}"></span>${STATUS[st]} <small>${list.length}</small></h3>${cards || '<p class="lane-empty">なし</p>'}</section>`;
+          ? `<details class="lane lane-done"><summary>${stIcon('done', 18)}${STATUS[st]}（${list.length}）</summary>${cards}</details>`
+          : `<section class="lane"><h3>${STATUS[st]} <small>${list.length}</small></h3>${cards || '<p class="lane-empty">なし</p>'}</section>`;
       }).join('')}</div>
       ${olderList.length ? `<details class="older-drafts"><summary>前の稿（${olderList.length}）</summary>${olderList.map(p => `<a class="small" href="#paper/${p.id}">${esc(show(b, p.alias))}　${esc(show(b, p.title || '論文'))}（${new Date(p.createdAt).toLocaleDateString('ja-JP')}）</a>`).join('')}</details>` : ''}`
       : `<div class="empty">${owlSVG({ size: 70, mood: 'sleepy' })}<p>まだ論文はありません。「論文を入れる」から入れてみてください。</p><a class="small" href="#help">🎒 練習セットで試してみる</a></div>`}
     </div>
-  </section>`;
+  </section>
+  ${papers.length ? '<button type="button" class="fab" data-add aria-label="論文を入れる"><span aria-hidden="true">＋</span></button>' : ''}`;
 
+  // ＋：論文を入れる欄をひらいて、そこまで連れていく
+  view.querySelectorAll('[data-add]').forEach(btn => btn.onclick = () => { const ic = $('#input-card'); if (ic.tagName === 'DETAILS') ic.open = true; ic.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); glow(ic); });
   view.querySelectorAll('.tab').forEach(t => t.onclick = () => {
     view.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
     view.querySelectorAll('.tabpane').forEach(p => p.hidden = p.dataset.p !== t.dataset.t);
