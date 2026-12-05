@@ -12,6 +12,7 @@ import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './
 import { renderFactPane } from './factcheck.js';
 import { ymd } from './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
 import { openSheet, sheetConfirm, sheetAlert } from './sheet.js';
+import { watchIcons } from './icons.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1083,6 +1084,7 @@ async function boot() {
     if (q.has('letter')) history.replaceState(null, '', location.pathname + location.hash); }
   window.__TOMORI_FX = await db.getKV('fx', 'full'); document.documentElement.dataset.fx = window.__TOMORI_FX; // 演出「なし」のとき、CSSの動きも止める
   await initVoice();
+  try { watchIcons(document.body); } catch (e) { console.warn('アイコンの置きかえを止めました', e); } // 絵文字→一筆の線（失敗しても、絵文字のまま使える）
   { const l = await db.getKV('labels', null); if (l && l.person === '当事者') await db.setKV('labels', { ...l, person: DEFAULT_LABELS.person }); } // 前の版のはじめの呼び方「当事者」を「協力者」に（すでに付けた仮名はそのまま使える）
   const seen = await db.getKV('openedOnce', false);
   const op = await db.getKV('opening', 'short');

@@ -800,3 +800,14 @@ html[data-fx=off] dialog.cost-dialog[open], html[data-fx=off] dialog.name-dialog
   .cmp-ask-row .row button { flex: 1; min-height: 40px; }
 }
 .cmp-chip { padding: .2em .65em; font-size: .8rem; } .cmp-chip b { font-size: 1rem; }
+
+/* ===== リデザイン⑥：一筆の線のアイコン ===== */
+svg.ic { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -.2em; flex: none; }
+button svg.ic, .tab svg.ic { margin-right: .15em; }
+.room-card svg.ic, .room-ic svg.ic { width: 1.6em; height: 1.6em; color: var(--leaf-d); }
+.p-act #ask-top svg.ic { color: inherit; }
+/* 「ひかえめ」：動きを短く・小さく（CSSも data-fx=quiet を見る） */
+html[data-fx=quiet] .next-step { animation-duration: .15s; }
+html[data-fx=quiet] .ap-dot { animation: none !important; opacity: .9; }
+html[data-fx=quiet] .gc-draw, html[data-fx=quiet] .gc-grow, html[data-fx=quiet] .gc-pt { animation-duration: .2s !important; }
+html[data-fx=quiet] ::view-transition-old(root), html[data-fx=quiet] ::view-transition-new(root) { animation-duration: 90ms; }
