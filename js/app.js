@@ -610,7 +610,7 @@ async function renderPaper(id) {
   };
   $('#student-ver').onclick = openMemo; view.querySelectorAll('[data-memo]').forEach(x => x.onclick = openMemo);
   markTerms($('.paper-text'));
-  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b), ciniiId: await db.getKV('ciniiAppId', ''), save: x => db.put('papers', x),
+  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b), mask: t => mask(t, b), book: await (await import('./checkbook.js')).loadBook(), ciniiId: await db.getKV('ciniiAppId', ''), save: x => db.put('papers', x),
     toAsk: text => { const t = $('#kform [name=ask]'); t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + text; t.dispatchEvent(new Event('input', { bubbles: true })); view.querySelector('[data-t=kt]').click(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.focus(); flyIn('カルテの「学生への問い」に入れました。先生の言葉に直してどうぞ'); } });
   $('#radio3').onclick = () => {
     const b2 = $('#radio3');

@@ -14,6 +14,7 @@ const proto = text => `<p class="proto">🛠 試作：${text}</p>`;
 export const ROOMS = [
   { id: 'hint', icon: '💡', name: '先回りのヒント', stage: '', line: '世界中のウェブから、いろいろな見方の気づきを出典つきで' },
   { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '', line: '文献が本当にあるか、数字の出どころを確かめる' },
+  { id: 'checkbook', icon: '📒', name: '確かめ帳', stage: '', line: '確かめた文献と数字の出典を1冊に。同じものは二度調べない' },
   { id: 'terms', icon: '📖', name: '専門用語辞書', stage: '', line: '論文の中の言葉を長押しで、意味・英語・使い方' },
   { id: 'growth', icon: '🌱', name: '学生の成長ノート', stage: '', line: '学生ごとに、指摘と変化を並べて見る' },
   { id: 'eiyaku', icon: '🌐', name: '英訳の部屋', stage: '準備中', line: '学術英語の下訳と、投稿先のAIルールの確認' },
@@ -38,7 +39,7 @@ export async function renderRoom(view, id) {
   if (!r) { location.hash = '#rooms'; return; }
   view.innerHTML = `<section class="narrow room"><a href="#rooms" class="back">← 部屋の一覧</a><h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
   const body = $('#room-body', view);
-  await ({ hint, lookup, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
+  await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
 }
 
 // ---------- 先回りのヒント（ウェブ検索つき。答えではなく、気づきと問いを渡す） ----------
@@ -175,6 +176,44 @@ async function hint(el) {
   };
 }
 
+// ---------- 確かめ帳（確かめた文献と数字の出典を1冊に） ----------
+async function checkbook(el) {
+  const { loadBook, dropEntry, refKey, numKey } = await import('./checkbook.js');
+  const { extractRefs, numberClaims } = await import('./factcheck.js');
+  const book = await loadBook(), bk = await db.getKV('nameBook', { entries: [] });
+  const papers = new Map((await db.all('papers')).map(p => [p.id, p]));
+  // いま入っている論文のうち、同じ文献・同じ数字の文を使っているもの（端末の中で照らす）
+  const uses = new Map(), use = (k, id) => { if (!uses.has(k)) uses.set(k, new Set()); uses.get(k).add(id); };
+  for (const p of papers.values()) { for (const r of extractRefs(p.chapters || [])) use('r:' + refKey(r), p.id); for (const n of numberClaims(p.chapters || [])) use('n:' + numKey(n.text), p.id); }
+  const u = t => esc(unmask(t || '', bk));
+  const safe = h => /^https?:\/\//i.test(h || '') ? esc(h) : '';
+  const MARK = { ok: ['ok', '確認できた'], year: ['year', '年がちがう？'], unk: ['unk', '未確認'] };
+  const all = [...Object.entries(book.refs).map(([k, e]) => ({ kind: 'refs', k, e, mark: e.how === 'self' ? ['ok', '先生が確かめた'] : MARK[e.status] || MARK.unk })),
+    ...Object.entries(book.nums).map(([k, e]) => ({ kind: 'nums', k, e, mark: ['ok', '数字の出典'] }))].sort((a, b) => (b.e.at || '').localeCompare(a.e.at || ''));
+  const cnt = f => all.filter(f).length;
+  const F = [['all', 'ぜんぶ', () => true], ['ok', '確認できた', x => x.kind === 'refs' && x.e.status === 'ok' && x.e.how !== 'self'], ['self', '先生が確かめた', x => x.e.how === 'self'], ['unk', '未確認', x => x.kind === 'refs' && x.e.status !== 'ok'], ['nums', '数字の出典', x => x.kind === 'nums']];
+  let pick = 'all', q = '';
+  el.innerHTML = `<p class="note">論文の部屋の「調べ物」で確かめた文献と、先生が書きとめた出典が、ここにたまります。同じ文献がほかの学生や次の稿に出てきたら、調べなおさずに結果が出ます。端末の中だけにしまい、控えファイルに入ります（AIには送りません）。</p>
+    ${all.length ? `<div class="card cb-head"><p><b>${cnt(x => x.kind === 'refs')}</b> 件の文献（確認できた ${cnt(F[1][2])}・先生が確かめた ${cnt(F[2][2])}・未確認 ${cnt(F[3][2])}）と、<b>${cnt(F[4][2])}</b> 件の数字の出典</p>
+      <input id="cb-q" type="search" placeholder="さがす（著者・題名・言葉）" aria-label="確かめ帳をさがす">
+      <div class="chips" role="group" aria-label="しぼりこみ">${F.map(([id, name, f]) => `<button type="button" class="chip" data-f="${id}" aria-pressed="${id === pick}">${name} ${cnt(f)}</button>`).join('')}</div></div>
+      <ul class="cb-list"></ul>` : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>まだ空です。論文をひらいて「調べ物」で文献を確かめるか、「✓ 自分で確かめた」「出典を書きとめる」を押すと、ここにたまります。</p></div>`}`;
+  if (!all.length) return;
+  const draw = () => {
+    const f = F.find(x => x[0] === pick)[2], words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = all.filter(f).filter(x => !words.length || words.every(w => unmask(`${x.e.line || x.e.text} ${x.e.note || ''} ${x.e.title || ''}`, bk).toLowerCase().includes(w)));
+    $('.cb-list', el).innerHTML = list.map(x => { const e = x.e, ps = [...new Set([...(e.papers || []), ...(uses.get((x.kind === 'refs' ? 'r:' : 'n:') + x.k) || [])])].map(id => papers.get(id)).filter(Boolean);
+      return `<li class="card"><span class="fc-st ${x.mark[0]}">${x.mark[1]}</span> ${u(e.line || e.text)}
+        ${e.how === 'self' || x.kind === 'nums' ? `<div class="fc-doi">${u(e.note) || ''}${safe(e.src) ? `　<a href="${safe(e.src)}" target="_blank" rel="noopener">出どころ</a>` : ''}</div>` : e.doi ? `<div class="fc-doi"><a href="https://doi.org/${esc(e.doi)}" target="_blank" rel="noopener">${esc(e.title).slice(0, 80)}</a> <small>${esc(e.journal)}${e.year ? ' ' + esc(e.year) : ''}</small></div>` : safe(e.url) ? `<div class="fc-doi"><a href="${safe(e.url)}" target="_blank" rel="noopener">${esc(e.title || 'CiNii').slice(0, 80)}</a></div>` : ''}
+        <p class="note cb-meta">${new Date(e.at || Date.now()).toLocaleDateString('ja-JP')}${ps.length ? `　使っている論文：${ps.map(p => `<a href="#paper/${p.id}">${u(p.title || '論文')}</a>`).join('・')}` : ''}
+          <button type="button" class="ghost small cb-del" data-kind="${x.kind}" data-k="${esc(x.k)}">この記録を消す</button></p></li>`; }).join('') || '<li class="note">当てはまるものはありません。</li>';
+    el.querySelectorAll('.cb-del').forEach(b => b.onclick = async () => { if (!confirm('確かめ帳から、この記録を消します。論文の中の印はそのまま残ります。よろしいですか？')) return; await dropEntry(b.dataset.kind, b.dataset.k); checkbook(el); });
+  };
+  $('#cb-q', el).oninput = e => { q = e.target.value; draw(); };
+  el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { pick = b.dataset.f; el.querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
+  draw();
+}
+
 // ---------- 調べ物の窓 ----------
 async function lookup(el) {
   const { renderFactPane } = await import('./factcheck.js');
@@ -188,13 +227,13 @@ async function lookup(el) {
     <div class="row end"><button class="primary" id="lk-go" type="button">手がかりを出す</button></div></div>
     <div id="lk-out"></div>
     <p class="note">🔎 これから足したいこと：数字の元になる政府統計の表を直接ひらく、関連論文を3本だけ選んで日本語で一言そえる、図表の出どころを探す。</p>`;
-  $('#lk-go', el).onclick = () => {
+  $('#lk-go', el).onclick = async () => {
     const body = mask($('#lk-body', el).value, bk), refs = mask($('#lk-refs', el).value, bk);
     const p = { chapters: [{ no: 1, title: '本文', text: body }, { no: 2, title: '引用文献', text: refs }], mech: citationCheck(`${body}
 引用文献
 ${refs}`) };
     $('#lk-out', el).innerHTML = '<div class="card" id="lk-fc"></div>';
-    renderFactPane($('#lk-fc', el), p, t => unmask(t, bk), { guard: t => guard(t, bk), ciniiId: lkCinii });
+    renderFactPane($('#lk-fc', el), p, t => unmask(t, bk), { guard: t => guard(t, bk), mask: t => mask(t, bk), book: await (await import('./checkbook.js')).loadBook(), ciniiId: lkCinii });
   };
 }
 

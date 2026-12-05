@@ -581,3 +581,19 @@ html[data-fx=off] .next-step { animation: none; }
 .snet-list { margin: .3em 0 0; padding-left: 1.2em; font-size: .88rem; }
 .snet-list li { margin: .15em 0; }
 @media (prefers-reduced-motion: reduce) { .snet-node { transition: none; } }
+
+/* 確かめ帳 */
+.fc-booklink { margin: .2em 0 .6em; }
+.fc-selfbox { margin-top: .3em; }
+.fc-selfform { background: var(--paper); border: 1px dashed var(--green); border-radius: 10px; padding: .6em .7em; margin-top: .4em; display: grid; gap: .4em; }
+.fc-selfform input { width: 100%; }
+.cb-head p { margin: 0 0 .5em; }
+.cb-head input[type=search] { width: 100%; margin-bottom: .5em; }
+.chips { display: flex; flex-wrap: wrap; gap: .4em; }
+.chips .chip { border-radius: 999px; padding: .25em .8em; font-size: .85rem; min-height: 36px; }
+.chips .chip[aria-pressed=true] { background: var(--green-d); color: var(--kinari); border-color: var(--green-d); }
+.cb-list { list-style: none; padding: 0; margin: .6em 0; }
+.cb-list > li.card { margin: .5em 0; }
+.cb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .8em; margin: .4em 0 0; }
+.cb-meta .cb-del { margin-left: auto; }
+@media (max-width: 600px) { .fc-selfform input, .cb-head input[type=search] { font-size: 16px; } }
