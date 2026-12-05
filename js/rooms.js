@@ -37,7 +37,7 @@ export async function renderRoom(view, id) {
   window.__TOMORI_ROOM = 'room-' + id;
   const r = ROOMS.find(x => x.id === id);
   if (!r) { location.hash = '#rooms'; return; }
-  view.innerHTML = `<section class="narrow room"><a href="#rooms" class="back">← 部屋の一覧</a><h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
+  view.innerHTML = `<section class="narrow room room-${esc(id)}">${id === 'growth' ? '' : '<a href="#rooms" class="back">← 道具の一覧</a>'}<h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
   const body = $('#room-body', view);
   await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
 }
