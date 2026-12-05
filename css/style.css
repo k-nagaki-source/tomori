@@ -761,3 +761,24 @@ html[data-fx=off] dialog.sheet[open], html[data-fx=off] dialog.sheet.closing, ht
 .cards-head h2 { white-space: nowrap; }
 @media (max-width: 820px) { .cards-head .desk-add { display: none; } .desk-top.has-hero { margin: 0; } }
 #input-card { scroll-margin-top: 72px; }
+
+/* ===== リデザイン④：AIを待つあいだ・確かめとお知らせの窓 ===== */
+.ai-progress { position: fixed; z-index: 60; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .3em .6em;
+  min-width: min(320px, 88vw); max-width: 92vw; padding: .6em 1em .7em; background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-m); box-shadow: var(--shadow); font-size: .92rem; color: var(--ink); }
+.ap-dot { width: .7em; height: .7em; border-radius: 50%; background: var(--akari); }
+.ap-bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--leaf-l); overflow: hidden; }
+.ap-bar i { display: block; height: 100%; width: 0; background: var(--leaf); transition: width var(--t-mid) ease-out; }
+@media (prefers-reduced-motion: no-preference) { html:not([data-fx=off]) .ap-dot { animation: ap-breathe 1.6s ease-in-out infinite; } }
+@keyframes ap-breathe { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1); } }
+.sheet-msg { margin: .2em 0 1em; font-size: 1rem; line-height: 1.8; }
+.sheet-btns { display: flex; gap: .6em; justify-content: flex-end; }
+.sheet-btns button { min-height: 48px; min-width: 7em; }
+@media (max-width: 820px) {
+  .sheet-btns button { flex: 1; }
+  /* 金額の確かめ・名前の確かめなどの窓も、スマホでは下から出す */
+  dialog.cost-dialog, dialog.name-dialog { margin: 0; inset: auto 0 0 0; width: 100%; max-width: 100%; max-height: 88dvh; overflow: auto;
+    border: 0; border-radius: 20px 20px 0 0; padding: 1.1em 1.1em calc(1em + env(safe-area-inset-bottom)); }
+  dialog.cost-dialog[open], dialog.name-dialog[open] { animation: sheet-in var(--t-sheet) var(--ease-sheet) both; }
+}
+html[data-fx=off] dialog.cost-dialog[open], html[data-fx=off] dialog.name-dialog[open] { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { dialog.cost-dialog[open], dialog.name-dialog[open] { animation: none !important; } .ap-bar i { transition: none; } }

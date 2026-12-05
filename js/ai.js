@@ -2,6 +2,7 @@
 // 聞き方は2つ：「Claudeで聞く」（0円。伏せた依頼文をコピーして、先生が自分のClaudeに貼り、答えを貼り戻す）と
 // 「APIで聞く」（少額。アプリの中で完結）。どちらも、先に名前の見張りを通す。査読の部屋ではどちらも使えない。
 // 送る前に必ず：①査読の部屋なら止める ②本名・番号が残っていないか見張る ③金額を見せて、もう一度押してもらう
+import { progressStart } from './progress.js';
 import { MODELS, DEFAULT_MODEL, BATCH_DISCOUNT, DEFAULT_YEN_PER_USD, DEFAULT_MONTHLY_CAP_YEN, API_BASE, API_VERSION } from './config.js';
 import { getKV, setKV, put, uid, all as allRows } from './store.js';
 import { guard, suspects } from './anon.js';
@@ -294,8 +295,13 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
 }
 
 async function runNow(s, jobs, maxTokens, webSearch = 0) {
+  const pg = progressStart(jobs.length, webSearch ? 'トモリが調べています' : 'トモリが読んでいます');
+  try { return await runNow0(s, jobs, maxTokens, webSearch, pg); } finally { pg.end(); }
+}
+async function runNow0(s, jobs, maxTokens, webSearch, pg) {
   const results = [];
   for (const j of jobs) {
+    pg.step(results.length + 1);
     assertNotReviewRoom();
     const messages = [{ role: 'user', content: j.user }];
     let content = [], inTok = 0, outTok = 0, searches = 0, first = null, cut = false;

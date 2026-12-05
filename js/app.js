@@ -11,7 +11,7 @@ import { voiceStatus, installVoice, listen, speak, stopSpeak, initVoice, jaVoice
 import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
 import { renderFactPane } from './factcheck.js';
 import { ymd } from './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
-import { openSheet } from './sheet.js';
+import { openSheet, sheetConfirm, sheetAlert } from './sheet.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -238,9 +238,9 @@ async function intake(batch) {
   try {
     if (!$('[data-p=file]').hidden && f) text = await readPaperFile(f);
     else text = $('#in-paste')?.value || '';
-  } catch (e) { alert(e.message); return; }
+  } catch (e) { sheetAlert(e.message); return; }
   text = text.replace(/\r\n?/g, '\n'); // Windowsの改行をそろえる（文献の場所がずれないように）
-  if (!text.trim()) { alert('論文の中身が空です。ファイルを選ぶか、貼り付けてください。'); return; }
+  if (!text.trim()) { sheetAlert('論文の中身が空です。ファイルを選ぶか、貼り付けてください。'); return; }
   const mode = view.querySelector('input[name=mode]:checked').value;
   const b = await book(), lb = await labels();
 
@@ -296,7 +296,7 @@ async function intake(batch) {
       await applyResults(paper, res.results);
       location.hash = `#paper/${paper.id}`;
     }
-  } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+  } catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
 }
 
 function pickNames(names, numberCount, notes = []) {
@@ -345,9 +345,9 @@ async function checkBatches(manual = false) {
       if (p.practice) { await applyResults(p, p.practice); got++; continue; }
       const r = await collectBatch(p.batchId);
       if (r?.done) { await applyResults(p, r.results); got++; }
-    } catch (e) { if (manual) alert('受け取りでつまずきました：' + e.message); }
+    } catch (e) { if (manual) sheetAlert('受け取りでつまずきました：' + e.message); }
   }
-  if (manual && !got) alert(papers.length ? 'まだ裏で読んでいるところです。もう少しお待ちください。' : '受け取る結果はありません。');
+  if (manual && !got) sheetAlert(papers.length ? 'まだ裏で読んでいるところです。もう少しお待ちください。' : '受け取る結果はありません。');
   if (got && location.hash.startsWith('#desk')) renderDesk();
 }
 
@@ -496,6 +496,7 @@ async function renderPaper(id) {
     s.body.append(box);
   };
   const renderPaperHeadState = () => { const btn = $('#p-state'); if (btn) btn.innerHTML = `<span class="p-state-dot pd-${esc(p.status)}"></span>${esc(STATUS[p.status] || '')}・${esc((STAGES[p.stage || 'first'] || STAGES.first).split('（')[0])} <span aria-hidden="true">▾</span>`; };
+  let kSheet = null; // カルテを書く窓（書き終えたら閉じる）
   // ✍ カルテ：本文を見たまま書けるよう、書く欄を下からの窓に移す（PCはカルテのタブへ）
   $('#p-karte').onclick = () => {
     const fm = $('#kform');
@@ -503,7 +504,7 @@ async function renderPaper(id) {
     const home = fm.parentNode, next = fm.nextSibling;
     const s = openSheet({ title: 'カルテに書く', label: 'カルテに書く', onClose: () => { if (home.isConnected) home.insertBefore(fm, next); } });
     s.body.append(fm);
-    fm.addEventListener('submit', () => setTimeout(() => { if (!fm.querySelector('button[type=submit]').disabled) return; s.close(); }, 0));
+    kSheet = s;
   };
   view.querySelectorAll('.chap-nav a').forEach(a => a.onclick = e => { e.preventDefault(); $('#c' + a.dataset.c).scrollIntoView({ behavior: 'smooth' }); });
   $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') (await import('./letter.js')).playSumiFx('ここまで、おつかれさまでした'); };
@@ -519,7 +520,7 @@ async function renderPaper(id) {
       p.second = {}; for (const r of res.results) p.second[r.customId.split('-').pop()] = r.text;
       await db.put('papers', p); await karte(id, AI_WHO, `ふたつの目で、コメント下書きを${res.results.length}章ぶん見直しました。`);
       flyIn('見直しが終わりました'); renderPaper(id);
-    } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    } catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
   };
   view.querySelectorAll('[data-mapc]').forEach(x => x.onclick = () => { const h = document.getElementById('c' + x.dataset.mapc); if (!h) return; view.querySelectorAll('.pmap-bar.on').forEach(e => e.classList.remove('on')); x.classList.add('on'); h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || window.__TOMORI_FX === 'off' ? 'auto' : 'smooth' }); });
   if ($('#panel-go')) {
@@ -536,13 +537,13 @@ async function renderPaper(id) {
         p.panel = { at: new Date().toISOString(), views: views.map(v => `${v.name}（${STRENGTHS[v.strength]}）`), text: res.results[0].text };
         await db.put('papers', p); await karte(id, AI_WHO, `${views.length}人の目（${views.map(v => v.name).join('・')}）で読みくらべました。`);
         flyIn('読みくらべが届きました'); await renderPaper(id); $('#panel-card')?.scrollIntoView({ block: 'start' });
-      } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+      } catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
     };
   }
   if ($('#redo')) $('#redo').onclick = async () => {
     const jobs = commentJobs(p);
     try { const res = await ask(jobs, { title: '内容へのコメント下書き', batch: false, book: b }); if (res) { await applyResults(p, res.results); renderPaper(id); } }
-    catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
   };
   view.querySelectorAll('[data-often]').forEach(c => c.onclick = () => { const t = $('#kform [name=what]'); t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + c.dataset.often; t.focus(); });
   if ($('#stg')) $('#stg').onchange = async e => { p.stage = e.target.value; await db.put('papers', p); };
@@ -556,11 +557,11 @@ async function renderPaper(id) {
   const askAgain = async only => {
     const jobs = commentJobs(p, only);
     try { const res = await ask(jobs, { title: '内容へのコメント下書き', batch: false, book: b }); if (res) { if (!only) { p.comments = {}; p.second = {}; } await applyResults(p, res.results); renderPaper(id); } }
-    catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
   };
   if ($('#redo-rest')) $('#redo-rest').onclick = () => askAgain(missing.map(c => String(c.no)));
   // 頼むボタンは、論文を開いてすぐ見える所（題の横）にいつも出す。下書きがあるときは、置きかえてよいかだけ聞く。
-  $('#ask-top').onclick = () => { if (!Object.keys(p.comments).length || confirm('いまの下書きを置きかえて、もう一度トモリに頼みますか？（練習セットの見本の下書きも、これで本物の答えに置きかわります）')) askAgain(null); };
+  $('#ask-top').onclick = async () => { if (!Object.keys(p.comments).length || await sheetConfirm('いまの下書きを置きかえて、もう一度トモリに頼みますか？（練習セットの見本の下書きも、これで本物の答えに置きかわります）', { ok: '頼み直す', cancel: 'やめる' })) askAgain(null); };
   // 下書きを、見出しごとに分けて、カルテの欄へ写す（そのまま使わず、先生が直してから書く）
   view.querySelectorAll('[data-copy-karte]').forEach(btn => btn.onclick = () => {
     const raw = show(b, p.comments[btn.dataset.copyKarte] || '');
@@ -592,13 +593,14 @@ async function renderPaper(id) {
     // 「写したまま」は、1〜2文字直しただけのものも含める（ほとんど同じなら、まだ先生の言葉になっていない）
     const nearSame = (a, b) => { const k = s => s.normalize('NFKC').replace(/[\s　、。，．,.]/g, ''); const x = k(a), y = k(b); if (x === y) return true; if (Math.abs(x.length - y.length) > Math.max(4, x.length * 0.1)) return false; const g = s => { const o = new Set(); for (let i = 0; i + 2 <= s.length; i++) o.add(s.slice(i, i + 2)); return o; }; const A = g(x), B = g(y); let n = 0; for (const t of A) if (B.has(t)) n++; return A.size && B.size ? (2 * n) / (A.size + B.size) >= 0.92 : false; };
     const asIs = ['what', 'good', 'ask'].filter(n => copied[n] && copied[n].trim() && val(n) && nearSame(copied[n].trim(), val(n)));
-    if (asIs.length && !confirm(`トモリ（AI）の下書きを写したままの欄があります（${asIs.map(n => ({ what: '見立て', good: 'よかった点', ask: '問い' }[n])).join('・')}）。\nこのままカルテに書きますか？\n写したままの欄は、面談メモには入りません（カルテには残ります）。`)) return;
+    if (asIs.length && !await sheetConfirm(`トモリ（AI）の下書きを写したままの欄があります（${asIs.map(n => ({ what: '見立て', good: 'よかった点', ask: '問い' }[n])).join('・')}）。\nこのままカルテに書きますか？\n写したままの欄は、面談メモには入りません（カルテには残ります）。`, { ok: 'このまま書く', cancel: '直しに戻る' })) return;
     const btn = e.target.querySelector('button[type=submit]'); if (btn.disabled) return; btn.disabled = true;
     const bb = await book();
     const mk = k => mask(val(k), bb);
     if (p.studentVerMade) { p.lastStudentVer = p.studentVerMade; delete p.studentVerMade; await db.put('papers', p); } // 前にメモを作ったあとの、新しいカルテ
     await karte(id, 'teacher', mk('what'), { next: mk('next'), good: mk('good'), ask: mk('ask'), grew: mk('grew'), share: !!f.get('share'), ...(asIs.length ? { aiAsIs: asIs } : {}) });
     await db.setKV('kformDraft-' + id, null);
+    kSheet?.close(); kSheet = null;
     if (!val('ask')) setTimeout(() => flyIn('問いを1つ添えておくと、面談で「待つ」ことができます'), 400); // 止めずに、一声だけ
     renderPaper(id).then(() => { view.querySelector('[data-t=kt]').click(); const li = view.querySelector('.karte li:last-child'); li?.scrollIntoView({ block: 'nearest' }); glow(li); });
   };
@@ -776,11 +778,11 @@ async function renderBackup() {
     $('#b-space').before(el);
   }
   navigator.storage?.estimate?.().then(e => { if (e?.quota && $('#b-space')) $('#b-space').textContent = `この端末でTomoriが使っている大きさ：およそ ${(e.usage / 1048576).toFixed(1)}MB（使える目安 ${Math.round(e.quota / 1048576).toLocaleString()}MB のうち）`; }).catch(() => {});
-  $('#b-now').onclick = async () => { try { await db.snapshot('手動の控え'); window.__TOMORI_BACKUP_FAIL = false; } catch (e) { alert('控えがとれませんでした：' + e.message); } renderBackup(); };
-  $('#b-share').onclick = () => shareBackup().catch(e => e.name !== 'AbortError' && alert('送れませんでした：' + e.message));
+  $('#b-now').onclick = async () => { try { await db.snapshot('手動の控え'); window.__TOMORI_BACKUP_FAIL = false; } catch (e) { sheetAlert('控えがとれませんでした：' + e.message); } renderBackup(); };
+  $('#b-share').onclick = () => shareBackup().catch(e => e.name !== 'AbortError' && sheetAlert('送れませんでした：' + e.message));
   $('#b-merge').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    let data; try { data = JSON.parse(await f.text()); } catch { alert('Tomoriの控えファイルとして読めませんでした'); return; }
+    let data; try { data = JSON.parse(await f.text()); } catch { sheetAlert('Tomoriの控えファイルとして読めませんでした'); return; }
     const local = await book();
     let remap = {}, gotNames = 0;
     if (data.nameBookLocked) {
@@ -788,35 +790,35 @@ async function renderBackup() {
       if (pass === null) return;
       if (pass) {
         const other = await unlockBook(data.nameBookLocked, pass);
-        if (!other) { alert('合言葉がちがうため、あけられませんでした。もう一度お試しください。'); return; }
+        if (!other) { sheetAlert('合言葉がちがうため、あけられませんでした。もう一度お試しください。'); return; }
         const before = local.entries.length;
         remap = mergeBooks(local, other, await labels());
         gotNames = local.entries.length - before;
       }
-    } else if (!confirm('この控えには名前の鍵帳が入っていません。足した論文は「学生A」などの仮名で表示されます。足しますか？')) return;
+    } else if (!await sheetConfirm('この控えには名前の鍵帳が入っていません。足した論文は「学生A」などの仮名で表示されます。足しますか？', { ok: '足す', cancel: 'やめる' })) return;
     await db.snapshot('引き継ぎで足す前の自動控え');
     if (gotNames || Object.keys(remap).length) await db.setKV('nameBook', local);
     for (const s of Object.keys(data)) if (s !== 'kv' && s !== 'nameBookLocked') data[s] = remapAliases(data[s], remap);
     const n = await db.mergeDump(data);
-    alert(`${n}件を足しました。${gotNames ? `名前の鍵帳に${gotNames}人を足しました。` : ''}`); await checkBatches(false); location.hash = '#desk';
+    await sheetAlert(`${n}件を足しました。${gotNames ? `名前の鍵帳に${gotNames}人を足しました。` : ''}`); await checkBatches(false); location.hash = '#desk';
   };
   $('#b-import').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    if (!confirm('この控えファイルの内容で置き換えますか？（いまの状態も控えておきます）')) return;
+    if (!await sheetConfirm('この控えファイルの内容で置き換えますか？（いまの状態も控えておきます）', { ok: '置き換える', cancel: 'やめる' })) return;
     const data = JSON.parse(await f.text());
     let nb = null;
     if (data.nameBookLocked) {
       const pass = await askPass({ title: '名前の鍵帳をあける', note: '控えをつくったときの合言葉を入れてください。', okLabel: 'あける', skipLabel: '鍵帳は戻さない' });
       if (pass === null) return;
-      if (pass) { nb = await unlockBook(data.nameBookLocked, pass); if (!nb) { alert('合言葉がちがうため、あけられませんでした。'); return; } }
+      if (pass) { nb = await unlockBook(data.nameBookLocked, pass); if (!nb) { sheetAlert('合言葉がちがうため、あけられませんでした。'); return; } }
     }
     await db.snapshot('読み込み前の自動控え'); await db.loadDump(data);
     if (nb) await db.setKV('nameBook', nb);
-    alert('読み込みました'); renderBackup();
+    await sheetAlert('読み込みました'); renderBackup();
   };
   view.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => {
-    if (!confirm('この時点の状態に戻しますか？（いまの状態も控えておきます）')) return;
-    await db.restore(b.dataset.r); alert('元に戻しました'); location.reload();
+    if (!await sheetConfirm('この時点の状態に戻しますか？（いまの状態も控えておきます）', { ok: '戻す', cancel: 'やめる' })) return;
+    await db.restore(b.dataset.r); await sheetAlert('元に戻しました'); location.reload();
   });
   $('#repair').onclick = async () => {
     const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
@@ -992,12 +994,12 @@ async function renderSettings() {
   };
   if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); redrawKeep(); } catch {} };
   $('#s-add').onclick = async () => { const bb = await book(); const had = bb.entries.length; addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); if (bb.entries.length > had) { await db.snapshot('名前を足す前の控え'); const n = await remaskAll(bb); flyIn(n ? `入れてある論文・カルテ ${n}件も、この名前で伏せ直しました` : '鍵帳に足しました'); } redrawKeep(); };
-  view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); const gone = bb.entries.splice(+x.dataset.del, 1)[0]; if (gone) (bb.retired ||= []).push(gone.alias); await db.setKV('nameBook', bb); redrawKeep(); });
+  view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!await sheetConfirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。', { ok: '外す', cancel: 'やめる' })) return; const bb = await book(); const gone = bb.entries.splice(+x.dataset.del, 1)[0]; if (gone) (bb.retired ||= []).push(gone.alias); await db.setKV('nameBook', bb); redrawKeep(); });
   $('#s-vadd').onclick = async () => {
     const name = $('#s-vname').value.trim().slice(0, 30), look = $('#s-vlook').value.trim().slice(0, 120);
-    if (!name || !look) { alert('観点の名前と、何を見るかを入れてください'); return; }
+    if (!name || !look) { sheetAlert('観点の名前と、何を見るかを入れてください'); return; }
     const leaks = guard(name + '\n' + look, await book());
-    if (leaks.length) { alert('名前の鍵帳にある名前（または番号）が入っています。観点には人の名前を入れないでください：\n・' + leaks.join('\n・')); return; }
+    if (leaks.length) { sheetAlert('名前の鍵帳にある名前（または番号）が入っています。観点には人の名前を入れないでください：\n・' + leaks.join('\n・')); return; }
     const list = await db.getKV('myViews', []); list.push({ id: 'my-' + db.uid(), name, look, strength: $('#s-vstr').value }); await db.setKV('myViews', list);
     $('#s-vname').value = ''; $('#s-vlook').value = ''; flyIn('観点を足しました'); redrawKeep();
   };
@@ -1091,7 +1093,7 @@ async function boot() {
   window.addEventListener('hashchange', route);
   document.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest?.('.gc-pt[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } }); // 図の点はキーでも押せる
   document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
-    if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => route()).catch(er => er.name !== 'AbortError' && alert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
+    if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => route()).catch(er => er.name !== 'AbortError' && sheetAlert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
   // 「⋯」：控え・設定・アプリを育てる・ヘルプは、下から出る窓にまとめる（上の帯とタブを軽くするため）
   $('#more-btn').onclick = async () => {

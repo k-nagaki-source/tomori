@@ -28,3 +28,23 @@ export function openSheet({ title = '', html = '', label = '', onClose = null } 
   d.addEventListener('pointercancel', () => { y0 = null; d.style.transform = ''; });
   return { el: d, body: d.querySelector('.sheet-bd'), close };
 }
+
+// 確かめの窓（confirm の代わり）。はい→true、やめる・窓の外・下へなでる→false
+export function sheetConfirm(message, { title = '確かめ', ok = 'はい', cancel = 'やめる' } = {}) {
+  return new Promise(res => {
+    let v = false;
+    const html = `<p class="sheet-msg">${esc(message).replace(/\n/g, '<br>')}</p><div class="sheet-btns"><button type="button" class="ghost" data-v="0">${esc(cancel)}</button><button type="button" class="primary" data-v="1">${esc(ok)}</button></div>`;
+    const s = openSheet({ title, html, label: title, onClose: () => res(v) });
+    s.body.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { v = b.dataset.v === '1'; s.close(); });
+    s.body.querySelector('[data-v="1"]').focus();
+  });
+}
+// お知らせの窓（alert の代わり）。閉じたら終わる
+export function sheetAlert(message, { title = 'お知らせ', ok = 'わかりました' } = {}) {
+  return new Promise(res => {
+    const html = `<p class="sheet-msg">${esc(message).replace(/\n/g, '<br>')}</p><div class="sheet-btns"><button type="button" class="primary" data-ok>${esc(ok)}</button></div>`;
+    const s = openSheet({ title, html, label: title, onClose: () => res() });
+    s.body.querySelector('[data-ok]').onclick = s.close;
+    s.body.querySelector('[data-ok]').focus();
+  });
+}
