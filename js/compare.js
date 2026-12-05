@@ -91,6 +91,7 @@ export async function renderCompare(view, id) {
       <a href="#paper/${cur.id}" class="back">← 論文の部屋</a>
       <h2>🔁 稿をくらべる <small>${esc(show(cur.alias))}</small></h2>
       <div class="card cmp-head">${owlSVG({ size: 56, mood: touched ? 'smile' : 'tilt' })}<div><p id="cmp-sum">${head}</p>
+        <p class="small"><a href="#room/growth">📈 成長ノートで、稿ごとの変化を図で見る</a></p>
         <p class="note">前の稿：${others.length > 1 ? `<select id="cmp-prev">${others.map(p => `<option value="${p.id}" ${p.id === prev.id ? 'selected' : ''}>${esc(show(p.title || '論文'))}（${new Date(p.createdAt).toLocaleDateString('ja-JP')}）</option>`).join('')}</select>` : `${esc(show(prev.title || '論文'))}（${new Date(prev.createdAt).toLocaleDateString('ja-JP')}）`}　→　今の稿：${esc(show(cur.title || '論文'))}（${new Date(cur.createdAt).toLocaleDateString('ja-JP')}）</p>
         <p class="note">文ごとに端末の中でくらべています（AIは使いません）。よく似た文は「書き直した」、前の稿にない文は「新しく書いた」と見なしています。目安なので、内容がよくなったかどうかは、先生の目で確かめてください。表紙と文献リストは、文のくらべからは外しています。${d.big ? '長い論文なので、並び順は見ずに、同じ文があるかどうかだけでくらべています。' : ''}</p></div></div>
       ${asks.length ? `<div class="card"><h3>前の稿で、先生が伝えたこと</h3><p class="note">下の色のついた文と見くらべて、手が入っていたら、先生の言葉で書きとめられます。まだのところは、次の面談で聞く問いにできます。</p>

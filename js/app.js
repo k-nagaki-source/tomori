@@ -5,12 +5,12 @@ import { owlSVG, setMood, flyIn, peekDogs, playOpening, carry, cheer, glow } fro
 import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, protectAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
-import { splitChapters, mechanicalCheck, commentSystem, commentUser, secondSystem, secondUser, paperContext, overallSystem, overallUser, STAGES, isRefHead } from './check.js';
+import { splitChapters, mechanicalCheck, commentSystem, commentUser, secondSystem, secondUser, paperContext, overallSystem, overallUser, STAGES, isRefHead, VIEW_PRESETS, STRENGTHS, panelSystem, panelUser } from './check.js';
 import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak, initVoice, jaVoices, pickVoice, voicePref, voiceScore } from './voice.js';
 import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
 import { renderFactPane } from './factcheck.js';
-import './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
+import { ymd } from './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -120,8 +120,27 @@ async function renderDesk() {
   // 締め切りのお知らせ（査読の部屋の一覧から。3日前から・当日・すぎたもの）
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const dues = (await db.getKV('reviewList', [])).filter(r => !r.done && r.due).map(r => ({ ...r, d: Math.round((new Date(r.due + 'T00:00') - today0) / 864e5) })).filter(r => r.d <= 3).sort((a, b) => a.d - b.d);
+  // スマホで、練習ではない論文があるのに、外へ控えを出して14日以上（または一度も）たっていれば、そっと知らせる
+  let outRemind = '';
+  if (matchMedia('(pointer: coarse)').matches && papers.some(p => !p.practice0 && !p.practice2)) {
+    const last = await db.getKV('lastOutBackup', ''), days = last ? Math.floor((Date.now() - new Date(last)) / 864e5) : null;
+    if (days === null || days >= 14) outRemind = `${days === null ? 'まだ一度も、' : `${days}日前から、`}この端末の外に控えがありません。スマホは、なくしたり、しばらく開かなかったりすると、中身が消えることがあります。「Googleドライブへ控えを送る」を1回押しておくと安心です。`;
+  }
+  // 今日の「次の一手」：いま先生の番になっているものを、1つだけ大きく出す（遅れは強調しない）
+  let hero = null;
+  { const near = dues.find(r => r.d <= 1);
+    const mine = front.filter(p => p.status === 'drafted').sort((a, c) => (c.updatedAt || c.createdAt).localeCompare(a.updatedAt || a.createdAt))[0];
+    const fin = front.find(p => p.status === 'finishing');
+    const wait = front.find(p => p.status === 'reading' && !p.batchId);
+    const nm = p => esc(show(b, p.alias)) + (/未登録/.test(p.alias) ? '' : 'さん');
+    if (near) hero = { face: 'face-worry', t: `査読「${esc(near.title)}」の締め切りが${near.d < 0 ? 'すぎています' : near.d === 0 ? '今日です' : '明日です'}`, n: 'メモと印は、査読の部屋にそのまま残っています。', go: '#review', b: '査読の部屋へ' };
+    else if (mine) { const nx = nextLine(mine), two = draftNo(mine) > 1;
+      hero = { face: 'face-idea', t: `${nm(mine)}の${two ? draftNo(mine) + '稿めに' : '論文に'}、下書きが届いています`, n: nx ? `前に書きとめた次の一手：${esc(show(b, nx))}。${two ? '直っているか、くらべてみましょう。' : 'まずご自分の目で読んでみましょう。'}` : 'まずご自分の目で読んでから、使うところだけカルテに写しましょう。', go: two ? `#compare/${mine.id}` : `#paper/${mine.id}`, b: two ? '前の稿とくらべる' : '論文をひらく', alt: two ? `#paper/${mine.id}` : '' }; }
+    else if (fin) hero = { face: 'face-smile', t: `${nm(fin)}の論文は、仕上げ待ちです`, n: 'カルテを見直して、返す言葉を整えましょう。', go: `#paper/${fin.id}`, b: '論文をひらく' };
+    else if (wait) hero = { face: 'face-tilt', t: `${nm(wait)}の論文が、下書きを待っています`, n: 'トモリに下書きを頼むか、先にご自分の目で読んでみましょう。', go: `#paper/${wait.id}`, b: '論文をひらく' };
+  }
   view.innerHTML = `
-  <div class="desk-top">
+  <div class="desk-top${hero ? ' has-hero' : ''}">
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
     <div class="stats">
       ${LANES.filter(st => st !== 'done').map(st => `<div class="stat st-${st}"><b>${count(st)}</b><span>${STATUS[st]}</span></div>`).join('')}
@@ -129,6 +148,8 @@ async function renderDesk() {
     </div>
   </div>
   ${window.__TOMORI_BACKUP_FAIL ? `<div class="card due-bell" role="alert"><b>今日の自動の控えがとれませんでした</b><p class="note">端末の空きが少ないのかもしれません。データはそのまま使えます。「控え」のページで、いま控えをとれるか確かめてください。</p><a href="#backup" class="small">控えのページへ</a></div>` : ''}
+  ${hero ? `<div class="card next-step" role="status"><img src="img/${hero.face}.png" width="64" height="64" alt=""><div><small class="note">次の一手</small><b>${hero.t}</b><p class="note">${hero.n}</p><div class="row"><button type="button" class="primary" data-go="${hero.go}">${hero.b}</button>${hero.alt ? `<button type="button" class="ghost" data-go="${hero.alt}">論文だけ見る</button>` : ''}</div></div></div>` : ''}
+  ${outRemind ? `<div class="card keep-card" role="status"><b>控えを外にも置いておきませんか</b><p class="note">${outRemind}</p><div class="row"><button type="button" class="primary" data-act="share-backup">いま控えを送る</button><button type="button" class="ghost" data-go="#backup">控えのページへ</button></div></div>` : ''}
   ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
   ${papers.length ? '' : `<div class="card first-try"><b>🎒 はじめての方へ</b><p>練習用の論文（作りものの修士論文・卒業論文と、査読のメモ）を入れて、すぐに試せます。あとで「？ ヘルプ」から片づけられます。</p><div class="row"><button type="button" class="primary" id="desk-pr2">練習用の論文を入れて試す</button></div></div>`}
   <section class="desk ${papers.length ? 'has-papers' : ''}">
@@ -319,6 +340,39 @@ async function checkBatches(manual = false) {
 }
 
 // ---------- 論文の部屋（PCは三画面） ----------
+// 論文の地図：章ごとに、気づき（機械チェック＋コメント下書きの「気になる点」）がいくつあるかを、棒の高さと色で見せる。点数ではない。
+function paperMap(p) {
+  const k = s => (s || '').replace(/\s/g, '').slice(0, 24);
+  const counts = p.chapters.map(c => {
+    const body = c.text.replace(/\s/g, '');
+    const mech = (p.mech || []).filter(m => m.snippet && k(m.snippet).length >= 4 && body.includes(k(m.snippet))).length;
+    const sec = (p.comments?.[c.no] || '').split(/^##\s*/m).find(x => /^気になる点/.test(x)) || '';
+    const cm = (sec.split('\n').slice(1).filter(l => /^\s*(\d+[\.．)]|[-・*])\s*\S/.test(l)).length);
+    return { c, mech, cm, n: mech + cm };
+  });
+  const max = Math.max(1, ...counts.map(x => x.n));
+  if (!counts.some(x => x.n)) return '';
+  const lvl = n => !n ? 0 : n / max > .75 ? 4 : n / max > .5 ? 3 : n / max > .25 ? 2 : 1;
+  const short = t => esc(t.replace(/^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ0-9０-９第章\.．、\s]+/, '').slice(0, 4) || t.slice(0, 4));
+  return `<div class="pmap" aria-label="論文の地図：章ごとの気づきの多さ"><div class="pmap-bars">${counts.map(x => `<button type="button" class="pmap-bar lv${lvl(x.n)}" data-mapc="${x.c.no}" style="--h:${Math.max(12, Math.round(x.n / max * 100))}%" title="${esc(x.c.title)}：気づき${x.n}（機械チェック${x.mech}・コメント${x.cm}）" aria-label="${esc(x.c.title)}：気づき${x.n}"><span></span></button>`).join('')}</div>
+    <div class="pmap-labels">${counts.map(x => `<span>${short(x.c.title)}</span>`).join('')}</div>
+    <p class="note pmap-note">論文の地図：棒が高いほど、機械チェックとコメント下書きの気づきが多い章（点数ではありません）。押すと飛びます。</p></div>`;
+}
+
+// ---- 3人の目：観点の帳面（はじめから入っているもの＋先生が足したもの）と、前に選んだ組み合わせ ----
+async function viewBook() { const mine = await db.getKV('myViews', []); return [...VIEW_PRESETS, ...mine]; }
+async function panelPick() { return db.getKV('panelPick', [{ id: 'v-teacher', strength: 'normal' }, { id: 'v-reviewer', strength: 'strict' }, { id: 'v-person', strength: 'normal' }]); }
+function panelCard(p, views, pick, b) {
+  const on = new Map(pick.map(x => [x.id, x.strength]));
+  return `<div class="card panel-card" id="panel-card"><h3>🦉 3人の目で読みくらべる</h3>
+    <p class="note">観点を変えた読み手を、3人（2〜4人）立てて、同じ論文を読みます。最後に「そろって言っていること」と「意見が割れていること」を分けて出します。割れている所が、先生が決めるところです。3人は同じAIが役を変えたもので、本物の3人の代わりにはなりません。</p>
+    <ul class="panel-views">${views.map(v => `<li><label class="row"><input type="checkbox" data-pv="${esc(v.id)}" ${on.has(v.id) ? 'checked' : ''}> <b>${esc(v.name)}</b></label><select data-ps="${esc(v.id)}" aria-label="${esc(v.name)}の強さ">${Object.entries(STRENGTHS).map(([k, t]) => `<option value="${k}" ${(on.get(v.id) || v.strength) === k ? 'selected' : ''}>${t}</option>`).join('')}</select><small class="note">${esc(v.look)}</small></li>`).join('')}</ul>
+    <p class="note">観点は「設定」→「くわしい設定」→「観点の帳面」で足せます。</p>
+    <div class="row"><button type="button" class="primary" id="panel-go">選んだ目で読む</button><span class="note" id="panel-n"></span></div>
+    ${p.panel ? `<article class="comment panel-out"><header><b>前に読んだ結果（${esc(new Date(p.panel.at).toLocaleDateString('ja-JP'))}・${esc(p.panel.views.join('／'))}）</b></header><div class="md">${md(show(b, p.panel.text))}</div></article>` : ''}
+  </div>`;
+}
+
 async function renderPaper(id) {
   window.__TOMORI_ROOM = 'paper';
   const p = await db.get('papers', id);
@@ -337,6 +391,7 @@ async function renderPaper(id) {
   }
   const often = [...cnt].filter(([, n]) => n >= 2).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([t]) => t);
   const T = await teacherName();
+  const pViews = await viewBook(), pPick = await panelPick();
   view.innerHTML = `
   <div class="paper-head">
     <a href="#desk" class="ghost small">← 今日の机</a>
@@ -350,6 +405,7 @@ async function renderPaper(id) {
   </div>
   <div class="three">
     <section class="pane left"><h3>論文</h3>
+      ${paperMap(p)}
       <nav class="chap-nav">${p.chapters.map(c => `<a href="#c${c.no}" data-c="${c.no}">${esc(c.title)}</a>`).join('')}</nav>
       <div class="paper-text">${p.chapters.map(c => `<h4 id="c${c.no}">${esc(c.title)}</h4><p>${esc(show(b, c.text)).replace(/\n/g, '<br>')}</p>`).join('')}</div>
     </section>
@@ -369,6 +425,7 @@ async function renderPaper(id) {
              <button class="primary" id="redo" type="button">内容へのコメント下書きを頼む</button>`}
         ${Object.keys(p.comments).length && missing.length ? `<div class="card"><p class="note">まだ下書きのない章が${missing.length}つあります（${missing.map(c => esc(c.title)).join('・').slice(0, 60)}）。</p><button type="button" id="redo-rest">残りの章を頼む</button></div>` : ''}
         ${Object.keys(p.comments).length ? `<p class="note">稿の段階を変えたとき・もう一度頼みたいときは、いちばん上の「🦉 トモリに下書きを頼み直す」から。</p>` : ''}
+        ${panelCard(p, pViews, pPick, b)}
         </div>
       </div>
       <div class="tabpane" data-p="mc" hidden>
@@ -421,6 +478,24 @@ async function renderPaper(id) {
       flyIn('見直しが終わりました'); renderPaper(id);
     } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
   };
+  view.querySelectorAll('[data-mapc]').forEach(x => x.onclick = () => { const h = document.getElementById('c' + x.dataset.mapc); if (!h) return; view.querySelectorAll('.pmap-bar.on').forEach(e => e.classList.remove('on')); x.classList.add('on'); h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || window.__TOMORI_FX === 'off' ? 'auto' : 'smooth' }); });
+  if ($('#panel-go')) {
+    const picked = () => [...view.querySelectorAll('[data-pv]:checked')].map(c => ({ id: c.dataset.pv, strength: view.querySelector(`[data-ps="${CSS.escape(c.dataset.pv)}"]`).value }));
+    const upd = () => { const n = picked().length; $('#panel-n').textContent = n < 2 ? '2人以上えらんでください' : n > 4 ? '4人までにしてください' : `${n}人で読みます`; $('#panel-go').disabled = n < 2 || n > 4; };
+    view.querySelectorAll('[data-pv],[data-ps]').forEach(e => e.addEventListener('change', upd)); upd();
+    $('#panel-go').onclick = async () => {
+      const pick = picked(); await db.setKV('panelPick', pick);
+      const views = pick.map(x => ({ ...pViews.find(v => v.id === x.id), strength: x.strength })).filter(v => v.name);
+      const jobs = [{ customId: `${p.id}-panel`, system: panelSystem(views, p.mode, p.stage || 'first'), user: panelUser(p.chapters, p.alias) }];
+      try {
+        const res = await ask(jobs, { title: `${views.length}人の目で読みくらべる`, batch: false, maxTokens: 900 * views.length + 600, book: b });
+        if (!res || !res.results?.[0]) return;
+        p.panel = { at: new Date().toISOString(), views: views.map(v => `${v.name}（${STRENGTHS[v.strength]}）`), text: res.results[0].text };
+        await db.put('papers', p); await karte(id, AI_WHO, `${views.length}人の目（${views.map(v => v.name).join('・')}）で読みくらべました。`);
+        flyIn('読みくらべが届きました'); await renderPaper(id); $('#panel-card')?.scrollIntoView({ block: 'start' });
+      } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    };
+  }
   if ($('#redo')) $('#redo').onclick = async () => {
     const jobs = commentJobs(p);
     try { const res = await ask(jobs, { title: '内容へのコメント下書き', batch: false, book: b }); if (res) { await applyResults(p, res.results); renderPaper(id); } }
@@ -643,7 +718,20 @@ async function renderBackup() {
     <h2>修理ボタン</h2>
     <p class="note">画面がおかしいときに押してください。アプリ本体を入れ直して開き直します。論文・カルテ・辞書などのデータはそのままです。</p>
     <button class="primary" id="repair" type="button">🔧 修理する</button>
+    <h2>非常口</h2>
+    <p class="note">アプリが開かないときや、この端末の Tomori を全部消したいとき（端末を手放す・まっさらからやり直す）は、非常口のページを使います。アプリ本体とは別に動くので、アプリが壊れていても開けます。</p>
+    <p><a href="rescue.html">🚪 非常口を開く</a>（アドレスの最後に <code>rescue.html</code> をつけても開けます）</p>
   </section>`;
+  { // この端末の保存の強さと、最後に外へ控えを出した日（スマホは、しばらく開かないとブラウザが中身を消すことがあるため）
+    const last = await db.getKV('lastOutBackup', ''), kept = await navigator.storage?.persisted?.().catch(() => false);
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const home = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const el = document.createElement('div'); el.className = 'card keep-card';
+    el.innerHTML = `<p><b>この端末の保存</b>：${kept ? '消えにくい設定になっています。' : 'ふつうの保存です（端末の空きが少ないときなどに、ブラウザが中身を片づけることがあります）。'}</p>
+      ${ios && !home ? '<p class="note">iPhone・iPadでは、Safariでしばらく開かないと、ブラウザが中身を消すことがあります。Safariの共有ボタン（□に↑）→「ホーム画面に追加」から開くと消えにくくなります。どちらにしても、ときどき「Googleドライブへ控えを送る」をしておくと安心です。</p>' : ''}
+      <p class="note">最後に外（ドライブ・ファイル）へ控えを出した日：${last ? esc(new Date(last).toLocaleDateString('ja-JP')) : 'まだありません'}</p>`;
+    $('#b-space').before(el);
+  }
   navigator.storage?.estimate?.().then(e => { if (e?.quota && $('#b-space')) $('#b-space').textContent = `この端末でTomoriが使っている大きさ：およそ ${(e.usage / 1048576).toFixed(1)}MB（使える目安 ${Math.round(e.quota / 1048576).toLocaleString()}MB のうち）`; }).catch(() => {});
   $('#b-now').onclick = async () => { try { await db.snapshot('手動の控え'); window.__TOMORI_BACKUP_FAIL = false; } catch (e) { alert('控えがとれませんでした：' + e.message); } renderBackup(); };
   $('#b-share').onclick = () => shareBackup().catch(e => e.name !== 'AbortError' && alert('送れませんでした：' + e.message));
@@ -697,7 +785,7 @@ async function renderBackup() {
 
 // 控えをGoogleドライブへ。スマホは「共有」からドライブを選ぶ。共有できない端末はファイルで保存。
 async function shareBackup() {
-  const name = `Tomori控え_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`;
+  const name = `Tomori控え_${(d => ymd(d).replace(/-/g, '') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0'))(new Date())}.json`; // 端末の時刻で
   const pass = await askPass({ title: '名前の鍵帳も入れますか', note: '合言葉で鍵をかけて、名前の鍵帳（本名と仮名の対応表）も控えに入れます。もう1台で同じ合言葉を入れると、本名で読めるようになります。合言葉はどこにも保存しません。忘れないものにしてください（6文字以上）。', twice: true, okLabel: '鍵をかけて入れる', skipLabel: '名前は入れない' });
   if (pass === null) return;
   const d = await exportable();
@@ -706,10 +794,11 @@ async function shareBackup() {
   const file = new File([text], name, { type: 'application/json' });
   // スマホ（指で操作する端末）は「共有」→ドライブ。PCや共有できない端末はファイルで保存（Googleドライブのフォルダへ保存してください）。
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; }
+    try { await navigator.share({ files: [file], title: name }); await db.setKV('lastOutBackup', new Date().toISOString()); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   downloadText(name, text);
+  await db.setKV('lastOutBackup', new Date().toISOString());
 }
 
 // 外へ書き出す控え（ドライブへ送る・フォルダへ書き出す）には、名前の鍵帳（本名の対応表）と、査読の部屋のもの（メモ・印・締め切り・自分の言い回し）を入れない。
@@ -725,8 +814,9 @@ async function writeToFolder() {
   const h = await db.getKV('folderHandle', null);
   if (!h || !h.queryPermission) return;
   if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted') return;
-  const fh = await h.getFileHandle(`Tomori控え_${new Date().toISOString().slice(0, 10)}.json`, { create: true });
+  const fh = await h.getFileHandle(`Tomori控え_${ymd(new Date())}.json`, { create: true });
   const w = await fh.createWritable(); await w.write(JSON.stringify(await exportable())); await w.close();
+  await db.setKV('lastOutBackup', new Date().toISOString());
 }
 
 // ---------- 設定（はじめての設定もここ） ----------
@@ -741,6 +831,7 @@ async function renderSettings() {
   const letter0 = await (await import('./letter.js')).letterInfo();
   const mode = await db.getKV('defaultMode', 'thesis');
   const vs = await voiceStatus();
+  const myViews = await db.getKV('myViews', []);
   view.innerHTML = `<section class="narrow settings">
     <h2>設定</h2>
     <div class="card"><h3>保管フォルダ</h3>
@@ -757,6 +848,14 @@ async function renderSettings() {
     </div>
     <div class="card"><h3>匿名化の呼び方</h3>
       ${Object.entries(KIND_NAMES).map(([k, v]) => `<label>${v} →<input data-label="${k}" value="${esc(lb[k] || DEFAULT_LABELS[k])}"> A, B, C…</label>`).join('')}
+    </div>
+    <div class="card"><h3>🦉 観点の帳面（3人の目）</h3>
+      <p class="note">論文の部屋の「3人の目で読みくらべる」で選べる観点です。はじめから6つ入っています。ここで、ご自分の観点を足せます。実在の人の名前は入れないでください（その人の考えをAIが作り出してしまうため）。</p>
+      <ul class="panel-views">${myViews.map((v, i) => `<li><b>${esc(v.name)}</b>（${STRENGTHS[v.strength]}）<small class="note">${esc(v.look)}</small> <button class="ghost small" type="button" data-vdel="${i}">外す</button></li>`).join('') || '<li class="note">まだ足した観点はありません</li>'}</ul>
+      <label>観点の名前<input id="s-vname" placeholder="例：地域ケアの目"></label>
+      <label>何を見るか<input id="s-vlook" placeholder="例：地域の資源や家族との関係が書かれているか"></label>
+      <label>強さ<select id="s-vstr">${Object.entries(STRENGTHS).map(([k, t]) => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <div class="row"><button type="button" id="s-vadd">観点を足す</button></div>
     </div>
     <div class="card"><h3>🔑 名前の鍵帳（この端末の中だけ）</h3>
       <table class="book">${b.entries.map((e, i) => `<tr><td>${esc(e.real)}</td><td>→ ${esc(e.alias)}</td><td>${KIND_NAMES[e.kind] || ''}</td><td><label class="row noai"><input type="checkbox" data-noai="${i}" ${e.noAI ? 'checked' : ''}> AIに送らない</label></td><td><button class="ghost small" data-del="${i}">外す</button></td></tr>`).join('') || '<tr><td class="note">まだ登録はありません</td></tr>'}</table>
@@ -851,6 +950,15 @@ async function renderSettings() {
   if ($('#s-folder')) $('#s-folder').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await db.setKV('folderHandle', h); await writeToFolder(); redrawKeep(); } catch {} };
   $('#s-add').onclick = async () => { const bb = await book(); const had = bb.entries.length; addEntry(bb, $('#s-real').value, $('#s-kind').value, await labels()); await db.setKV('nameBook', bb); if (bb.entries.length > had) { await db.snapshot('名前を足す前の控え'); const n = await remaskAll(bb); flyIn(n ? `入れてある論文・カルテ ${n}件も、この名前で伏せ直しました` : '鍵帳に足しました'); } redrawKeep(); };
   view.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => { if (!confirm('この名前を鍵帳から外しますか？\n外すと、その人の仮名が画面で本名に戻らなくなります。')) return; const bb = await book(); const gone = bb.entries.splice(+x.dataset.del, 1)[0]; if (gone) (bb.retired ||= []).push(gone.alias); await db.setKV('nameBook', bb); redrawKeep(); });
+  $('#s-vadd').onclick = async () => {
+    const name = $('#s-vname').value.trim().slice(0, 30), look = $('#s-vlook').value.trim().slice(0, 120);
+    if (!name || !look) { alert('観点の名前と、何を見るかを入れてください'); return; }
+    const leaks = guard(name + '\n' + look, await book());
+    if (leaks.length) { alert('名前の鍵帳にある名前（または番号）が入っています。観点には人の名前を入れないでください：\n・' + leaks.join('\n・')); return; }
+    const list = await db.getKV('myViews', []); list.push({ id: 'my-' + db.uid(), name, look, strength: $('#s-vstr').value }); await db.setKV('myViews', list);
+    $('#s-vname').value = ''; $('#s-vlook').value = ''; flyIn('観点を足しました'); redrawKeep();
+  };
+  view.querySelectorAll('[data-vdel]').forEach(x => x.onclick = async () => { const list = await db.getKV('myViews', []); list.splice(+x.dataset.vdel, 1); await db.setKV('myViews', list); redrawKeep(); });
   view.querySelectorAll('[data-noai]').forEach(c => c.onchange = async () => { const bb = await book(); if (bb.entries[+c.dataset.noai]) { bb.entries[+c.dataset.noai].noAI = c.checked; await db.setKV('nameBook', bb); flyIn(c.checked ? 'この人の論文は、AIに送りません' : 'AIに送れるようにしました'); } });
   $('#s-save').onclick = async () => {
     await db.snapshot('設定を変える前の控え');
@@ -864,7 +972,7 @@ async function renderSettings() {
     await db.setKV('ciniiAppId', $('#s-cinii').value.trim());
     await db.setKV('letterTitle', $('#s-letter-title').value.trim()); await db.setKV('letterUrl', $('#s-letter-url').value.trim());
     await db.setKV('voiceName', $('#s-voice').value); await db.setKV('voiceRate', Number($('#s-rate').value)); await db.setKV('voiceLocalOnly', $('#s-voice-local').checked); await initVoice();
-    window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX);
+    window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX); document.documentElement.dataset.fx = window.__TOMORI_FX;
     await db.setKV('teacherName', $('#s-teacher').value.trim());
     const nl = {}; view.querySelectorAll('[data-label]').forEach(i => nl[i.dataset.label] = i.value.trim() || DEFAULT_LABELS[i.dataset.label]);
     await db.setKV('labels', nl);
@@ -881,7 +989,15 @@ function downloadText(name, text) {
 }
 
 // ---------- 画面の切り替え ----------
-async function route() {
+// 画面の描き方が重ならないようにする（前の画面を描いている途中で次の画面に移ると、ボタンの結びつけが入れちがうため）。
+// 描いている途中に移動があれば、描き終えてから、いちばん新しい画面をもう1回だけ描く。
+let routing = null, routeAgain = false;
+function route() {
+  if (routing) { routeAgain = true; return routing; }
+  routing = (async () => { do { routeAgain = false; try { await route0(); } catch (e) { console.error('画面を描けませんでした', e); } } while (routeAgain); })().finally(() => { routing = null; });
+  return routing;
+}
+async function route0() {
   stopSpeak();
   window.scrollTo(0, 0); // 画面を移ったら、いちばん上から見せる
   // 画面を移るとき、開いたままの窓（面談メモなど）を閉じる。閉じるときの後始末が動くよう、まず「やめる」を伝える。
@@ -910,7 +1026,7 @@ async function boot() {
   { const q = new URLSearchParams(location.search), id = q.get('letter');
     if (id && /^[\w-]{20,80}$/.test(id)) { await db.setKV('letterUrl', `https://drive.google.com/file/d/${id}/view`); if (!(await db.getKV('letterTitle', ''))) await db.setKV('letterTitle', (q.get('t') || '').slice(0, 30) || '手紙'); await db.setKV('letterSeen', false); }
     if (q.has('letter')) history.replaceState(null, '', location.pathname + location.hash); }
-  window.__TOMORI_FX = await db.getKV('fx', 'full');
+  window.__TOMORI_FX = await db.getKV('fx', 'full'); document.documentElement.dataset.fx = window.__TOMORI_FX; // 演出「なし」のとき、CSSの動きも止める
   await initVoice();
   { const l = await db.getKV('labels', null); if (l && l.person === '当事者') await db.setKV('labels', { ...l, person: DEFAULT_LABELS.person }); } // 前の版のはじめの呼び方「当事者」を「協力者」に（すでに付けた仮名はそのまま使える）
   const seen = await db.getKV('openedOnce', false);
@@ -920,6 +1036,9 @@ async function boot() {
   await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => { console.warn('毎日の控えがとれませんでした', e); window.__TOMORI_BACKUP_FAIL = true; }); // 控えがとれなくても、アプリは開く（机の上で知らせる）
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
   window.addEventListener('hashchange', route);
+  document.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest?.('.gc-pt[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } }); // 図の点はキーでも押せる
+  document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
+    if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => route()).catch(er => er.name !== 'AbortError' && alert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
   await route();
   refreshUsage();
@@ -930,6 +1049,9 @@ async function boot() {
   // しばらく触らないと、トモリが眠そうにする
   let idle; const wake = () => { clearTimeout(idle); const o = $('#brand-owl .owl'); if (o?.classList.contains('mood-sleepy')) setMood(o, 'logo'); idle = setTimeout(() => setMood($('#brand-owl .owl'), 'sleepy'), 3 * 60 * 1000); };
   ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, wake)); wake();
+  window.__TOMORI_BOOTED = true; // 起動の見張り（guard.js）に、開けたことを知らせる
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 端末に「この中身は消さないで」と頼む（ホーム画面から開いたときなどに認められやすい）。はじめての設定が済んでから。
+  if (await db.getKV('setupDone', false)) navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
 }
 boot();

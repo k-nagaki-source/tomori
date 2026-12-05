@@ -57,9 +57,28 @@ export function mechanicalCheck(text) {
   });
 
   // 文体（である調・です/ます調）の混在
-  const desu = (text.match(/(です|ます|でした|ました)。/g) || []).length;
-  const dearu = (text.replace(/(です|ます|でした|ました|ません|でしょう|ましょう)。/g, '。').match(/(である|た|だ|ない|れる|る)。/g) || []).length;
-  if (desu > 3 && dearu > 3) add('文体', 0, `です・ます調（${desu}か所）とである調（${dearu}か所）が混ざっています`, '');
+  // 語り・引用（「」『』の中）は数えない（協力者の言葉は、です・ます調で当然なので）。文献リストより後ろも数えない。
+  // どちらかが多いときは、少ない方の文を、行の番号つきで最大5つ示す（1か所だけ混ざった「〜ました。」を見落とさないため）。
+  {
+    const DESU = /(です|ます|でした|ました|ません|でしょう|ましょう)。/, DEARU = /(である|た|だ|ない|れる|る|う)。/;
+    const hits = { desu: [], dearu: [] };
+    const ack = lines.findIndex(l => /^\s*謝\s*辞\s*$/.test(l)); // 謝辞は、です・ます調で書くことが多いので数えない
+    lines.forEach((ln, i) => {
+      if (refStart >= 0 && i >= refStart) return;
+      if (ack >= 0 && i >= ack && (refStart < ack || i < refStart)) return;
+      const plain = ln.replace(/「[^」]*」|『[^』]*』/g, '');
+      for (const sen of (plain.match(/[^。]*。/g) || [])) {
+        if (DESU.test(sen)) hits.desu.push({ line: i + 1, sen }); else if (DEARU.test(sen)) hits.dearu.push({ line: i + 1, sen });
+      }
+    });
+    const nD = hits.desu.length, nA = hits.dearu.length;
+    if (nD && nA) {
+      const minor = nD <= nA ? 'desu' : 'dearu', many = Math.max(nD, nA), few = Math.min(nD, nA);
+      const base = minor === 'desu' ? 'である調' : 'です・ます調', other = minor === 'desu' ? 'です・ます調' : 'である調';
+      if (many >= few * 3) hits[minor].slice(0, 5).forEach(h => add('文体', h.line, `全体は${base}ですが、ここは${other}です`, h.sen.trim()));
+      else add('文体', 0, `です・ます調（${nD}文）とである調（${nA}文）が混ざっています（語りの「」の中は数えていません）`, '');
+    }
+  }
 
   out.push(...citationCheck(text));
   return out;
@@ -176,4 +195,40 @@ export function secondSystem() {
 }
 export function secondUser(chapter, comment, paperAlias) {
   return `論文（${paperAlias}）の「${chapter.title}」の部分と、それへのコメント下書きです。下書きを点検してください。\n\n【本文】\n${chapter.text}\n\n【コメント下書き】\n${comment}`;
+}
+
+// ---- 3人の目（まなざし会議）：観点を変えた読み手を、1回の依頼の中で何人か立てる ----
+// 観点の名前に、実在の人の名前は入れない（その人の考えを作り出してしまうため）。
+export const VIEW_PRESETS = [
+  { id: 'v-teacher', name: '指導教員の目', look: '問い・目的・方法・結果・考察の筋が通っているか。章どうしの対応', strength: 'normal' },
+  { id: 'v-reviewer', name: '査読者の目', look: '方法の厳密さ、言いすぎ、限界の書き方、先行研究との違い', strength: 'strict' },
+  { id: 'v-person', name: '当事者・協力者の目', look: '語りの扱い方、言葉づかい、協力者の力や工夫が書かれているか、傷つける書き方がないか', strength: 'normal' },
+  { id: 'v-practice', name: '臨床・実践の目', look: '現場で何が変わるか、実践への示唆が結果から言える範囲か', strength: 'normal' },
+  { id: 'v-stat', name: '統計・量の目', look: '数字の出し方、尺度、分析と結論の対応', strength: 'normal' },
+  { id: 'v-newcomer', name: '初めて読む人の目', look: '専門外の人に伝わるか、用語の説明、読む順番', strength: 'gentle' },
+];
+export const STRENGTHS = { gentle: 'やさしく', normal: 'ふつう', strict: 'きびしく（批判的に）' };
+const STRENGTH_TEXT = {
+  gentle: '書き手が次の一歩を踏み出せるよう、穏やかに。気になる点は大事なものだけ。',
+  normal: '率直に、ただし根拠を添えて。',
+  strict: '批判的に読む。弱いところ・言いすぎ・反論されそうな所を遠慮なく挙げる。ただし向けるのは文章と研究の中身だけで、書き手その人ではない。',
+};
+export function panelSystem(views, mode, stage = 'first') {
+  return `あなたは「Tomori」。看護学の大学教員が、論文を${views.length}人の違う観点から読み比べるのを支えます。
+これから、あなたは下の${views.length}人の読み手を順に演じます。1人ずつ、その観点だけで読んでください。ほかの人に合わせない。同じことを言うときは、その観点から見た理由で言う。
+${views.map((v, i) => `${i + 1}. 「${v.name}」 見るところ：${v.look}／強さ：${STRENGTHS[v.strength] || 'ふつう'}（${STRENGTH_TEXT[v.strength] || STRENGTH_TEXT.normal}）`).join('\n')}
+厳守（どの読み手も同じ）：
+- 答えを渡さず、足元を照らす。書き換えた文・完成版は出さない。直す方向と理由、問いだけ。
+- 本文にない文献・数字・事実を新しく挙げない。確かめられないものは「未確認」と書く。
+- 書き手の人柄・能力は評価しない。研究に協力した人を病名や「患者」でひとまとめに呼ばない。名前は仮名のまま。
+- 実在の人物になりきらない。
+いまは${mode === 'grad' ? '大学院生の論文' : '卒業論文'}の、${STAGES[stage] || STAGES.first}です。
+出力（日本語・見出しはこのとおり）：
+${views.map(v => `## ${v.name}（${STRENGTHS[v.strength] || 'ふつう'}）\n- 気になる点（最大2つ。どこの箇所か・なぜか）\n- 問い（1つ）`).join('\n')}
+## そろって言っていること（2人以上が、別の理由で同じ所を挙げたもの。なければ「なし」）
+## 意見が割れていること（観点によって見方が分かれた所。先生が決めるところ。なければ「なし」）`;
+}
+export function panelUser(chapters, paperAlias) {
+  const body = chapters.filter(c => !isRefHead(c.title)).map(c => `【${c.title}】\n${c.text}`).join('\n\n');
+  return `論文（${paperAlias}）です。上の読み手それぞれの観点で読んでください。\n\n----\n${body}`;
 }

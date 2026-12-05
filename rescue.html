@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <!-- 非常口：アプリ本体（app.js）とは切りはなした小さなページ。アプリが開かなくても、ここからデータを書き出せる -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Tomori 非常口</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="narrow rescue">
+    <h2>🚪 Tomori の非常口</h2>
+    <p class="note">アプリが開かない・おかしいときのページです。アプリ本体とは別に動きます。上から順に試してください。</p>
+
+    <div class="card" id="r-state"><b>この端末のデータ</b><p class="note">調べています…</p></div>
+
+    <div class="card">
+      <h3>1. データを書き出す（まず、これ）</h3>
+      <p class="note">論文・カルテ・辞書などを、1つのファイルにして端末に保存します。あとでアプリの「控え・修理」→「控えファイルで置き換える」で戻せます。ファイルはご自身のGoogleドライブに置いてください。</p>
+      <label>どこから書き出すか<select id="r-src"></select></label>
+      <label>合言葉（名前の鍵帳も入れるときだけ・6文字以上）<input id="r-pass" type="password" autocomplete="new-password" placeholder="空のままなら、鍵帳は入れません"></label>
+      <label>合言葉をもう一度<input id="r-pass2" type="password" autocomplete="new-password"></label>
+      <p class="note">APIキーと、査読の部屋のメモは入れません（査読の原稿・メモは外へ出さない約束のため）。論文の中の名前は「学生A」などの仮名のままです。</p>
+      <div class="row"><button type="button" class="primary" id="r-export">書き出す</button></div>
+      <p class="note" id="r-export-msg" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h3>2. 修理する（データはそのまま）</h3>
+      <p class="note">アプリ本体を入れ直して開き直します。論文・カルテ・鍵帳は消えません。</p>
+      <div class="row"><button type="button" id="r-repair">🔧 修理して、アプリを開く</button></div>
+    </div>
+
+    <div class="card danger-card">
+      <h3>3. この端末の Tomori を全部消す</h3>
+      <p class="note">論文・カルテ・名前の鍵帳・APIキー・自動の控え・アプリの写しを、<b>この端末から全部消します。元に戻せません。</b>ほかの端末と、Googleドライブに置いた控えファイルは消えません。端末を手放すとき・まっさらからやり直したいときに使います。</p>
+      <label class="row"><input type="checkbox" id="r-done-export"> 上の「1. データを書き出す」を済ませた（または、消えてよい）</label>
+      <label>確かめのため「けす」と入力してください<input id="r-word" autocomplete="off" placeholder="ここに入力"></label>
+      <div class="row"><button type="button" class="danger" id="r-wipe" disabled>全部消す</button></div>
+      <p class="note" id="r-wipe-msg" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h3>端末をなくしたとき</h3>
+      <ul class="note">
+        <li>APIキーを止めてください：パソコンで <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude Console の API keys</a> を開き、「Tomori」のキーを無効にします。新しいキーを作って、ほかの端末に入れ直します。</li>
+        <li>Googleドライブの控えファイルの中では、論文の名前は仮名のまま、名前の鍵帳は合言葉の鍵がかかっています。合言葉を知らない人には本名は読めません。</li>
+      </ul>
+    </div>
+    <p><a href="./">← Tomori にもどる</a></p>
+  </main>
+  <script type="module" src="js/rescue.js"></script>
+</body>
+</html>

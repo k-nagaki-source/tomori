@@ -6,6 +6,9 @@ import { MODELS, DEFAULT_MODEL, BATCH_DISCOUNT, DEFAULT_YEN_PER_USD, DEFAULT_MON
 import { getKV, setKV, put, uid, all as allRows } from './store.js';
 import { guard, suspects } from './anon.js';
 
+// 貼り付けの言い方：指で操作する端末（iPhoneなど）は長押し、PCは Ctrl+V（Macは ⌘V）
+const PASTE = matchMedia('(pointer: coarse)').matches ? '長押しして「ペースト」' : /Mac/.test(navigator.platform) ? 'クリックして ⌘V ' : 'クリックして Ctrl+V ';
+
 export async function settings() {
   return {
     apiKey: await getKV('apiKey', ''),
@@ -18,7 +21,7 @@ export async function settings() {
 // ウェブ検索は1回 0.01ドル（1,000回で10ドル）＋検索結果のぶんの入力トークン。2026-12-03 に公式の料金表で確認。
 export const SEARCH_USD = 0.01;
 const SEARCH_TOK = 6000; // 検索1回で増える入力の見込み（概算・多め）
-const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
+const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; // 端末の暦の月（世界標準時だと、日本では毎月1日の朝9時まで前の月に数えてしまう）
 
 export async function monthUsage() {
   const u = await getKV('usage', {});
@@ -169,7 +172,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
       <ol class="claude-steps">
         ${multi ? `<li><b>長い論文なので、${prompts.length}回に分けて聞きます。</b>1回めを送って答えを下に貼り、2回めへ、と順に進めてください（同じ Claude の画面に続けて貼ってかまいません）。<br>${prompts.map((p, i) => `<button type="button" class="${i ? '' : 'primary'}" data-a="copy" data-b="${i}">${i + 1}回めの依頼文をコピー${i ? '' : 'して、Claudeを開く'} <small>（${p.length.toLocaleString()}字）</small></button>`).join(' ')} <span class="note" data-s="copied"></span>${big.length ? `<br><span class="note">とても長い章があります（${big.length}つ）。1回で貼れないときは、Claudeの画面に知らせが出ます。そのときは「やめる」を押し、論文の部屋から章ごとに頼んでください。</span>` : ''}</li>`
         : `<li><button type="button" class="primary" data-a="copy" data-b="0">${pre ? '依頼文を入れて、Claudeを開く' : '依頼文をコピーして、Claudeを開く'}</button> <span class="note" data-s="copied"></span></li>`}
-        <li>${pre ? '開いた Claude の入力欄に、<b>依頼文がもう入っています</b>。上に注意書きが出ますが、Tomoriが用意した文なので、そのまま<b>送信</b>する（入っていないときは、入力欄をクリックして Ctrl+V）' : '依頼文が長いので、自動では入りません。開いた Claude の入力欄を1回クリックして、<b>Ctrl+V で貼り付けて</b>送る（スマホは長押しでペースト）'}</li>
+        <li>${pre ? '開いた Claude の入力欄に、<b>依頼文がもう入っています</b>。上に注意書きが出ますが、Tomoriが用意した文なので、そのまま<b>送信</b>する（入っていないときは、入力欄を' + PASTE + '）' : '依頼文が長いので、自動では入りません。開いた Claude の入力欄を1回クリックして、<b>Ctrl+V で貼り付けて</b>送る（スマホは長押しでペースト）'}</li>
         <li>Claude の答えを<b>コピー</b>する（答えの下のコピーのボタン）</li>
         <li><button type="button" data-a="paste">${multi ? '答えを貼り足す（1回ごとに押す）' : '答えを貼り付ける'}</button> <span class="note" data-s="pasted"></span><textarea rows="6" placeholder="ボタンで入らないときは、ここに貼り付け（Ctrl+V／長押しでペースト）"></textarea></li>
       </ol>
@@ -194,7 +197,7 @@ function claudeDialog({ title, jobs, webSearch, apiLabel, maybe = [] }) {
         let ok = true;
         try { await navigator.clipboard.writeText(one); } catch { ok = false; }
         if (multi) e.target.closest('[data-b]').classList.add('did');
-        d.querySelector('[data-s=copied]').textContent = pre ? 'Claude を開きました。入力欄に依頼文が入っているので、そのまま送信してください。' : ok ? 'コピーしました。開いた Claude の入力欄をクリックして Ctrl+V で貼り付け、送ってください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
+        d.querySelector('[data-s=copied]').textContent = pre ? 'Claude を開きました。入力欄に依頼文が入っているので、そのまま送信してください。' : ok ? 'コピーしました。開いた Claude の入力欄を' + PASTE + 'で貼り付け、送ってください。' : 'コピーできませんでした。下の「送る文章をのぞく」から手でコピーしてください。';
         if (!ok && !pre) { d.querySelector('details').open = true; d.querySelector('.preview').textContent = prompt; }
         d.querySelector('[data-s=copied]').textContent += ' 送ったら、この画面（Tomori）に戻ってきてください。';
       }
@@ -378,6 +381,11 @@ function practiceAnswer(jobs, batch) {
     const sec = h => `## ${h}\n- 骨組み：いまの課題 → まだ分かっていないこと → この研究で確かめること\n- 書き出しの例：「地域で暮らす人が、自分の力で暮らしを整えていくためには、」\n- 先生への問い：これまでの研究で、いちばん手ごたえがあった結果は何でしたか？\n- 根拠が要るところ：〔数字：未確認〕対象となる人の数／〔文献：未確認〕先行研究の到達点`;
     const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));
     return { mode: 'now', results: [{ customId: jobs[0].customId, text: '【練習の見本です。本物のAIの答えではありません】\n\n' + heads.map(sec).join('\n\n') }] };
+  }
+  if (jobs[0]?.customId?.endsWith('-panel')) { // 3人の目の見本：観点の見出しは、頼んだとおりに並べる
+    const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));
+    const text = '【練習の見本です。本物のAIの答えではありません】\n\n' + heads.map(h => /^そろって/.test(h) ? `## ${h}\n- （例）「考察」で、結果から言える範囲を超えた書き方がある、と2人が別の理由で挙げています。` : /^意見が割れて/.test(h) ? `## ${h}\n- （例）「決めない日を自分に許す」を、査読者の目は「根拠が少ない」、当事者の目は「大切な発見」と見ています。どちらを取るかは先生が決めます。` : `## ${h}\n- 気になる点：（ここに、この観点から見た気になる点が、箇所と理由つきで入ります）\n- 問い：（ここに、学生に返す問いが1つ入ります）`).join('\n\n');
+    return { mode: 'now', results: [{ customId: jobs[0].customId, text }] };
   }
   if (jobs[0]?.system?.includes('ふたつめの目')) {
     return { mode: 'now', results: jobs.map(j => ({ customId: j.customId, text: '[確か] 問いと目的が一文にまとまっている ― （練習の見本：ここに本文の言葉が入ります）\n[要確認] 数字に出典がないという指摘 ― 出典を確かめる必要あり（練習の見本）\n[要確認] 「言いすぎ」という指摘 ― 本文のどの文か、先生の目で確かめてください（練習の見本）\n[追加の気づき] 倫理的配慮の記述 ― （練習の見本：見落としていそうな点が1つ入ります）' })) };

@@ -127,7 +127,7 @@ export async function mergeDump(data) {
 
 // 1日1回、自動で控えをとる
 export async function dailySnapshot() {
-  const today = new Date().toISOString().slice(0, 10);
+  const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // 端末の暦の日付（世界標準時にしない）
   const last = await getKV('lastDailyBackup', '');
   if (last === today) return false;
   await snapshot('毎日の自動控え');

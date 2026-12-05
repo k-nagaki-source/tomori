@@ -260,23 +260,44 @@ async function growth(el) {
   const karte = await db.all('karte');
   const bookData = await db.getKV('nameBook', { entries: [] });
   const real = alias => (bookData.entries.find(e => e.alias === alias)?.real) || alias;
-  const u = t => esc(unmask(t || '', bookData));
+  const hide = await db.getKV('growHide', false);
+  const u = t => esc(hide ? (t || '') : unmask(t || '', bookData)); // 名前を隠すときは、呼び名のまま出す
   const mine = k => !['クロちゃん', 'トモリ'].includes(k.who) && !/^状態を「/.test(k.what || '') && !/^（読んで最初に感じたこと）/.test(k.what || '') && ((k.what || '').trim() || k.good || k.next || k.grew || k.ask); // 稿くらべで書きとめた「できるようになったこと」や、問いだけのカルテも拾う
   const by = {};
   for (const p of papers) (by[/未登録/.test(p.alias || '') ? `${p.alias}｜${p.id}` : p.alias] ||= []).push(p); // 書いた人が未登録の論文は、1本ずつ別に並べる
+  const who = alias => hide ? esc(alias) : `${esc(real(alias))} <small class="note">（${esc(alias)}）</small>`;
   el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。同じ指摘が何度も出ていないか、前よりできるようになったことは何かを、見わたせます。名前は端末の中でだけ本名に戻しています。</p>
+    <label class="row grow-hide"><input type="checkbox" id="g-hide" ${hide ? 'checked' : ''}> 名前を隠す（画面を人と見るとき・写真をとるとき。呼び名だけにします）</label>
+    ${Object.keys(by).length >= 2 ? `<details class="card snet-card" open><summary><b>🕸 ゼミのつながり図</b> <small class="note">学生と、よく出る気づきを点と線で</small></summary><div class="snet-slot"><p class="note">描いています…</p></div></details>` : ''}
     ${Object.keys(by).length ? Object.entries(by).map(([alias, ps]) => {
       const ids = new Set(ps.map(p => p.id)), ks = karte.filter(k => ids.has(k.paperId) && mine(k));
       const cnt = new Map(); for (const k of ks) for (const line of new Set((k.what || '').split(/\n/).map(x => x.trim()).filter(x => x.length >= 4))) cnt.set(line, (cnt.get(line) || 0) + 1);
       const rep = [...cnt].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5);
       const grew = ks.filter(k => (k.grew || '').trim());
-      return `<div class="card"><h3>${esc(real(alias.split('｜')[0]))} <small class="note">（${esc(alias.split('｜')[0])}）</small></h3>
+      return `<div class="card" id="g-${esc(alias).replace(/[^\w-]/g, c => c.charCodeAt(0).toString(36))}"><h3>${who(alias.split('｜')[0])}</h3>
+      ${ps.length >= 2 ? `<div class="gc-slot" data-alias="${esc(alias)}"><p class="note">📈 稿ごとの変化を描いています…</p></div>` : ''}
       ${grew.length ? `<p class="grow-grew"><b>🌱 できるようになったこと</b><br>${grew.map(k => `${new Date(k.at).toLocaleDateString('ja-JP')}　${u(k.grew)}`).join('<br>')}</p>` : ''}
       ${rep.length ? `<p class="grow-rep"><b>くり返し出ている指摘</b>（伝え方を変えてみる合図かもしれません）<br>${rep.map(([t, n]) => `${n}回　${u(t)}`).join('<br>')}</p>` : ''}
       <ol class="timeline">${ps.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')).map(p => {
         const pk = karte.filter(k => k.paperId === p.id && mine(k));
         return `<li><time>${new Date(p.createdAt || Date.now()).toLocaleDateString('ja-JP')}</time> <a href="#paper/${p.id}">${u(p.title || '論文')}</a><ul>${pk.map(k => `<li>${u(k.what)}${k.good ? ` ／ <span class="good">よかった点：${u(k.good)}</span>` : ''}${k.next ? ` → <i>${u(k.next)}</i>` : ''}</li>`).join('') || '<li class="note">まだ指摘はありません</li>'}</ul></li>`;
       }).join('')}</ol></div>`; }).join('') : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>論文を入れると、ここに学生ごとのノートができます。</p></div>`}`;
+  $('#g-hide', el).onchange = async e => { await db.setKV('growHide', e.target.checked); growth(el); };
+  // 図は、あとから1人ずつ描く（長い論文でも、ノートはすぐ見えるように）
+  const slots = [...el.querySelectorAll('.gc-slot')], net = $('.snet-slot', el);
+  if (!slots.length && !net) return;
+  const { growthPoints, growthSvg, seminarData, seminarSvg, wireSeminar } = await import('./growchart.js');
+  if (net) {
+    const cardId = alias => 'g-' + esc(alias).replace(/[^\w-]/g, c => c.charCodeAt(0).toString(36));
+    const d = seminarData(Object.entries(by).map(([key, ps]) => ({ key, label: hide ? key.split('｜')[0] : real(key.split('｜')[0]), papers: ps })), karte.filter(mine));
+    if (!d.topics.length) net.innerHTML = '<p class="note">まだ、2人以上に共通する気づきはありません。</p>';
+    else { net.innerHTML = seminarSvg(d); wireSeminar(net, d, key => document.getElementById(cardId(key))?.scrollIntoView({ behavior: 'smooth' })); }
+  }
+  for (const s of slots) {
+    if (!s.isConnected) return;
+    try { s.innerHTML = growthSvg(await growthPoints(by[s.dataset.alias], karte)) || ''; }
+    catch (e) { console.error(e); s.innerHTML = '<p class="note">図を描けませんでした（ノートはそのまま使えます）。</p>'; }
+  }
 }
 
 // ---------- 英訳の部屋 ----------
