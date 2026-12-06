@@ -932,7 +932,7 @@ async function renderBackup() {
     const home = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     const el = document.createElement('div'); el.className = 'card keep-card';
     el.innerHTML = `<p><b>この端末の保存</b>：${kept ? '消えにくい設定になっています。' : 'ふつうの保存です（端末の空きが少ないときなどに、ブラウザが中身を片づけることがあります）。'}</p>
-      ${ios && !home ? '<p class="note">iPhone・iPadでは、Safariでしばらく開かないと、ブラウザが中身を消すことがあります。Safariの共有ボタン（□に↑）→「ホーム画面に追加」から開くと消えにくくなります。どちらにしても、ときどき「Googleドライブへ控えを送る」をしておくと安心です。</p>' : ''}
+      ${ios && !home ? '<p class="note">iPhone・iPadでは、Safariでしばらく開かないと、ブラウザが中身を消すことがあります。Safariの下の「…」→「共有」→「ホーム画面に追加」（古いiPhoneは、下のまん中の □に↑ のボタンから）で置いたTomoriから開くと、消えにくくなります。どちらにしても、ときどき「Googleドライブへ控えを送る」をしておくと安心です。</p>' : ''}
       <p class="note">最後に外（ドライブ・ファイル）へ控えを出した日：${last ? esc(new Date(last).toLocaleDateString('ja-JP')) : 'まだありません'}</p>`;
     $('#b-space').before(el);
   }

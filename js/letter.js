@@ -3,7 +3,7 @@
 // ・リンクが入っていないあいだは何も流さない。例外は、作り手のPCの中（localhost）でのテストだけ：media-local/ の動画を流す
 //   （media-local/ は .gitignore で保存・公開の対象から外してある）。
 // ・どちらの動画も、外へ何かを送ることはない（ドライブの動画は、ドライブのプレビューをそのまま表示するだけ）。
-import { sheetAlert, sheetConfirm } from './sheet.js';
+import { sheetAlert, sheetConfirm, openSheet } from './sheet.js';
 import * as db from './store.js';
 import { flyIn, fx } from './owl.js';
 
@@ -25,13 +25,37 @@ export async function letterInfo() {
   return { url, id: driveId(url), title: await db.getKV('letterTitle', ''), local, seen: await db.getKV('letterSeen', false) };
 }
 
+// 手紙のリンクから、ドライブの動画の番号を取り出す（Tomoriのリンクの ?letter=… でも、ドライブのリンクでも）
+export function letterIdFrom(text) {
+  const t = String(text || '').trim();
+  const q = t.match(/[?&]letter=([\w-]{20,80})/); if (q) return q[1];
+  return driveId(t.match(/https:\/\/(drive|docs)\.google\.com\/\S+/)?.[0] || '');
+}
+
+// リンクがまだ入っていない端末（たとえば、ホーム画面に置いたTomori）：LINEなどで届いたリンクを貼るだけで入る（v1.67）
+function askLetterLink() {
+  return new Promise(res => {
+    const canRead = !!navigator.clipboard?.readText;
+    const s = openSheet({ title: '💌 手紙', html: `<p class="sheet-msg">この端末のTomoriには、手紙のリンクがまだ入っていません。届いたTomoriのリンク（または、ドライブの動画のリンク）をコピーして、下に貼ってください。</p>
+      <label>リンク<input id="lt-url" inputmode="url" autocomplete="off" placeholder="https://…?letter=… または https://drive.google.com/…"></label>
+      <p class="note" id="lt-note">LINEなら、リンクを長押し →「コピー」。動画はアプリの中には置かず、Googleドライブから読み込みます。</p>
+      <div class="sheet-btns">${canRead ? '<button type="button" class="ghost" id="lt-paste">コピーしたものを貼る</button>' : ''}<button type="button" class="primary" id="lt-go">手紙を見る</button></div>`, onClose: () => res(false) });
+    const inp = s.body.querySelector('#lt-url'), note = s.body.querySelector('#lt-note');
+    s.body.querySelector('#lt-paste')?.addEventListener('click', async () => { try { inp.value = await navigator.clipboard.readText(); } catch { note.textContent = '貼りつけられませんでした。欄を長押しして「ペースト」を選んでください。'; } });
+    s.body.querySelector('#lt-go').onclick = async () => {
+      const id = letterIdFrom(inp.value);
+      if (!id) { note.textContent = 'リンクの形が読めませんでした。届いたリンクを、そのまま全部貼ってください。'; return; }
+      await db.setKV('letterUrl', `https://drive.google.com/file/d/${id}/view`);
+      if (!(await db.getKV('letterTitle', ''))) await db.setKV('letterTitle', '手紙');
+      s.close(); setTimeout(() => openLetter(), 350);
+    };
+    setTimeout(() => inp.focus(), 300);
+  });
+}
+
 export async function openLetter() {
   const i = await letterInfo();
-  if (!i.id && !i.local) {
-    const go = await sheetConfirm('手紙（ビデオレター）のリンクが、この端末にはまだ入っていません。動画はアプリの中には置かず、Googleドライブから読み込みます。「設定 → 💌 ビデオレター」に、ドライブの動画のリンクを貼ると、ここから見られます。', { title: '💌 手紙', ok: '設定を開く', cancel: 'あとで' });
-    if (go) { location.hash = '#settings'; setTimeout(() => document.getElementById('s-letter-url')?.scrollIntoView({ block: 'center' }), 400); }
-    return false;
-  }
+  if (!i.id && !i.local) return askLetterLink();
   document.querySelectorAll('dialog.letter').forEach(x => x.remove());
   const d = document.createElement('dialog');
   d.className = 'letter';
