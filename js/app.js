@@ -553,12 +553,13 @@ async function renderPaper(id) {
   const erase = async all => {
     const grp = all ? (await db.all('papers')).filter(x => x.alias === p.alias) : [p];
     const nm = show(b, p.alias);
-    if (!await sheetConfirm(all ? `${nm}の稿 ${grp.length}本と、そのカルテをすべて消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。` : `この稿（${show(b, p.title || '論文')}）と、そのカルテを消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。`, { title: '記録を消す', ok: '消す', cancel: 'やめる' })) return;
+    if (!await sheetConfirm(all ? `${nm}の稿 ${grp.length}本と、そのカルテ・ひらめき帳のメモをすべて消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。` : `この稿（${show(b, p.title || '論文')}）と、そのカルテを消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。`, { title: '記録を消す', ok: '消す', cancel: 'やめる' })) return;
     await db.snapshot(all ? `${p.alias}の記録を消す前の自動控え` : '稿を消す前の自動控え').catch(() => {});
     const ids = grp.map(x => x.id);
     for (const k of await db.all('karte')) if (ids.includes(k.paperId)) await db.del('karte', k.id);
     for (const id of ids) { await db.del('papers', id); await db.del('kv', 'kformDraft-' + id).catch(() => {}); }
     if (!/未登録/.test(p.alias || '') && !(await db.all('papers')).some(x => x.alias === p.alias)) { const nb = await db.getKV('nameBook', { entries: [] }); nb.entries = nb.entries.filter(e => e.alias !== p.alias); nb.retired = [...new Set([...(nb.retired || []), p.alias])]; await db.setKV('nameBook', nb); }
+    if (!/未登録/.test(p.alias || '') && !(await db.all('papers')).some(x => x.alias === p.alias)) await (await import('./memo.js')).removeMemosOf(p.alias).catch(() => {}); // ひらめき帳で、この学生にひもづけたメモも（v1.65）
     document.querySelectorAll('dialog.sheet[open]').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true })));
     location.hash = '#desk'; flyIn(all ? '記録を消しました。ここまで、おつかれさまでした' : 'この稿を消しました');
   };
@@ -1325,6 +1326,10 @@ async function boot() {
     const ic = document.createElement('button'); ic.type = 'button'; ic.className = 'more-letter more-ics'; ic.id = 'more-ics';
     ic.innerHTML = '<b>📅 締め切りをカレンダーに</b><small>論文と査読の締め切りを、端末のカレンダーへ</small>';
     lt.after(ic); ic.onclick = async () => { sh.close(); (await import('./ics.js')).openCalendarSheet(); };
+    // ひらめき帳（v1.65）：思いついたらここから2手
+    const mm = document.createElement('a'); mm.href = '#room/memo'; mm.className = 'more-letter more-memo'; mm.id = 'more-memo';
+    mm.innerHTML = '<b>🗒 ひらめき帳</b><small>思いつき・会議・手書きメモを、声と写真で</small>';
+    ic.after(mm); mm.onclick = () => sh.close();
     // 音と振動のスイッチ（ここから2手で切りかえられる。設定の「くわしい設定」の中と同じもの）
     const fs = await db.getKV('feel', {}), box = document.createElement('div');
     box.className = 'more-feel';

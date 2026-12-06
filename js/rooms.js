@@ -17,6 +17,7 @@ export const ROOMS = [
   { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '', line: '文献が本当にあるか、数字の出どころを確かめる' },
   { id: 'checkbook', icon: '📒', name: '確かめ帳', stage: '', line: '確かめた文献と数字の出典を1冊に。同じものは二度調べない' },
   { id: 'terms', icon: '📖', name: '専門用語辞書', stage: '', line: '論文の中の言葉を長押しで、意味・英語・使い方' },
+  { id: 'memo', icon: '🗒', name: 'ひらめき帳', stage: '', line: '思いつき・会議・手書きメモを、声と写真と文字ですぐ残す' },
   { id: 'growth', icon: '🌱', name: '学生の成長ノート', stage: '', line: '学生ごとに、指摘と変化を並べて見る' },
   { id: 'eiyaku', icon: '🌐', name: '英訳の部屋', stage: '準備中', line: '学術英語の下訳と、投稿先のAIルールの確認' },
   { id: 'kaken', icon: '📝', name: '科研費の部屋', stage: '', line: '申請書の骨組みを、自分の言葉で組み立てる' },
@@ -40,7 +41,7 @@ export async function renderRoom(view, id) {
   if (!r) { location.hash = '#rooms'; return; }
   view.innerHTML = `<section class="narrow room room-${esc(id)}">${id === 'growth' ? '' : '<a href="#rooms" class="back">← 道具の一覧</a>'}<h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
   const body = $('#room-body', view);
-  await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, news }[id])(body);
+  await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, news, memo: async el => (await import('./memo.js')).renderMemo(el) }[id])(body);
 }
 
 // ---------- 先回りのヒント（ウェブ検索つき。答えではなく、気づきと問いを渡す） ----------
@@ -602,12 +603,43 @@ async function news(el) {
 
 // ---------- 写真・スクショ（端末の中で黒塗り） ----------
 export function photoTool(box) {
-  box.innerHTML = `<input type="file" id="ph-file" accept="image/*">
+  box.innerHTML = `<div class="ocr-box">
+      <b>📷 紙の原稿を撮って、文字にする</b>
+      <p class="note">ページの順に撮るか、写真から選んでください（何枚でも）。文字にするのは、この端末の中だけです。写真も文字も、どこにも送りません。はじめての1回だけ、読むための部品（約6MB）をアプリから読み込みます。</p>
+      <label class="ocr-pick primary-like"><input type="file" id="ocr-file" accept="image/*" multiple hidden>＋ ページを撮る・選ぶ</label>
+      <ol class="ocr-pages" id="ocr-pages"></ol>
+      <div class="row" id="ocr-act" hidden><button type="button" class="primary" id="ocr-go">文字にする</button><button type="button" class="ghost small" id="ocr-clear">撮り直す</button></div>
+      <p class="note" id="ocr-st" role="status"></p>
+      <p class="note">印刷・ワープロの横書きの原稿向けです。手書きや縦書きは、読み違いが多くなります。文字にしたあと「貼り付け」の欄で直せます。</p>
+    </div>
+    <details class="ph-black"><summary>写真の名前を黒く塗る（見せる・残す用）</summary>
+    <input type="file" id="ph-file" accept="image/*">
     <p class="note">写真は端末の外へは出しません。名前のところを指（マウス）でなぞると黒く塗れます。</p>
     <div class="ph-wrap" hidden><canvas id="ph-cv"></canvas>
       <p class="note" id="ph-info"></p>
-      <div class="row"><button type="button" id="ph-undo" class="ghost small">ひとつ戻す</button><button type="button" id="ph-ok" class="small">ここを塗りました（確認）</button></div>
-      ${proto('写真から文字を読み取る機能は次の段階です。いまは黒塗りの画面だけ試せます。')}</div>`;
+      <div class="row"><button type="button" id="ph-undo" class="ghost small">ひとつ戻す</button><button type="button" id="ph-ok" class="small">ここを塗りました（確認）</button></div></div></details>`;
+  { // 紙の原稿を撮って文字にする（v1.65）
+    let pages = [];
+    const list = $('#ocr-pages', box), st = $('#ocr-st', box);
+    const draw = () => { list.innerHTML = pages.map((f, i) => `<li><img alt="${i + 1}ページめ" src="${URL.createObjectURL(f)}"><span>${i + 1}</span><button type="button" class="ghost small" data-ocr-rm="${i}" aria-label="${i + 1}ページめを外す">×</button></li>`).join(''); $('#ocr-act', box).hidden = !pages.length; list.querySelectorAll('[data-ocr-rm]').forEach(b => b.onclick = () => { pages.splice(+b.dataset.ocrRm, 1); draw(); }); };
+    $('#ocr-file', box).onchange = e => { pages.push(...e.target.files); e.target.value = ''; st.textContent = `${pages.length}ページ。続けて撮るときは、もう一度「＋」を押してください。`; draw(); };
+    $('#ocr-clear', box).onclick = () => { pages = []; st.textContent = ''; draw(); };
+    $('#ocr-go', box).onclick = async () => {
+      const go = $('#ocr-go', box); if (go.disabled) return; go.disabled = true;
+      try {
+        const O = await import('./ocr.js');
+        const res = await O.readPages(pages, { onStep: m => { st.textContent = m.status === 'prep' ? `${m.page}／${m.of}ページめを整えています…` : /recogniz/.test(m.status || '') ? `${m.page}／${m.of}ページめを読んでいます… ${Math.round((m.progress || 0) * 100)}%` : 'はじめての準備をしています（読むための部品を読み込み中）…'; } });
+        const text = res.map(r => r.text).join('\n\n');
+        const weak = res.map((r, i) => r.conf < 70 ? i + 1 : 0).filter(Boolean);
+        const ta = document.getElementById('in-paste');
+        if (ta) { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + text; ta.dispatchEvent(new Event('input')); }
+        document.querySelector('.input-card .tab[data-t=paste]')?.click();
+        await sheetAlert(`${pages.length}ページを文字にして、「貼り付け」の欄に入れました（約${text.replace(/\s/g, '').length.toLocaleString()}字）。${weak.length ? `\n${weak.join('・')}ページめは、読み違いが多いかもしれません。写真と見くらべてください。` : ''}\nこのあとは、いつもどおり「書いた人」を入れて受け取ってください。AIに送る前に、名前は伏せます。`, { title: '📷 文字にしました', face: weak.length ? 'tilt' : 'smile' });
+        pages = []; draw(); st.textContent = '';
+      } catch (e) { st.textContent = ''; sheetAlert('文字にできませんでした：' + (e.message || e) + '\n通信が切れていると、はじめての準備ができないことがあります。'); }
+      finally { go.disabled = false; }
+    };
+  }
   const cv = $('#ph-cv', box), ctx = cv.getContext('2d');
   let img = null, rects = [], drag = null;
   const draw = () => { ctx.drawImage(img, 0, 0, cv.width, cv.height); ctx.fillStyle = '#111'; rects.forEach(r => ctx.fillRect(r.x, r.y, r.w, r.h)); if (drag) { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(drag.x, drag.y, drag.w, drag.h); } $('#ph-info', box).textContent = `塗ったところ：${rects.length}か所`; };

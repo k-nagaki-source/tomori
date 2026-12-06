@@ -1162,3 +1162,34 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .ics-real { margin: .4rem 0; gap: .5rem; align-items: center; }
 .p-due-cal { margin-top: .5rem; }
 .due-bell [data-act=ics-all] { margin-top: .5rem; }
+/* v1.65 紙の原稿を撮って文字にする */
+.ocr-box { display: grid; gap: .5rem; padding: .8rem; border: 1px dashed rgba(93,122,90,.35); border-radius: 14px; margin-bottom: .8rem; }
+.ocr-pick { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: .5rem 1rem; border-radius: 12px; background: var(--green-d); color: #fff; font-weight: 600; cursor: pointer; width: fit-content; }
+.ocr-pages { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+.ocr-pages li { position: relative; width: 72px; }
+.ocr-pages img { width: 72px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(0,0,0,.12); display: block; }
+.ocr-pages span { position: absolute; left: 4px; top: 4px; background: rgba(255,255,255,.9); border-radius: 6px; padding: 0 .35rem; font-size: .8rem; }
+.ocr-pages button { position: absolute; right: -6px; top: -6px; min-width: 28px; min-height: 28px; padding: 0; border-radius: 50%; background: #fff; }
+.ph-black summary { cursor: pointer; color: var(--green-d); }
+/* v1.65 ひらめき帳 */
+.memo-cap { display: grid; gap: .6rem; }
+.memo-kinds { display: flex; gap: .4rem; flex-wrap: wrap; }
+.memo-kinds .chip { min-height: 40px; padding: .3rem .8rem; border-radius: 999px; border: 1px solid rgba(93,122,90,.35); background: #fff; }
+.memo-kinds .chip.on { background: var(--green-d); color: #fff; border-color: var(--green-d); }
+.memo-consent { margin: 0; padding: .5rem .7rem; border-radius: 10px; background: rgba(230,140,60,.1); font-size: .92rem; }
+.memo-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .5rem; }
+.memo-btns > * { min-height: 52px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: .95rem; padding: .3rem; }
+.memo-photo { border: 1px solid rgba(93,122,90,.35); border-radius: 12px; cursor: pointer; }
+#mm-rec.rec-on { background: #b5523a; animation: recPulse 1.6s ease-in-out infinite; }
+@keyframes recPulse { 50% { opacity: .75; } }
+@media (prefers-reduced-motion: reduce) { #mm-rec.rec-on { animation: none; } }
+html[data-fx=off] #mm-rec.rec-on { animation: none; }
+.memo-tools { display: grid; grid-template-columns: 1fr auto; gap: .5rem; margin: 1rem 0 .5rem; }
+.memo-list { list-style: none; padding: 0; display: grid; gap: .6rem; }
+.memo-item { display: grid; gap: .4rem; }
+.memo-meta { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; font-size: .85rem; }
+.memo-who { background: rgba(93,122,90,.1); border-radius: 999px; padding: 0 .55rem; }
+.memo-meta time { margin-left: auto; color: #777; }
+.memo-item audio { width: 100%; }
+.memo-img { max-width: 100%; border-radius: 10px; border: 1px solid rgba(0,0,0,.1); }
+.memo-acts { justify-content: flex-end; }
