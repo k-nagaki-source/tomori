@@ -1055,3 +1055,27 @@ html[data-fx=off] .opening, html[data-fx=off] .op-waves path, html[data-fx=off] 
 .p-age { font-size: .78rem; color: var(--mute, #6f675c); margin-left: .4em; white-space: nowrap; }
 /* v1.54 ⋯の中の「💌 手紙」 */
 .more-list .more-letter { display: grid; gap: 0; text-align: left; font: inherit; border: 1px solid color-mix(in srgb, var(--lamp, #d9822b) 35%, transparent); color: var(--ink); background: var(--paper); border-radius: var(--r-m); padding: .7em 1em; box-shadow: var(--shadow); min-height: 56px; cursor: pointer; }
+/* v1.55 締め切り・1問・画面を隠す・困ったとき */
+.p-due { font: inherit; font-size: var(--f-note); border: 1px solid color-mix(in srgb, var(--leaf, #7A8B6F) 45%, transparent); background: var(--paper); color: var(--leaf-d); border-radius: 999px; padding: .15em .7em; margin-left: .5em; cursor: pointer; vertical-align: middle; }
+.p-due.soon { border-color: var(--lamp, #E08A3C); color: #9c5718; }
+.p-dues { border: 0; padding: 0; margin: .9em 0 0; display: grid; gap: .45em; }
+.p-dues legend { font-weight: 600; margin-bottom: .3em; } .p-dues legend small { font-weight: normal; color: var(--ink-2); }
+.p-due-row { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; } .p-due-row > span:first-child { min-width: 5em; color: var(--ink-2); }
+.card-due { display: block; font-size: var(--f-note); color: #9c5718; }
+.due-bell li a { color: inherit; }
+.felt-btns { display: grid; gap: 8px; margin: .8em 0; } .felt-btns button { min-height: 48px; font-size: var(--f-body); }
+.felt-bars { display: grid; gap: 6px; margin: .4em 0; }
+.felt-bar { display: grid; grid-template-columns: 11em 1fr 2em; align-items: center; gap: .6em; font-size: var(--f-note); }
+.felt-bar i { display: block; height: 10px; border-radius: 6px; background: linear-gradient(90deg, var(--leaf, #7A8B6F) var(--w), color-mix(in srgb, var(--leaf, #7A8B6F) 12%, transparent) var(--w)); }
+.felt-bar b { text-align: right; }
+dialog.idle-veil { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; background: var(--bg, #F6F1E7); display: grid; place-items: center; animation: ivIn .5s ease both; cursor: pointer; }
+dialog.idle-veil::backdrop { background: var(--bg, #F6F1E7); }
+dialog.idle-veil.bye { animation: ivOut .25s ease both; }
+.iv-in { text-align: center; color: var(--ink-2); display: grid; gap: .4em; justify-items: center; } .iv-in p { font-size: var(--f-h3, 1.15rem); color: var(--ink); margin: .4em 0 0; }
+@keyframes ivIn { from { opacity: 0; } to { opacity: 1; } } @keyframes ivOut { to { opacity: 0; } }
+html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { animation: none; }
+@media (prefers-reduced-motion: reduce) { dialog.idle-veil { animation: none; } }
+.sos-quick { list-style: none; padding: 0; margin: .3em 0 .8em; display: grid; gap: 8px; }
+.sos-quick a { display: grid; text-decoration: none; color: var(--ink); background: var(--paper); border-radius: var(--r-m); padding: .6em .9em; box-shadow: var(--shadow); }
+.sos-quick b { color: var(--leaf-d); } .sos-quick small { color: var(--ink-2); }
+.sos-card details ol { padding-left: 1.3em; } .sos-card details li { margin: .35em 0; }

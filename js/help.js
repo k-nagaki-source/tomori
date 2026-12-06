@@ -7,6 +7,49 @@ import { loadPractice2, removePractice2, practice2Loaded, PLANTED2, PRACTICE2_FI
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+
+// いざというときの手引き（v1.55）。画面とおなじ中身を、1枚の紙（印刷・PDF）にもできる
+const SOS = [
+  ['📱 端末をなくした', [
+    'iPhone・iPad：別の端末で「探す」（icloud.com/find）を開き、なくした端末を「消去」します。Android：「デバイスを探す」（google.com/android/find）で同じようにします。',
+    'APIキーを入れていたなら、Anthropic のコンソール（console.anthropic.com）でそのキーを消します。消したキーは、もう使えません。',
+    '新しい端末で Tomori を開き、「⋯ → 控え・修理 → 控えファイルで置き換える」で、Googleドライブに送っておいた控えを選びます。合言葉を入れると、学生の名前も戻ります。']],
+  ['🧩 データがおかしい', [
+    '「⋯ → 控え・修理」の一覧から、おかしくなる前の日を選んで「この時点に戻す」を押します（戻す前に、いまの状態も自動で控えます）。',
+    'それでも直らないときは、「控えファイルで置き換える」で、外に出しておいた控えを選びます。',
+    'それでもだめなら、非常口（下の「アプリが開かない」）から、中身を書き出して残します。']],
+  ['🚪 アプリが開かない', [
+    'まず、通信がつながっているか確かめて、ページを読み込み直します。',
+    'それでも開かないときは、アドレスの最後に rescue.html をつけて開きます（非常口）。アプリ本体とは別に動くので、ここからデータを書き出せます。',
+    '通信がつながってから、非常口かアプリの「⋯ → 控え・修理 → 🔧 修理する」を押します。データは消えません。']],
+  ['🔑 APIキーが漏れたかもしれない', [
+    'Anthropic のコンソールで、そのキーをすぐに消します。',
+    '新しいキーを作り、Tomori の「設定 → AI」に入れ直します。',
+    'コンソールで、使われた金額を確かめます。コンソールの側でも、月の上限を決めておくと安心です（Tomori の上限額は、Tomori から送る分だけを止めます）。']],
+  ['✉ 学生の情報を、まちがえて外に出した', [
+    'Tomori がAIに送るのは、名前を「学生A」などに伏せた文だけです。それでも、伏せきれていない文を送ったと気づいたら、送った先（Claude の会話など）を消します。',
+    'いつ・何を・どこへ送ったかを、メモに残します。',
+    '大学の決まりにしたがって、早めに個人情報の担当の窓口へ相談します（窓口の名前は、このアプリでは確かめていません）。']],
+  ['🔁 端末を替える', [
+    '古い端末で「⋯ → 控え・修理 → Googleドライブへ控えを送る」を押します。合言葉をつけると、名前の鍵帳もいっしょに送れます。',
+    '新しい端末で「もう1台の控えを足す」を押し、その控えを選んで合言葉を入れます。APIキーは控えに入らないので、もう一度入れます。',
+    '新しい端末で中身を確かめてから、古い端末は非常口で「全部消す」をします。']],
+  ['🌱 お手入れする人がいなくなった', [
+    'Tomori は、ホーム画面に入れてあれば、そのまま使い続けられます。通信がなくても、読む・書く・控えは動きます。',
+    '週に1回、「Googleドライブへ控えを送る」を続けてください。',
+    'この手引きを印刷して、手元に置いておいてください。']],
+];
+const QUICK = [['画面がおかしい', '⋯ → 控え・修理 → 🔧 修理する', '#backup'], ['前の状態に戻したい', '⋯ → 控え・修理 →「この時点に戻す」', '#backup'], ['アプリが開かない', 'アドレスの最後に rescue.html', 'rescue.html']];
+export function printSos() {
+  return import('./print.js').then(({ printPages }) => printPages({ title: 'Tomori いざというときの手引き', sub: '困ったときは、上から順に', blocks: [
+    { h: 'まず、この3つ', rows: QUICK.map(([a, b]) => [a, b]) },
+    ...SOS.map(([h, xs]) => ({ h: h.replace(/^\S+\s/, ''), items: xs, ordered: true }))] }));
+}
+const sosCard = () => `<div class="card sos-card" id="sos-card"><h3>🆘 困ったとき</h3>
+  <ul class="sos-quick">${QUICK.map(([a, b, h]) => `<li><a href="${h}"><b>${a}</b><small>${b}</small></a></li>`).join('')}</ul>
+  ${SOS.map(([h, xs]) => `<details><summary><b>${h}</b></summary><ol>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`).join('')}
+  <div class="row"><button type="button" class="ghost small" id="sos-print">この手引きを紙・PDFにする</button></div></div>`;
+
 // 画面ごとの使い方
 const GUIDE = [
   ['今日の机', '#desk', ['論文を入れる：ファイル・貼り付け・写真・声の4つの入れ方があります。', '「今すぐ見る」はその場で、「やっといて」は裏でまとめて（半額）読みます。', '入れる前に「名前の鍵」が出て、本名を「学生A」などに置き換えます。', '査読の締め切りが3日以内になると、上に🔔が出ます。']],
@@ -74,6 +117,8 @@ export async function renderHelp(view) {
   view.innerHTML = `<section class="narrow help">
     <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>ヘルプ</h2><p class="note">使い方と、練習のための道具です。ここにあるものは、すべて端末の中だけで動きます。</p></div></div>
 
+    ${sosCard()}
+
     <div class="card" id="letter-card" hidden><h3>💌 <span id="letter-title"></span></h3>
       <div class="row"><button type="button" class="primary" id="letter-open">手紙を見る</button></div><p class="note" id="letter-note"></p></div>
 
@@ -122,6 +167,7 @@ export async function renderHelp(view) {
   </section>`;
 
   const $ = s => view.querySelector(s);
+  $('#sos-print').onclick = () => printSos();
   import('./letter.js').then(async L => { const i = await L.letterInfo(); $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : i.local ? 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。' : 'まだリンクが入っていません。押すと、入れる場所へご案内します。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
   $('#pr-remove').onclick = async () => { if (!await sheetConfirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };

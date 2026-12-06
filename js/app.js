@@ -12,7 +12,7 @@ import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak, initVoice, jaVoices, pickVoice, voicePref, voiceScore } from './voice.js';
 import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
 import { renderFactPane } from './factcheck.js';
-import { ymd } from './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
+import { ymd, datePill, jpDate } from './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
 import { openSheet, sheetConfirm, sheetAlert } from './sheet.js';
 import { watchIcons } from './icons.js';
 
@@ -21,6 +21,12 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const view = $('#view');
 const STATUS = { reading: '下書き待ち', drafted: '下書きあり', finishing: '仕上げ待ち', done: '済' };
 const LANES = ['reading', 'drafted', 'finishing', 'done'];
+// 論文ごとの提出の締め切り（v1.55）：同じ学生の稿どうしで共有する。過ぎた締め切りは、知らせない（済んだものとみなす）
+const DUE_KINDS = [['mid', '中間発表'], ['final', '本提出'], ['exam', '審査']];
+const dayDiff = ds => { const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((new Date(ds + 'T00:00') - t) / 864e5); };
+const duesOf = (p, all = []) => { if (p.dues && Object.values(p.dues).some(Boolean)) return p.dues; const g = p.alias && !/未登録/.test(p.alias) ? all.filter(x => x.alias === p.alias && x.dues && Object.values(x.dues).some(Boolean)) : []; return g[0]?.dues || {}; };
+const nextDue = (p, all) => { const d = duesOf(p, all); return DUE_KINDS.filter(([k]) => d[k]).map(([k, l]) => ({ k, l, date: d[k], d: dayDiff(d[k]) })).filter(x => x.d >= 0).sort((a, b) => a.d - b.d)[0] || null; };
+const dueText = x => x.d === 0 ? `${x.l}は今日` : x.d === 1 ? `${x.l}は明日` : `${x.l}まで${x.d}日`;
 const AUTO_JA_CAP = 10; // 英語の題名の自動の訳：1回あたり、多くてこの円まで（こえるときは訳さない）
 // 状態を色の線ではなく、芽・葉・つぼみ・花の一筆の絵で（色だけに頼らない）
 const ST_ICON = {
@@ -141,14 +147,17 @@ async function renderDesk() {
     const last = await db.getKV('lastOutBackup', ''), days = last ? Math.floor((Date.now() - new Date(last)) / 864e5) : null;
     if (days === null || days >= 14) outRemind = `${days === null ? 'まだ一度も、' : `${days}日前から、`}この端末の外に控えがありません。スマホは、なくしたり、しばらく開かなかったりすると、中身が消えることがあります。「Googleドライブへ控えを送る」を1回押しておくと安心です。`;
   }
+  // 論文の提出の締め切り（7日前から）。済の論文は出さない
+  const pDues = front.filter(p => p.status !== 'done').map(p => ({ p, x: nextDue(p, papers) })).filter(o => o.x && o.x.d <= 7).sort((a, c) => a.x.d - c.x.d);
   // 今日の「次の一手」：いま先生の番になっているものを、1つだけ大きく出す（遅れは強調しない）
   let hero = null;
-  { const near = dues.find(r => r.d <= 1);
+  { const near = dues.find(r => r.d <= 1), pNear = pDues.find(o => o.x.d <= 1);
     const mine = front.filter(p => p.status === 'drafted').sort((a, c) => (c.updatedAt || c.createdAt).localeCompare(a.updatedAt || a.createdAt))[0];
     const fin = front.find(p => p.status === 'finishing');
     const wait = front.find(p => p.status === 'reading' && !p.batchId);
     const nm = p => esc(show(b, p.alias)) + (/未登録/.test(p.alias) ? '' : 'さん');
-    if (near) hero = { face: 'face-worry', t: `査読「${esc(near.title)}」の締め切りが${near.d < 0 ? 'すぎています' : near.d === 0 ? '今日です' : '明日です'}`, n: 'メモと印は、査読の部屋にそのまま残っています。', go: '#review', b: '査読の部屋へ' };
+    if (pNear && !near) hero = { face: 'face-tilt', key: 'p' + pNear.p.id, t: `${nm(pNear.p)}の${pNear.x.l}が${pNear.x.d === 0 ? '今日です' : '明日です'}`, n: nextLine(pNear.p) ? `前に書きとめた次の一手：${esc(show(b, nextLine(pNear.p)))}` : 'カルテを見直して、伝えることを1つにしぼっておきましょう。', go: `#paper/${pNear.p.id}`, b: '論文をひらく' };
+    else if (near) hero = { face: 'face-worry', key: 'r' + (near.id ?? near.title), t: `査読「${esc(near.title)}」の締め切りが${near.d < 0 ? 'すぎています' : near.d === 0 ? '今日です' : '明日です'}`, n: 'メモと印は、査読の部屋にそのまま残っています。', go: '#review', b: '査読の部屋へ' };
     else if (mine) { const nx = nextLine(mine), two = draftNo(mine) > 1;
       hero = { face: 'face-idea', t: `${nm(mine)}の${two ? draftNo(mine) + '稿めに' : '論文に'}、下書きが届いています`, n: nx ? `前に書きとめた次の一手：${esc(show(b, nx))}。${two ? '直っているか、くらべてみましょう。' : 'まずご自分の目で読んでみましょう。'}` : 'まずご自分の目で読んでから、使うところだけカルテに写しましょう。', go: two ? `#compare/${mine.id}` : `#paper/${mine.id}`, b: two ? '前の稿とくらべる' : '論文をひらく', alt: two ? `#paper/${mine.id}` : '' }; }
     else if (fin) hero = { face: 'face-smile', t: `${nm(fin)}の論文は、仕上げ待ちです`, n: 'カルテを見直して、返す言葉を整えましょう。', go: `#paper/${fin.id}`, b: '論文をひらく' };
@@ -170,7 +179,10 @@ async function renderDesk() {
       <span class="stat money"><span>${s0.apiKey ? `今月のAI代（上限 ${s0.cap.toLocaleString()}円）` : '今月のAI代'}</span><b>${s0.apiKey ? `${Math.round(mu.yen).toLocaleString()}<small>円</small>` : '0<small>円</small>'}</b></span>
   </div>
   ${outRemind ? `<div class="card keep-card" role="status"><b>控えを外にも置いておきませんか</b><p class="note">${outRemind}</p><div class="row"><button type="button" class="primary" data-act="share-backup">いま控えを送る</button><button type="button" class="ghost" data-go="#backup">控えのページへ</button></div></div>` : ''}
-  ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
+  ${(() => { // 締め切りのベル：査読と論文をまぜて近い順に。「次の一手」に大きく出したものは、ここには重ねない（v1.55）
+    const items = [...dues.filter(r => hero?.key !== 'r' + (r.id ?? r.title)).map(r => ({ d: r.d, h: `<li class="${r.d <= 0 ? 'late' : ''}"><a href="#review">査読「${esc(r.title)}」</a>　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>` })),
+      ...pDues.filter(o => hero?.key !== 'p' + o.p.id).map(o => ({ d: o.x.d, h: `<li class="${o.x.d === 0 ? 'late' : ''}"><a href="#paper/${o.p.id}">${esc(show(b, o.p.alias))}</a>　<span>${esc(dueText(o.x))}</span></li>` }))].sort((a, c) => a.d - c.d);
+    return items.length ? `<div class="card due-bell" role="status"><b>🔔 近い締め切り</b><ul>${items.map(i => i.h).join('')}</ul></div>` : ''; })()}
   ${shelfSoon.length ? `<div class="card due-bell" role="status"><b>🗂 しまった査読が、もうすぐ消えます</b><ul>${shelfSoon.map(x => `<li>${esc(x.t)}　<span>あと${x.d}日</span></li>`).join('')}</ul><p class="note">残したいときは、査読の部屋の「しまった査読」で「戻す」を押してください。</p><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
   ${papers.length ? '' : `<div class="card first-try"><b>🎒 はじめての方へ</b><p>練習用の論文（作りものの修士論文・卒業論文と、査読のメモ）を入れて、すぐに試せます。あとで「？ ヘルプ」から片づけられます。</p><div class="row"><button type="button" class="primary" id="desk-pr2">練習用の論文を入れて試す</button></div></div>`}
   <section class="desk ${papers.length ? 'has-papers' : ''}">
@@ -219,6 +231,7 @@ async function renderDesk() {
         const cards = list.map(p => `
           <a class="paper-card st-${p.status}" href="#paper/${p.id}">${stIcon(p.status)}<span class="pc-body">
             <b>${esc(show(b, p.alias))}${draftNo(p) > 1 ? ` <small class="draft-no">${draftNo(p)}稿め</small>` : ''}</b><span>${esc(show(b, p.title || ''))}</span>
+            ${st !== 'done' && nextDue(p, papers)?.d <= 14 ? `<span class="card-due">📅 ${esc(dueText(nextDue(p, papers)))}</span>` : ''}
             ${nextLine(p) && st !== 'done' ? `<span class="card-next">次：${esc(show(b, nextLine(p))).slice(0, 44)}</span>` : ''}
             <small>${p.mode === 'grad' ? '院生' : '卒論'}・${new Date(p.updatedAt || p.createdAt).toLocaleDateString('ja-JP')}${p.batchId && p.status === 'reading' ? '・裏で進行中' : ''}</small>
           </span></a>`).join('');
@@ -410,7 +423,9 @@ async function renderPaper(id) {
   const tokens = Math.round(p.text.length * 1.1);
   const kl = await db.karteOf(id);
   const firstWords = kl.filter(k => /^（読んで最初に感じたこと）/.test(k.what || '')).map(k => show(b, k.what).replace(/^（読んで最初に感じたこと）/, ''));
-  const hasPrev = !/未登録/.test(p.alias || '') && (await db.all('papers')).some(x => x.id !== p.id && x.alias === p.alias);
+  const allP = await db.all('papers');
+  const hasPrev = !/未登録/.test(p.alias || '') && allP.some(x => x.id !== p.id && x.alias === p.alias);
+  const dz = duesOf(p, allP), nd = nextDue(p, allP);
   const missing = commentJobs(p).filter(j => !j.customId.endsWith('-all') && !p.comments[j.customId.split('-').pop()]).map(j => p.chapters.find(c => String(c.no) === j.customId.split('-').pop())).filter(Boolean);
   // よく書く言葉：これまでのカルテ（全部の論文）で、先生が2回以上書いた行。端末の中で数えるだけ。
   const cnt = new Map();
@@ -424,12 +439,15 @@ async function renderPaper(id) {
   view.innerHTML = `
   <div class="paper-head">
     <a href="#desk" class="ghost small p-back">← 今日の机</a>
-    <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small>${(() => { const st = Date.parse(p.createdAt || ''); if (!st) return ''; const end = p.status === 'done' && p.updatedAt ? Date.parse(p.updatedAt) : Date.now(); const dd = Math.max(0, Math.floor((end - st) / 864e5)); return `<span class="p-age" title="この稿を受け取った日から数えています（効果を見るための目安）">${p.status === 'done' ? `受け取りから${dd}日で済` : `受け取りから${dd}日`}</span>`; })()}</h2>
+    <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small>${(() => { const st = Date.parse(p.createdAt || ''); if (!st) return ''; const end = p.status === 'done' && p.updatedAt ? Date.parse(p.updatedAt) : Date.now(); const dd = Math.max(0, Math.floor((end - st) / 864e5)); return `<span class="p-age" title="この稿を受け取った日から数えています（効果を見るための目安）">${p.status === 'done' ? `受け取りから${dd}日で済` : `受け取りから${dd}日`}</span>`; })()}${nd && p.status !== 'done' ? `<button type="button" class="p-due${nd.d <= 1 ? ' soon' : ''}" id="p-due" title="${esc(nd.date)}">📅 ${esc(dueText(nd))}</button>` : ''}</h2>
     <button type="button" class="p-state" id="p-state" aria-label="状態と稿の段階を変える"><span class="p-state-dot pd-${esc(p.status)}"></span>${esc(STATUS[p.status] || '')}・${esc((STAGES[p.stage || 'first'] || STAGES.first).split('（')[0])} <span aria-hidden="true">▾</span></button>
     <div class="p-state-box" id="p-state-box">
       <label class="small">状態 <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="small">稿の段階 <select id="stg" title="稿の段階（AIへの頼み方が変わります）">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === (p.stage || 'first') ? 'selected' : ''}>${v.split('（')[0]}</option>`).join('')}</select></label>
       <p class="note p-state-note">稿の段階を変えると、トモリへの頼み方が変わります。</p>
+      <fieldset class="p-dues"><legend>提出の締め切り <small>（${/未登録/.test(p.alias || '') ? 'この論文' : 'この学生の稿ぜんぶ'}に。今日の机で7日前から知らせます）</small></legend>
+        ${DUE_KINDS.map(([k, l]) => `<div class="p-due-row"><span>${l}</span>${datePill('due-' + k, dz[k] || '')}<button type="button" class="ghost small" data-due-clear="${k}" ${dz[k] ? '' : 'hidden'}>消す</button></div>`).join('')}
+      </fieldset>
     </div>
     ${hasPrev ? `<a class="small cmp-link" href="#compare/${p.id}">🔁 前の稿とくらべる</a>` : ''}
     ${pileMeter(tokens)}
@@ -509,9 +527,23 @@ async function renderPaper(id) {
   view.querySelectorAll('.p-tabs .tab').forEach(t => t.onclick = () => { tabTo(t.dataset.t); if (narrow()) view.querySelector('.p-tabs').scrollIntoView({ block: 'start' }); });
   tabTo(Object.keys(p.comments).length || !narrow() ? 'cm' : 'rd'); // 下書きが届いていれば下書きから。まだなら本文から
   // 状態・稿の段階：上の小さな札を押すと、下から窓が出る（選ぶ欄はそのまま窓へ移し、閉じたら戻す）
+  // 提出の締め切り：選んだらすぐ保存（同じ学生の稿ぜんぶに）
+  const saveDue = async (k, v) => {
+    const grp = /未登録/.test(p.alias || '') ? [p] : (await db.all('papers')).filter(x => x.alias === p.alias);
+    const nd0 = { ...dz, [k]: v }; Object.assign(dz, nd0);
+    for (const x of grp) { const y = x.id === p.id ? p : x; y.dues = { ...nd0 }; await db.put('papers', y); }
+    document.querySelector(`[data-due-clear="${k}"]`).hidden = !v;
+    const j = view.querySelector(`.jp[data-for="due-${k}"]`) || document.querySelector(`.jp[data-for="due-${k}"]`); if (j) j.textContent = v ? '📅 ' + jpDate(v) : '📅 日付を選ぶ';
+    const n2 = nextDue(p, []); const chip = $('#p-due');
+    if (chip && !n2) chip.remove(); else if (n2) { const h = chip || Object.assign(document.createElement('button'), { type: 'button', id: 'p-due' }); h.className = 'p-due' + (n2.d <= 1 ? ' soon' : ''); h.textContent = '📅 ' + dueText(n2); if (!chip) { view.querySelector('.paper-head h2').append(h); h.onclick = () => $('#p-state').click(); } }
+    feel('tap');
+  };
+  DUE_KINDS.forEach(([k]) => { const i = document.getElementById('due-' + k); i.addEventListener('change', () => saveDue(k, i.value)); });
+  document.querySelectorAll('[data-due-clear]').forEach(bt => bt.onclick = () => { const i = document.getElementById('due-' + bt.dataset.dueClear); i.value = ''; saveDue(bt.dataset.dueClear, ''); });
+  if ($('#p-due')) $('#p-due').onclick = () => $('#p-state').click();
   $('#p-state').onclick = () => {
     const box = $('#p-state-box'), home = box.parentNode, next = box.nextSibling;
-    const s = openSheet({ title: '状態と稿の段階', label: '状態と稿の段階', onClose: () => { if (home.isConnected) home.insertBefore(box, next); renderPaperHeadState(); } });
+    const s = openSheet({ title: '状態・稿の段階・締め切り', label: '状態・稿の段階・締め切り', onClose: () => { if (home.isConnected) home.insertBefore(box, next); renderPaperHeadState(); } });
     s.body.append(box);
   };
   const renderPaperHeadState = () => { const btn = $('#p-state'); if (btn) btn.innerHTML = `<span class="p-state-dot pd-${esc(p.status)}"></span>${esc(STATUS[p.status] || '')}・${esc((STAGES[p.stage || 'first'] || STAGES.first).split('（')[0])} <span aria-hidden="true">▾</span>`; };
@@ -526,7 +558,7 @@ async function renderPaper(id) {
     kSheet = s;
   };
   view.querySelectorAll('.chap-nav a').forEach(a => a.onclick = e => { e.preventDefault(); $('#c' + a.dataset.c).scrollIntoView({ behavior: 'smooth' }); });
-  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') { document.querySelectorAll('dialog.sheet[open]').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true }))); (await import('./letter.js')).playSumiFx('ここまで、おつかれさまでした'); setTimeout(() => reward(''), 2800); /* 言葉はトモリが言うので、レンとリツは顔を出すだけ */ } };
+  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') { $('#p-due')?.remove(); document.querySelectorAll('dialog.sheet[open]').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true }))); (await import('./letter.js')).playSumiFx('ここまで、おつかれさまでした'); setTimeout(() => reward(''), 2800); /* 言葉はトモリが言うので、レンとリツは顔を出すだけ */ if (!p.felt) setTimeout(() => askFelt(p), 5000); } };
   view.querySelectorAll('[data-speak]').forEach(btn => btn.onclick = () => {
     if (btn.dataset.on) { stopSpeak(); btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; return; }
     if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
@@ -780,6 +812,29 @@ async function renderReviewRoom() {
 }
 
 // ---------- アプリを育てる ----------
+// 「済」にしたとき、1問だけ（v1.55）：Tomoriがあって、この論文は速く済んだか。答えは端末の中だけ。「アプリを育てる」で数を見られる
+const FELT = [['fast', '速く済んだ'], ['same', '同じくらい'], ['slow', 'かえって時間がかかった']];
+async function askFelt(p) {
+  if (!document.body.contains(view) || document.querySelector('dialog[open]')) return; // ほかの窓が出ているときは聞かない
+  const s = openSheet({ title: 'ひとつだけ', label: 'ひとつだけ', html: `<p>Tomori を使って、この論文は、いつもとくらべてどうでしたか。</p>
+    <div class="felt-btns">${FELT.map(([k, l]) => `<button type="button" class="ghost" data-felt="${k}">${l}</button>`).join('')}</div>
+    <p class="note">答えは、この端末の中だけに置きます。「⋯ → アプリを育てる」で、これまでの数が見られます。</p>
+    <div class="row end"><button type="button" class="ghost small" data-felt-skip>今回はとばす</button></div>` });
+  s.body.querySelectorAll('[data-felt]').forEach(bt => bt.onclick = async () => { const q = await db.get('papers', p.id); if (q) { q.felt = bt.dataset.felt; q.feltAt = new Date().toISOString(); await db.put('papers', q); p.felt = q.felt; } feel('done'); s.close(); flyIn('ありがとうございます。アプリを育てる手がかりにします'); });
+  s.body.querySelector('[data-felt-skip]').onclick = () => { p.felt = 'skip'; db.get('papers', p.id).then(q => q && db.put('papers', { ...q, felt: 'skip' })); s.close(); };
+}
+function feltCard(papers) {
+  const ans = papers.filter(p => FELT.some(([k]) => k === p.felt));
+  const days = papers.filter(p => p.status === 'done' && p.createdAt && p.updatedAt).map(p => Math.max(0, Math.floor((Date.parse(p.updatedAt) - Date.parse(p.createdAt)) / 864e5)));
+  const avg = days.length ? Math.round(days.reduce((a, c) => a + c, 0) / days.length) : null;
+  const prac = ans.some(p => p.practice0 || p.practice2);
+  return `<div class="card felt-card"><h3>📏 使ってみての手ごたえ</h3>
+    ${ans.length ? `<div class="felt-bars">${FELT.map(([k, l]) => { const n = ans.filter(p => p.felt === k).length; return `<div class="felt-bar"><span>${l}</span><i style="--w:${Math.round(n / ans.length * 100)}%"></i><b>${n}</b></div>`; }).join('')}</div>`
+      : '<p class="note">論文を「済」にしたときに1問だけお聞きします。答えがたまると、ここに出ます。</p>'}
+    ${avg !== null ? `<p class="note">受け取りから済まで：平均 ${avg}日（済の論文 ${days.length}本）</p>` : ''}
+    ${prac ? '<p class="note">練習用の論文の答えも入っています。</p>' : ''}</div>`;
+}
+
 async function renderGrow() {
   window.__TOMORI_ROOM = 'grow';
   const wishes = (await db.all('wishes')).sort((a, b) => b.at.localeCompare(a.at));
@@ -788,6 +843,7 @@ async function renderGrow() {
   view.innerHTML = `<section class="narrow">
     <h2>アプリを育てる</h2>
     <p class="note">「こういう機能がほしい」を話したり書いたりしてください。アプリを直すClaude（Claude Code など）に渡せる依頼書の形にして、箱にためておきます。</p>
+    ${feltCard(await db.all('papers'))}
     <div class="card">
       <select id="w-kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       <textarea id="w-text" rows="4" placeholder="例：論文カードを学年ごとに分けたい"></textarea>
@@ -942,6 +998,7 @@ async function renderSettings() {
   const opening = await db.getKV('opening', 'short');
   const route0 = await db.getKV('aiRoute', 'claude');
   const letter0 = await (await import('./letter.js')).letterInfo();
+  const idleMin = await db.getKV('idleMin', 5);
   const mode = await db.getKV('defaultMode', 'thesis');
   const vs = await voiceStatus();
   const myViews = await db.getKV('myViews', []);
@@ -988,6 +1045,11 @@ async function renderSettings() {
       <label>1ドル何円で計算するか<input id="s-yen" type="number" min="50" step="1" value="${s.yen || DEFAULT_YEN_PER_USD}"></label>
       <p class="note">AIに頼むときは毎回、先に「いくらかかるか」をお見せし、もう一度押すまで送りません。上限額を超えるときは送れないようにしています。（例外は1つだけ：「先回りのヒント」の部屋で、ご自身で「おまかせ」を選んだとき。）</p>
     </div>
+    <div class="card" id="idle-card"><h3>🙈 席を離れたとき</h3>
+      <p class="note">しばらくさわらないと、画面を生成りの幕で隠します。どこかを押せば、すぐ戻ります（学生の論文やカルテを、ほかの人に見られないように）。</p>
+      <label class="row">隠すまで <select id="s-idle" style="width:auto">${[[3, '3分'], [5, '5分（おすすめ）'], [10, '10分'], [30, '30分'], [0, '隠さない']].map(([k, v]) => `<option value="${k}" ${k === idleMin ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <button type="button" class="ghost small" id="s-idle-try">いま隠してみる</button>
+    </div>
     <div class="card"><h3>オープニング</h3>
       ${[['full', '毎回ぜんぶ見る'], ['short', '2回目からは短く（おすすめ）'], ['skip', 'とばす']].map(([k, v]) => `<label><input type="radio" name="op" value="${k}" ${k === opening ? 'checked' : ''}> ${v}</label>`).join('')}
     </div>
@@ -1027,6 +1089,8 @@ async function renderSettings() {
     // 音と振動は、押したらすぐ効く（保存ボタンを待たない）
     { const apply = async () => { const f = { sound: $('#s-sound').checked, buzz: $('#s-buzz').checked }; setFeel(f); await db.setKV('feel', f); };
       $('#s-sound').onchange = apply; $('#s-buzz').onchange = apply;
+      $('#s-idle').onchange = async () => { (await import('./idle.js')).setIdle($('#s-idle').value); feel('tap'); };
+      $('#s-idle-try').onclick = async () => (await import('./idle.js')).show();
       $('#s-feel-try').onclick = async () => { await apply(); const f = { sound: $('#s-sound').checked, buzz: $('#s-buzz').checked }; if (!f.sound && !f.buzz) { setFeel({ sound: true }); feel('done'); setFeel(f); } else setTimeout(() => feel('done'), 120); }; }
     const sel = $('#s-voice'), note = $('#s-voice-note'), loc = $('#s-voice-local'), rate = $('#s-rate');
     const fill = () => {
@@ -1198,6 +1262,7 @@ async function boot() {
   await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => { console.warn('毎日の控えがとれませんでした', e); window.__TOMORI_BACKUP_FAIL = true; }); // 控えがとれなくても、アプリは開く（机の上で知らせる）
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
   window.addEventListener('hashchange', route);
+  import('./idle.js').then(m => m.startIdle()).catch(() => {}); // 席を離れたら画面を隠す（v1.55）
   window.addEventListener('hashchange', () => document.querySelectorAll('.owl-flyer, .dog-peek').forEach(x => x.remove())); // 画面を移ったら、吹き出しは持ちこさない
   document.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest?.('.gc-pt[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } }); // 図の点はキーでも押せる
   document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
@@ -1220,6 +1285,11 @@ async function boot() {
     box.className = 'more-feel';
     box.innerHTML = `<label class="row"><input type="checkbox" data-f="sound" ${fs.sound ? 'checked' : ''}> 押したときの小さな音（ピコッ）</label><label class="row"><input type="checkbox" data-f="buzz" ${fs.buzz ? 'checked' : ''}> 押したときの小さな振動（iPhoneは機種と版しだい）</label>`;
     sh.body.appendChild(box);
+    { const im = await db.getKV('idleMin', 5), ib = document.createElement('div'); ib.className = 'more-feel more-idle';
+      ib.innerHTML = `<label class="row">🙈 席を離れたら画面を隠す <select id="m-idle" style="width:auto">${[[3, '3分'], [5, '5分'], [10, '10分'], [30, '30分'], [0, '隠さない']].map(([k, v]) => `<option value="${k}" ${k === im ? 'selected' : ''}>${v}</option>`).join('')}</select></label><button type="button" class="ghost small" id="m-idle-now">いま隠す</button>`;
+      sh.body.appendChild(ib);
+      ib.querySelector('#m-idle').onchange = async e => (await import('./idle.js')).setIdle(e.target.value);
+      ib.querySelector('#m-idle-now').onclick = async () => { sh.close(); (await import('./idle.js')).show(); }; }
     box.querySelectorAll('[data-f]').forEach(c => c.onchange = async () => { const f = { ...(await db.getKV('feel', {})), [c.dataset.f]: c.checked }; await db.setKV('feel', f); setFeel(f); if (c.checked) feel(c.dataset.f === 'sound' ? 'done' : 'tap'); });
   };
   await route();
