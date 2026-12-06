@@ -54,26 +54,30 @@ export function peekDogs(message = '') {
   setTimeout(() => wrap.classList.remove('show'), message ? 5200 : 4200);
   setTimeout(() => wrap.remove(), message ? 6200 : 5200);
 }
-export const reward = message => peekDogs(message);
+// ごほうび（v1.52）：ふだんは横切って、リツが振り向いて見上げる。ひかえめ・なしのときは、座った姿をそっと出す。
+export const reward = message => import('./dogs.js').then(d => d.walkBy({ message, force: true }) || peekDogs(message));
 
 // オープニング：トモリが飛んできて、レンとリツの頭に止まり、Tomori が灯る
-export function playOpening(kind = 'full') {
+// 場面（v1.52）：毎回同じにしない。核（トモリが来て灯がともる）は守ったまま、時間・季節・その日の流れで少しずつ変わる。
+// scene = { key: 'morning'|'night'|'back'|'done'|'', season: 'sakura'|'leaf'|'snow'|'', line: 'ひとこと', face: 'tilt'|'idea'|'sleepy'|'' }
+export function playOpening(kind = 'full', scene = {}) {
   return new Promise(resolve => {
     if (kind === 'skip') return resolve();
     const ov = document.createElement('div');
-    ov.className = `opening opening-${kind}`;
+    ov.className = `opening opening-${kind}${scene.key ? ' sc-' + scene.key : ''}${scene.season ? ' ss-' + scene.season : ''}`;
     ov.innerHTML = `
       <button class="opening-skip" type="button">とばす</button>
       <div class="stage">
         <img class="dogs" src="img/dogs-only.png" alt="レンとリツ" draggable="false">
-        <img class="perch" src="img/owl.png" alt="" draggable="false">
+        <img class="perch" src="img/${scene.face ? 'face-' + scene.face : 'owl'}.png" alt="" draggable="false">
         <img class="flyer" src="img/face-fly.png" alt="トモリ" draggable="false">
         <img class="title" src="img/dogs-text.png" alt="Tomori" draggable="false">
         <span class="glow"></span>
       </div>
-      <small class="tagline">足元を照らす、もうひとりの読み手</small>`;
+      <small class="tagline">${(scene.line || '足元を照らす、もうひとりの読み手').replace(/[&<>]/g, '')}</small>
+      ${scene.season ? `<div class="fall" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i style="left:${(i * 7.3 + Math.random() * 5).toFixed(1)}%;animation-delay:${(Math.random() * 2.2).toFixed(2)}s;animation-duration:${(3.2 + Math.random() * 2).toFixed(2)}s"></i>`).join('')}</div>` : ''}`;
     document.body.appendChild(ov);
-    const total = kind === 'short' ? 1500 : 4600;
+    const total = kind === 'short' ? (scene.key ? 2600 : scene.season ? 1900 : 1500) : 4600;
     const end = () => { ov.classList.add('fade'); setTimeout(() => { ov.remove(); resolve(); }, 500); };
     const t = setTimeout(end, total);
     ov.querySelector('.opening-skip').onclick = () => { clearTimeout(t); end(); };

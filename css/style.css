@@ -831,3 +831,101 @@ html[data-fx=off] .dog-peek { transition: none; }
 .pr-form input[type=checkbox], .pr-form input[type=radio] { width: 20px; height: 20px; }
 @media print { body > *:not(iframe) { display: none !important; } }
 .pr-form label.row { flex-wrap: nowrap; display: flex; } .pr-form label.row input { flex: none; }
+
+/* ===== v1.52 英語の文献の訳・直し方の見本 ===== */
+.fc-ja { margin: .25em 0 .1em; font-size: .9rem; color: var(--ink-2); }
+.fc-st.ai { background: var(--paper); border: 1px dashed var(--leaf); color: var(--leaf-d); }
+.fc-ja-bar { margin: .4em 0 .6em; padding: .7em .9em; }
+.fc-ja-bar label.row { gap: .5em; align-items: flex-start; margin-top: .3em; }
+/* v1.52 直し方の見本 */
+.mech-top { padding: .6em .8em; }
+.mech .fix { margin: .35em 0 .2em; }
+.mech .fix summary { font-size: .85em; color: var(--green, #5f7255); cursor: pointer; }
+.fix-ex { display: flex; gap: .5em; font-size: .88em; margin: .3em 0; line-height: 1.7; }
+.fix-l { flex: none; font-size: .78em; padding: .1em .5em; border-radius: 99px; background: #ece6da; color: #665f56; height: fit-content; }
+.fix-ex.after .fix-l { background: #e3eadc; color: #4c5e44; }
+.fix-t del { background: #f6e3d3; text-decoration: line-through; text-decoration-color: #c06a2a; }
+.fix-t ins { background: #dfe9d6; text-decoration: none; border-bottom: 1.5px solid #7A8B6F; }
+.fix-how { font-size: .85em; color: #4a4540; margin: .2em 0 0; }
+/* v1.52 レンとリツの「ちょいちょい」：横切る・振り向く・なでる・ひょこっ */
+.dog-walk { position: fixed; left: 0; right: 0; bottom: 0; height: 120px; z-index: 39; pointer-events: none; overflow: hidden; }
+@media (max-width: 820px) { .dog-walk { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); } body:has(.p-act) .dog-walk { bottom: calc(var(--tabbar-h) + 60px); } }
+.dw { position: absolute; bottom: -2px; left: 0; pointer-events: auto; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.dw.ren { width: 104px; } .dw.ritsu { width: 128px; }
+.dw-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.dw .head-front, .dw .eyes-happy { opacity: 0; } .dw .head-side { opacity: 1; }
+.dw .head-side, .dw .head-front { transition: opacity .18s ease, transform .35s cubic-bezier(.3, 1.4, .5, 1); }
+.dw.look .head-side { opacity: 0; } .dw.look .head-front { opacity: 1; transform: rotate(-8deg) translateY(-3px); }
+.dw.ren.look .head-front { transform: rotate(7deg) translateY(-2px); }
+.dw.pet .eyes-up { opacity: 0; } .dw.pet .eyes-happy { opacity: 1; } .dw.pet .head-front { transform: rotate(-14deg) translateY(1px); }
+.dw .leg { animation: dwTrot .34s ease-in-out infinite alternate; }
+.dw .leg.b2, .dw .leg.f1 { animation-direction: alternate-reverse; }
+.dw.ren .leg { animation-duration: .3s; }
+.dw.wait .leg, .dw.look .leg { animation: none; }
+.dw .dw-svg { animation: dwBob .34s ease-in-out infinite alternate; } .dw.wait .dw-svg, .dw.look .dw-svg { animation: none; }
+.dw .tail { animation: dwWag .5s ease-in-out infinite alternate; }
+.dw.look .tail { animation-duration: .16s; } .dw.wagwag .tail { animation-duration: .09s; }
+.dw-heart { position: absolute; right: 18%; top: -6px; color: var(--amber, #E08A3C); font-style: normal; font-size: 18px; opacity: 0; pointer-events: none; }
+.dw.pet .dw-heart { animation: dwHeart 1.2s ease-out both; }
+@keyframes dwTrot { from { transform: rotate(16deg); } to { transform: rotate(-16deg); } }
+@keyframes dwBob { from { transform: translateY(0); } to { transform: translateY(-2.5px); } }
+@keyframes dwWag { from { transform: rotate(-14deg); } to { transform: rotate(16deg); } }
+@keyframes dwHeart { 0% { opacity: 0; transform: translateY(6px) scale(.6); } 25% { opacity: 1; transform: translateY(-4px) scale(1.1); } 100% { opacity: 0; transform: translateY(-26px) scale(1); } }
+.walk-say { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%) translateY(6px); margin: 0; opacity: 0; transition: opacity .3s, transform .3s; pointer-events: none; white-space: normal; }
+.walk-say.on { opacity: 1; transform: translateX(-50%); }
+/* ひょこっ：画面の下の右から、リツが顔だけ出す */
+.dog-pop { position: fixed; right: 14px; bottom: -120px; z-index: 41; display: flex; align-items: flex-end; gap: .4em; pointer-events: none; transition: bottom .55s cubic-bezier(.3, 1.5, .5, 1); }
+.dog-pop .dw { position: relative; width: 118px; margin-bottom: -58px; pointer-events: none; }
+.dog-pop.show { bottom: 0; }
+.dog-pop .dog-say { margin: 0 0 46px; }
+@media (max-width: 820px) { .dog-pop.show { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); } body:has(.p-act) .dog-pop.show { bottom: calc(var(--tabbar-h) + 60px); } }
+.dog-pop.still { transition: none; }
+html[data-fx=off] .dog-walk, html[data-fx=off] .dog-pop { display: none; }
+@media (prefers-reduced-motion: reduce) { .dw .leg, .dw .dw-svg, .dw .tail, .dw.pet .dw-heart { animation: none; } .dog-pop { transition: none; } }
+.dog-walk { height: 230px; }
+.walk-say { bottom: 118px; }
+@media (max-width: 820px) { .dog-pop { z-index: 17; } .dog-pop .dw { margin-bottom: -64px; } }
+.dog-pop { overflow: hidden; padding-top: 24px; } /* 下の帯のうしろから顔だけ出す（帯より下は切る） */
+.dog-pop { right: auto; left: 14px; } .dog-pop .dog-say { order: 2; margin: 0 0 18px; }
+.dog-pop .dw { margin-bottom: -34px; } @media (max-width: 820px) { .dog-pop .dw { margin-bottom: -34px; } }
+.dog-pop .dw, .dog-pop .dw.ritsu { width: 74px; margin-bottom: -6px; } @media (max-width: 820px) { .dog-pop .dw { margin-bottom: -6px; } }
+.dog-pop .dw-heart { right: -4px; top: -10px; }
+/* v1.52 しまった査読の棚と、10秒の「元に戻す」 */
+.rv-shelf { margin-top: .8em; font-size: .92em; }
+.rv-shelf summary { color: var(--green-d, #4c5e44); cursor: pointer; }
+.rv-shelf ul { list-style: none; padding: 0; margin: .4em 0 0; }
+.rv-shelf li { display: flex; gap: .5em; align-items: center; padding: .45em 0; border-top: 1px solid var(--hair, #e3dccd); }
+.rv-shelf li span { flex: 1; } .rv-shelf li small { display: block; color: #6f675c; font-size: .82em; }
+.rv-shelf li.soon small { color: #9c5718; }
+.rv-shelf-warn { margin: .6em 0 0; padding: .5em .8em; border-radius: 10px; background: #fbefe2; color: #7a4a1c; font-size: .9em; }
+.undo-toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translate(-50%, 30px); opacity: 0; transition: transform .3s ease, opacity .3s ease;
+  display: flex; align-items: center; gap: .8em; max-width: min(92vw, 520px); padding: .7em .7em .7em 1em; border-radius: 14px; background: #3c3a36; color: #f6f1e7; box-shadow: 0 8px 24px rgba(0,0,0,.18); overflow: hidden; font-size: .92rem; }
+.undo-toast.show { transform: translate(-50%, 0); opacity: 1; }
+.undo-toast button { flex: none; background: #F6F1E7; color: #3c3a36; border: 0; border-radius: 99px; padding: .45em 1em; font-weight: 600; min-height: 40px; }
+.undo-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #E08A3C; transform-origin: left; animation: undoBar 10s linear forwards; }
+@keyframes undoBar { to { transform: scaleX(0); } }
+@media (max-width: 820px) { .undo-toast { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px); } }
+html[data-fx=off] .undo-toast { transition: none; } @media (prefers-reduced-motion: reduce) { .undo-toast { transition: none; } }
+.undo-toast { width: min(92vw, 480px); box-sizing: border-box; } .undo-toast span { flex: 1; line-height: 1.5; }
+/* v1.52 オープニングの場面：核は同じ、空気が変わる */
+.opening.sc-morning { background: linear-gradient(180deg, #FBF3E4 0%, var(--kinari) 60%); }
+.opening.sc-night { background: radial-gradient(circle at 50% 40%, #EFE6D4 0%, #E3D9C6 70%); }
+.opening.sc-night .glow { box-shadow: 0 0 26px 12px rgba(224, 138, 60, .45); }
+.opening.sc-back .dogs { animation: opHop .42s ease-in-out .5s 4 alternate both; transform-origin: 50% 100%; }
+.opening.sc-done .glow { box-shadow: 0 0 22px 10px rgba(224, 138, 60, .5); }
+.opening.sc-done .stage::after { content: ''; position: absolute; inset: -12% -8% auto; height: 60%; background: radial-gradient(circle, rgba(224,138,60,.16), transparent 65%); animation: light 1.4s ease-out .4s both; pointer-events: none; }
+.opening[class*=" ss-"] .tagline, .opening[class*=" sc-"] .tagline { font-size: .98rem; color: var(--ink, #2E2B28); }
+@keyframes opHop { from { transform: translateY(0) scaleY(1); } to { transform: translateY(-6px) scaleY(1.01); } }
+.opening .fall { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.opening .fall i { position: absolute; top: -20px; width: 9px; height: 7px; border-radius: 60% 0 60% 0; opacity: .8; animation: opFall linear infinite; }
+.opening.ss-sakura .fall i { background: #EBCFC6; }
+.opening.ss-leaf .fall i { background: #D99A5B; } .opening.ss-leaf .fall i:nth-child(3n) { background: #9AA67F; }
+.opening.ss-snow .fall i { width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(167,174,161,.35); }
+@keyframes opFall { 0% { transform: translate(0, 0) rotate(0); } 50% { transform: translate(18px, 52vh) rotate(160deg); } 100% { transform: translate(-6px, 105vh) rotate(320deg); } }
+html[data-fx=off] .opening .fall, html[data-fx=quiet] .opening .fall { display: none; }
+html[data-fx=off] .opening.sc-back .dogs { animation: none; }
+@media (prefers-reduced-motion: reduce) { .opening .fall { display: none; } .opening.sc-back .dogs { animation: none; } }
+/* 稿の段階の札（.stage）の見た目が、オープニングの舞台に移っていたのを戻す */
+.opening .stage { justify-self: center; background: none; border-radius: 0; padding: 0; font-size: inherit; color: inherit; }
+.pr-form .sheet-btns { flex-wrap: wrap; } .pr-form .sheet-btns button[type=submit] { flex-basis: 100%; order: -1; }
+.drive-how { margin-top: .6em; font-size: .9em; } .drive-how summary { color: var(--green-d, #4c5e44); cursor: pointer; } .drive-how ol { padding-left: 1.3em; margin: .4em 0; } .drive-how li { margin: .3em 0; line-height: 1.6; } .drive-how small { color: #6f675c; }

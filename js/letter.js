@@ -3,6 +3,7 @@
 // ・リンクが入っていないあいだは何も流さない。例外は、作り手のPCの中（localhost）でのテストだけ：media-local/ の動画を流す
 //   （media-local/ は .gitignore で保存・公開の対象から外してある）。
 // ・どちらの動画も、外へ何かを送ることはない（ドライブの動画は、ドライブのプレビューをそのまま表示するだけ）。
+import { sheetAlert } from './sheet.js';
 import * as db from './store.js';
 import { flyIn, fx } from './owl.js';
 
@@ -26,7 +27,7 @@ export async function letterInfo() {
 
 export async function openLetter() {
   const i = await letterInfo();
-  if (!i.id && !i.local) { alert('手紙のリンクがまだ入っていません。「設定 → ビデオレター」から入れられます。'); return false; }
+  if (!i.id && !i.local) { sheetAlert('手紙のリンクがまだ入っていません。「設定 → ビデオレター」から入れられます。'); return false; }
   document.querySelectorAll('dialog.letter').forEach(x => x.remove());
   const d = document.createElement('dialog');
   d.className = 'letter';

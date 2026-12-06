@@ -16,6 +16,7 @@ export const LINKS = {
 };
 const linkRow = (q, keys) => keys.map(k => { const [n, u] = LINKS[k](q); return `<a href="${u}" target="_blank" rel="noopener">${n}</a>`; }).join('');
 
+import { sheetConfirm, sheetAlert } from './sheet.js';
 import { isRefHead, hanDigits } from './check.js';
 import { findRef, findNum, putRef, putNum, loadBook } from './checkbook.js';
 const REF_HEAD = { test: isRefHead };
@@ -207,6 +208,21 @@ function refDetail(v) {
 }
 
 // 論文の部屋の「調べ物」に出す。opts：guard（名前の見張り）、ciniiId、save(p)（確かめた結果を論文に保存）、toAsk(文)（カルテの「学生への問い」に写す）
+const isJaRef = r => /[ぁ-んァ-ン一-鿿]/.test(r);
+// 英語の文献の題名を、日本語にざっくり訳す（文献の行だけを送る。名前の鍵を通したもの。本文は送らない）
+export async function translateRefs(p, list, { silent = false, capYen = 0 } = {}) {
+  const { ask } = await import('./ai.js');
+  const { getKV } = await import('./store.js');
+  const book = await getKV('nameBook', { entries: [] });
+  const user = list.map((r, i) => `${i + 1}. ${r}`).join('\n');
+  const jobs = [{ customId: 'refja-' + (p.id || 'x'), system: 'あなたは学術文献の題名を日本語に訳す係です。渡された英語の文献の行それぞれについて、論文や本の「題名」だけを、自然な日本語に訳してください。著者名・誌名・年は訳さず、書き足しもしないでください。答えは、渡した番号と同じ番号で「1. 訳」の形の行だけにしてください。わからない語は無理に訳さず、英語のまま残してください。', user }];
+  const r = await ask(jobs, { title: '英語の文献の題名を日本語に', maxTokens: Math.min(4000, 120 + list.length * 90), book, silent, silentCapYen: capYen });
+  if (!r || r.skipped || !r.results?.length) return r?.skipped ? { skipped: r.why } : null;
+  const text = r.results[0].text || '';
+  const got = {}; for (const line of text.split(/\n/)) { const m = line.match(/^\s*(\d+)[.．)）]\s*(.+)$/); if (m && list[+m[1] - 1]) got[list[+m[1] - 1]] = m[2].trim(); }
+  p.refJa = { ...(p.refJa || {}), ...got };
+  return { n: Object.keys(got).length };
+}
 export function renderFactPane(el, p, show, opts = {}) {
   const refs = extractRefs(p.chapters);
   const noYear = refsNoYear(p.chapters);
@@ -229,11 +245,11 @@ export function renderFactPane(el, p, show, opts = {}) {
   el.innerHTML = `
     <p class="fc-top" role="status">${topLine()}</p>${opts.book ? `<p class="small fc-booklink"><a href="#room/checkbook">📒 確かめ帳をひらく</a> <span class="note">（確かめた結果は、ほかの論文や次の稿でも使えます）</span></p>` : ''}
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
-      ${refs.length ? `<div class="row"><button type="button" class="primary small" id="fc-run">${refs.some(r => !chk[r] || chk[r].why) ? (refs.some(r => chk[r] && !chk[r].why) ? '残りを確かめる' : '文献をまとめて確かめる') : 'もう一度ぜんぶ確かめる'}</button></div>
+      ${refs.length ? `${opts.save && refs.some(r => !isJaRef(r) && !p.refJa?.[r]) ? `<div class="card fc-ja-bar"><div class="row"><button type="button" class="small" id="fc-ja-all">英語の題名を日本語に（${refs.filter(r => !isJaRef(r) && !p.refJa?.[r]).length}件）</button></div><p class="note">次の画面で「Claudeで聞く（0円）」か「APIで聞く（有料）」を選べます。APIのときは、送る前に金額をお見せします。訳は「AIの訳・目安」として、英語の下に並べます。</p>${opts.apiKey ? `<label class="row note"><input type="checkbox" id="fc-ja-auto" ${opts.autoJa ? 'checked' : ''}> 次から、論文をひらいたらAPIで自動で訳す（1回 多くて${opts.autoJaCap}円まで。今月の上限の中で。こえるときは訳しません）</label>` : ''}</div>` : ''}<div class="row"><button type="button" class="primary small" id="fc-run">${refs.some(r => !chk[r] || chk[r].why) ? (refs.some(r => chk[r] && !chk[r].why) ? '残りを確かめる' : '文献をまとめて確かめる') : 'もう一度ぜんぶ確かめる'}</button></div>
       <p class="note">文献の行だけを、公開の論文データベース（Crossref${opts.ciniiId ? '。見つからない日本語の文献は、題名だけを CiNii にも' : ''}）に送って照らします。AIではなく0円で、本文は送りません。</p>
       <details class="fc-more"><summary class="note">くわしく（印の意味）</summary><p class="note">「確認できた」は、題名・1人目の著者・年がデータベースと合ったという意味で、巻号やページは目で確かめてください。「未確認」は「存在しない」という意味ではありません。日本語の文献、本・報告書・ウェブ資料は、データベースに載っていないことが多いです。「つながらず」は、通信がうまくいかなかっただけです。${opts.ciniiId ? '' : '「設定」に CiNii の登録ID（無料）を入れると、国内の論文データベースにも自動で照らせます。'}</p></details>
       ${noYear.length ? `<p class="note">年が読めない行が${noYear.length}件あり、下の一覧に入っていません（未確認）：${noYear.slice(0, 3).map(x => esc(show(x)).slice(0, 30) + '…').join('／')}</p>` : ''}
-      <ol class="fc-refs">${refs.map((r, i) => { const m = refMark(chk[r]); return `<li data-i="${i}"><span class="fc-st ${m.cls}" title="${esc(m.tip)}">${m.text}</span> ${esc(show(r))}<div class="fc-res">${refDetail(chk[r])}${chk[r] && !chk[r].why && chk[r].status === 'unk' ? nextStep(r) : ''}</div><div class="fc-links">${opts.guard && opts.guard(r).length ? '<small class="note">名前らしい言葉が入っているので、調べ先のリンクは出していません。</small>' : linkRow(refQuery(r), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div><div class="fc-selfbox">${selfBtn(r, i)}</div></li>`; }).join('')}</ol>
+      <ol class="fc-refs">${refs.map((r, i) => { const m = refMark(chk[r]); return `<li data-i="${i}"><span class="fc-st ${m.cls}" title="${esc(m.tip)}">${m.text}</span> ${esc(show(r))}${!isJaRef(r) ? (p.refJa?.[r] ? `<div class="fc-ja"><span class="fc-st ai" title="AIが訳した目安です。正しい訳かどうかは、もとの英語で確かめてください">AIの訳・目安</span> ${esc(show(p.refJa[r]))}</div>` : opts.save ? `<div class="fc-ja"><button type="button" class="ghost small fc-ja-one" data-i="${i}">日本語でざっくり</button></div>` : '') : ''}<div class="fc-res">${refDetail(chk[r])}${chk[r] && !chk[r].why && chk[r].status === 'unk' ? nextStep(r) : ''}</div><div class="fc-links">${opts.guard && opts.guard(r).length ? '<small class="note">名前らしい言葉が入っているので、調べ先のリンクは出していません。</small>' : linkRow(refQuery(r), ['cinii', 'jstage', 'scholar', 'pubmed'])}</div><div class="fc-selfbox">${selfBtn(r, i)}</div></li>`; }).join('')}</ol>
       <p class="note">リンクを押すと、文献の題名らしい部分が、その検索サイトに送られます。</p>`
       : '<p class="note">「引用文献」「参考文献」の見出しが見つかりませんでした。</p>'}
     </details>
@@ -274,6 +290,15 @@ export function renderFactPane(el, p, show, opts = {}) {
       rerender();
     };
   };
+  const jaGo = async (list, btn) => {
+    if (btn) btn.disabled = true;
+    try { const r = await translateRefs(p, list); if (r?.n) { await opts.save(p); import('./owl.js').then(o => o.flyIn(`${r.n}件の題名を、日本語にしました（AIの訳・目安）`)); rerender(); } else if (r !== null) import('./owl.js').then(o => o.flyIn('訳を受け取れませんでした。答えが「1. 訳」の形になっているか、見てください')); }
+    catch (e) { import('./sheet.js').then(m => m.sheetAlert('訳でつまずきました：' + e.message)); }
+    if (btn?.isConnected) btn.disabled = false;
+  };
+  el.querySelectorAll('.fc-ja-one').forEach(b => b.onclick = () => jaGo([refs[+b.dataset.i]], b));
+  el.querySelector('#fc-ja-all')?.addEventListener('click', e => jaGo(refs.filter(r => !isJaRef(r) && !p.refJa?.[r]), e.currentTarget));
+  el.querySelector('#fc-ja-auto')?.addEventListener('change', e => opts.setAutoJa?.(e.target.checked));
   el.querySelectorAll('.fc-self').forEach(b => b.onclick = () => { const i = +b.dataset.i; openForm(b, 'ref', i, chk[refs[i]]?.how === 'self' ? { ...chk[refs[i]], note: show(chk[refs[i]].note || '') } : {}); });
   el.querySelectorAll('.fc-numsrc').forEach(b => b.onclick = () => { const i = +b.dataset.n; const nb = findNum(opts.book, nums[i].text); openForm(b, 'num', i, nb ? { ...nb, note: show(nb.note || '') } : {}); });
   el.querySelectorAll('.fc-mine').forEach(b => b.onclick = async () => { (p.numSkip ||= []).push(nums[+b.dataset.n].text); await opts.save(p); const open = [...el.querySelectorAll('details.fc')].map(d => d.open); renderFactPane(el, p, show, opts); el.querySelectorAll('details.fc').forEach((d, i) => d.open = open[i]); });
@@ -294,7 +319,7 @@ export function renderFactPane(el, p, show, opts = {}) {
   if (run) run.onclick = async () => {
     const redoAll = !refs.some(r => !chk[r] || chk[r].why);
     const todo = refs.map((r, i) => [i, r]).filter(([, r]) => redoAll || !chk[r] || chk[r].why);
-    if (!confirm(`文献リストの${todo.length}行を、公開の論文データベース（Crossref${opts.ciniiId ? '。見つからない日本語の文献は、題名だけを CiNii にも' : ''}）に送って照らします。\n送るのは文献の行だけです（名前の鍵を通したもの）。本文は送りません。AIは使いません。0円です。\n\nよろしいですか？`)) return;
+    if (!await sheetConfirm(`文献リストの${todo.length}行を、公開の論文データベース（Crossref${opts.ciniiId ? '。見つからない日本語の文献は、題名だけを CiNii にも' : ''}）に送って照らします。\n送るのは文献の行だけです（名前の鍵を通したもの）。本文は送りません。AIは使いません。0円です。\n\nよろしいですか？`)) return;
     run.disabled = true; run.textContent = '確かめています…';
     let fail = 0, stopped = false;
     for (const [i, r] of todo) {

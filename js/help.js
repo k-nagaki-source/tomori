@@ -1,4 +1,5 @@
 // ヘルプ：使い方・練習セット・試すことリスト・気づいたことメモ（すべて端末の中だけ）
+import { sheetConfirm, sheetAlert } from './sheet.js';
 import * as db from './store.js';
 import { owlSVG, cheer } from './owl.js';
 import { loadPractice, removePractice, practiceLoaded, PLANTED, PRACTICE_FILES } from './practice.js';
@@ -123,9 +124,9 @@ export async function renderHelp(view) {
   const $ = s => view.querySelector(s);
   import('./letter.js').then(async L => { const i = await L.letterInfo(); if (!i.id && !i.local) return; $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
-  $('#pr-remove').onclick = async () => { if (!confirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };
+  $('#pr-remove').onclick = async () => { if (!await sheetConfirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };
   $('#pr2-load').onclick = async () => { await loadPractice2(); location.hash = '#desk'; };
-  $('#pr2-remove').onclick = async () => { if (!confirm('練習セット2で足した論文・カルテ・査読のメモを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice2(); renderHelp(view); };
+  $('#pr2-remove').onclick = async () => { if (!await sheetConfirm('練習セット2で足した論文・カルテ・査読のメモを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice2(); renderHelp(view); };
   $('#pr2-files').onclick = () => PRACTICE2_FILES.forEach(([name, text], i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, i * 600));
   $('#pr-files').onclick = () => PRACTICE_FILES.forEach(([name, text], i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, i * 600));
   view.querySelectorAll('[data-try]').forEach(c => c.onchange = async () => {

@@ -38,18 +38,24 @@ export function askAndPrint({ title = '印刷・PDFにする', opts = [], make, 
   const html = `<form class="pr-form">
     <fieldset><legend>入れるもの</legend>${opts.map(o => `<label class="row"><input type="checkbox" name="pick" value="${esc(o.k)}" ${o.on ? 'checked' : ''}> ${esc(o.label)}</label>`).join('')}</fieldset>
     <fieldset><legend>学生の名前</legend><label class="row"><input type="radio" name="nm" value="alias" checked> 仮名のまま（おすすめ。紙が人の目にふれても安心）</label><label class="row"><input type="radio" name="nm" value="real"> 学生本人の名前を出す</label><p class="note">${esc(nameNote)}</p></fieldset>
-    <p class="note">どのページの下にも「先生用・取り扱い注意」と入ります。印刷の画面で「PDFに保存」を選ぶとPDFになります。</p>
-    <div class="sheet-btns"><button type="button" class="ghost" data-x>やめる</button><button type="submit" class="primary">印刷の画面をひらく</button></div></form>`;
+    <p class="note">どのページの下にも「先生用・取り扱い注意」と入ります。印刷の画面で「PDFに保存」を選ぶとPDFになります。Wordで保存すると、あとから書き足せます（端末の中で作るだけで、どこにも送りません）。</p>
+    <div class="sheet-btns"><button type="button" class="ghost" data-x>やめる</button><button type="button" data-word>📄 Word（.docx）で保存</button><button type="submit" class="primary">印刷の画面をひらく</button></div></form>`;
   const s = openSheet({ title, html, label: title });
   const fm = s.body.querySelector('form');
   s.body.querySelector('[data-x]').onclick = s.close;
+  const build = () => make({ picks: new Set([...fm.querySelectorAll('[name=pick]:checked')].map(x => x.value)), realName: fm.querySelector('[name=nm]:checked').value === 'real' });
   fm.onsubmit = async e => {
     e.preventDefault();
-    const picks = new Set([...fm.querySelectorAll('[name=pick]:checked')].map(x => x.value));
-    const realName = fm.querySelector('[name=nm]:checked').value === 'real';
-    const doc = await make({ picks, realName });
+    const doc = await build();
     s.close();
     setTimeout(() => printPages(doc), 250);
+  };
+  s.body.querySelector('[data-word]').onclick = async () => {
+    const doc = await build();
+    const { saveDocx } = await import('./docx.js');
+    const name = saveDocx(doc);
+    s.close();
+    import('./owl.js').then(o => o.flyIn(`「${name}」を保存しました（ダウンロードの中にあります）`));
   };
   return s;
 }

@@ -2,10 +2,11 @@
 import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD } from './config.js';
 import * as db from './store.js';
 import { owlSVG, setMood, flyIn, peekDogs, reward, playOpening, carry, cheer, glow } from './owl.js';
+import { walkBy, happyPop, maybeWander } from './dogs.js';
 import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, protectAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
-import { splitChapters, mechanicalCheck, commentSystem, commentUser, secondSystem, secondUser, paperContext, overallSystem, overallUser, STAGES, isRefHead, VIEW_PRESETS, STRENGTHS, panelSystem, panelUser } from './check.js';
+import { fixGuide, diffMark, splitChapters, mechanicalCheck, commentSystem, commentUser, secondSystem, secondUser, paperContext, overallSystem, overallUser, STAGES, isRefHead, VIEW_PRESETS, STRENGTHS, panelSystem, panelUser } from './check.js';
 import { readPaperFile } from './fileread.js';
 import { voiceStatus, installVoice, listen, speak, stopSpeak, initVoice, jaVoices, pickVoice, voicePref, voiceScore } from './voice.js';
 import { renderRooms, renderRoom, markTerms, photoTool, maybeAutoHint } from './rooms.js';
@@ -19,6 +20,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const view = $('#view');
 const STATUS = { reading: '下書き待ち', drafted: '下書きあり', finishing: '仕上げ待ち', done: '済' };
 const LANES = ['reading', 'drafted', 'finishing', 'done'];
+const AUTO_JA_CAP = 10; // 英語の題名の自動の訳：1回あたり、多くてこの円まで（こえるときは訳さない）
 // 状態を色の線ではなく、芽・葉・つぼみ・花の一筆の絵で（色だけに頼らない）
 const ST_ICON = {
   reading: '<path d="M12 21v-8"/><path d="M12 13c-.5-3-3-4.5-6-4.5.2 3 2.6 4.8 6 4.5z"/><path d="M12 15c.4-2.6 2.6-4 5.2-3.8-.3 2.6-2.4 4-5.2 3.8z"/>',
@@ -130,6 +132,8 @@ async function renderDesk() {
   // 締め切りのお知らせ（査読の部屋の一覧から。3日前から・当日・すぎたもの）
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const dues = (await db.getKV('reviewList', [])).filter(r => !r.done && r.due).map(r => ({ ...r, d: Math.round((new Date(r.due + 'T00:00') - today0) / 864e5) })).filter(r => r.d <= 3).sort((a, b) => a.d - b.d);
+  // しまった査読が、3日以内に消えるときも知らせる（v1.52）
+  const shelfSoon = (await db.getKV('reviewShelf', [])).map(x => ({ t: x.row.title, d: 30 - Math.floor((Date.now() - new Date(x.at)) / 864e5) })).filter(x => x.d > 0 && x.d <= 3);
   // スマホで、練習ではない論文があるのに、外へ控えを出して14日以上（または一度も）たっていれば、そっと知らせる
   let outRemind = '';
   if (matchMedia('(pointer: coarse)').matches && papers.some(p => !p.practice0 && !p.practice2)) {
@@ -153,7 +157,7 @@ async function renderDesk() {
   { const today = new Date().toLocaleDateString('ja-JP'), seen = await db.getKV('rewardSeen', {}), hr = new Date().getHours();
     const allDone = front.length > 0 && front.every(p => p.status === 'done');
     const kind = allDone && seen.done !== today ? 'done' : (hr >= 22 || hr < 4) && seen.night !== today ? 'night' : '';
-    if (kind) { seen[kind] = today; await db.setKV('rewardSeen', seen); setTimeout(() => reward(kind === 'done' ? 'ぜんぶ済になりました。今日はゆっくり休んでください' : '夜おそくまで、おつかれさまです。続きは、また明日でも大丈夫です'), 1200); } }
+    if (kind) { seen[kind] = today; await db.setKV('rewardSeen', seen); setTimeout(() => kind === 'done' ? reward('ぜんぶ済になりました。今日はゆっくり休んでください') : peekDogs('夜おそくまで、おつかれさまです。続きは、また明日でも大丈夫です'), 1200); /* 夜は、横切らずに隣に座るだけ */ } }
   view.innerHTML = `
   <div class="desk-top${hero ? ' has-hero' : ''}">
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
@@ -166,6 +170,7 @@ async function renderDesk() {
   </div>
   ${outRemind ? `<div class="card keep-card" role="status"><b>控えを外にも置いておきませんか</b><p class="note">${outRemind}</p><div class="row"><button type="button" class="primary" data-act="share-backup">いま控えを送る</button><button type="button" class="ghost" data-go="#backup">控えのページへ</button></div></div>` : ''}
   ${dues.length ? `<div class="card due-bell" role="status"><b>🔔 締め切りが近い査読</b><ul>${dues.map(r => `<li class="${r.d <= 0 ? 'late' : ''}">${esc(r.title)}　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>`).join('')}</ul><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
+  ${shelfSoon.length ? `<div class="card due-bell" role="status"><b>🗂 しまった査読が、もうすぐ消えます</b><ul>${shelfSoon.map(x => `<li>${esc(x.t)}　<span>あと${x.d}日</span></li>`).join('')}</ul><p class="note">残したいときは、査読の部屋の「しまった査読」で「戻す」を押してください。</p><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
   ${papers.length ? '' : `<div class="card first-try"><b>🎒 はじめての方へ</b><p>練習用の論文（作りものの修士論文・卒業論文と、査読のメモ）を入れて、すぐに試せます。あとで「？ ヘルプ」から片づけられます。</p><div class="row"><button type="button" class="primary" id="desk-pr2">練習用の論文を入れて試す</button></div></div>`}
   <section class="desk ${papers.length ? 'has-papers' : ''}">
     <${papers.length ? 'details' : 'div'} class="card input-card" id="input-card">
@@ -176,7 +181,12 @@ async function renderDesk() {
         <button class="tab" data-t="photo">写真</button>
         <button class="tab" data-t="voice">声</button>
       </div>
-      <div class="tabpane" data-p="file"><input type="file" id="in-file" accept=".docx,.txt,.md"><p class="note">Word(.docx)・テキストに対応。中身は端末の中で文字にします。</p></div>
+      <div class="tabpane" data-p="file"><input type="file" id="in-file" accept=".docx,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"><p class="note">Word(.docx)・テキストに対応。中身は端末の中で文字にします（どこにも送りません）。</p>
+        <details class="drive-how"><summary>Googleドライブにある論文を選ぶには</summary>
+          <ol><li><b>iPhone・iPad</b>：上の「ファイルを選択」→「ブラウズ」→「Google ドライブ」→ 論文を選ぶ。<small>（Googleドライブのアプリが入っていて、「ファイル」アプリの場所に出しておく必要があります）</small></li>
+          <li><b>Android</b>：「ファイルを選択」→ 左上の ≡ →「ドライブ」→ 論文を選ぶ。</li>
+          <li><b>パソコン</b>：ドライブで論文を右クリック →「ダウンロード」→ 上の「ファイルを選択」で選ぶ。</li></ol>
+          <p class="note">学生から「Googleドキュメント」で届いたときは、ドキュメントを開いて「ファイル → ダウンロード → Microsoft Word（.docx）」にしてから選んでください。スマホの画面の出かたは機種で少しちがいます（実機では、まだ確かめていません）。</p></details></div>
       <div class="tabpane" data-p="paste" hidden><textarea id="in-paste" rows="6" placeholder="論文の本文をここに貼り付け"></textarea></div>
       <div class="tabpane" data-p="photo" hidden id="photo-box"></div>
       <div class="tabpane" data-p="voice" hidden>
@@ -456,7 +466,9 @@ async function renderPaper(id) {
         </div>
       </div>
       <div class="tabpane" data-p="mc" hidden>
-        ${p.mech.length ? `<ul class="mech">${p.mech.map(m => `<li><span class="tag">${esc(m.kind)}</span>${m.line ? `${m.line}行目：` : ''}${esc(m.hint)}${m.snippet ? `<br><small>${esc(show(b, m.snippet))}</small>` : ''}</li>`).join('')}</ul>` : '<p class="note">機械チェックで気になるところはありませんでした。</p>'}
+        ${p.mech.length ? `<div class="card mech-top"><p class="note">Tomoriは文を直しません。学生が自分で直せるよう、項目ごとに「直し方の見本」を添えています（表記だけは「いま→直すと」の例つき）。</p><div class="row end"><button type="button" class="ghost small" id="mech-print">🖨 表記の直しリスト（印刷・PDF）</button></div></div>
+        <ul class="mech">${p.mech.map(m => { const g = fixGuide(m); const now = show(b, g.now), aft = g.after ? show(b, g.after) : ''; const [dn, da] = aft ? diffMark(now, aft, esc) : [esc(now), ''];
+          return `<li><span class="tag">${esc(m.kind)}</span>${m.line ? `${m.line}行目：` : ''}${esc(m.hint)}${m.snippet && !g.how ? `<br><small>${esc(show(b, m.snippet))}</small>` : ''}${g.how ? `<details class="fix"><summary>直し方の見本</summary>${now ? `<div class="fix-ex"><span class="fix-l">いま</span><span class="fix-t">${dn}</span></div>` : ''}${aft ? `<div class="fix-ex after"><span class="fix-l">直すと</span><span class="fix-t">${da}</span></div>` : ''}<p class="fix-how">${esc(g.how)}</p></details>` : ''}</li>`; }).join('')}</ul>` : '<p class="note">機械チェックで気になるところはありませんでした。</p>'}
       </div>
       <div class="tabpane" data-p="kt" hidden>
         <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'by-teacher' : 'by-ai'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : AI_WHO)}</b>${esc(show(b, k.what))}${k.good ? `<div class="next good">よかった点：${esc(show(b, k.good))}</div>` : ''}${k.ask ? `<div class="next">学生への問い：${esc(show(b, k.ask))}</div>` : ''}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.grew ? `<div class="next grew">できるようになったこと：${esc(show(b, k.grew))}</div>` : ''}${k.share ? '<span class="share">面談メモ</span>' : ''}</li>`).join('')}</ol>
@@ -607,6 +619,7 @@ async function renderPaper(id) {
     await karte(id, 'teacher', mk('what'), { next: mk('next'), good: mk('good'), ask: mk('ask'), grew: mk('grew'), share: !!f.get('share'), ...(asIs.length ? { aiAsIs: asIs } : {}) });
     await db.setKV('kformDraft-' + id, null);
     kSheet?.close(); kSheet = null;
+    setTimeout(() => val('grew') ? walkBy({ message: 'できるようになったことが、ひとつ増えました', force: true }) : happyPop(), 500); // いちばん喜ぶのは、先生が学生の「できた」を見つけたとき
     if (!val('ask')) setTimeout(() => flyIn('問いを1つ添えておくと、面談で「待つ」ことができます'), 400); // 止めずに、一声だけ
     renderPaper(id).then(() => { view.querySelector('[data-t=kt]').click(); const li = view.querySelector('.karte li:last-child'); li?.scrollIntoView({ block: 'nearest' }); glow(li); });
   };
@@ -632,6 +645,24 @@ async function renderPaper(id) {
           ] };
       } });
   };
+  // 表記の直しリスト：面談で学生と一緒に見るための、先生用の紙（Tomoriは直さない。見本と直し方だけ）
+  $('#mech-print') && ($('#mech-print').onclick = async () => {
+    const { askAndPrint } = await import('./print.js');
+    const me = b.entries.filter(e => e.alias === p.alias);
+    askAndPrint({ title: '表記の直しリストを印刷・PDFに', opts: [
+      { k: 'note', label: '表記（句読点・数字・括弧など）', on: true },
+      { k: 'style', label: '文体・一文の長さ', on: true },
+      { k: 'cite', label: '引用と文献リストの照らし合わせ', on: true }],
+      make: async ({ picks, realName }) => {
+        const nm = t => realName ? unmask(t || '', { entries: me }) : (t || '');
+        const grp = m => m.kind === '引用' ? 'cite' : (m.kind === '文体' || m.kind === '読みやすさ') ? 'style' : 'note';
+        const rows = g => p.mech.filter(m => grp(m) === g).map(m => { const f = fixGuide(m);
+          return [`${m.line ? m.line + '行目' : '全体'}\n${m.kind}`, [m.hint, f.now && 'いま：' + nm(f.now), f.after && '直すと：' + nm(f.after), f.how && '直し方：' + f.how, '□ 直した'].filter(Boolean).join('\n')]; });
+        const B = (k, h) => picks.has(k) && { h, rows: rows(k).length ? rows(k) : [['', 'ありません']] };
+        return { title: `表記の直しリスト：${nm(p.alias)}`, sub: `${nm(p.title || '論文')}・機械が拾ったものなので、まちがいでないものも混ざります`,
+          blocks: [B('note', '表記'), B('style', '文体・一文の長さ'), B('cite', '引用と文献リスト')] };
+      } });
+  });
   const openMemo = async () => {
     const all = (await db.karteOf(id)).filter(k => k.share && isTeacher(k) && !/^状態を「/.test(k.what));
     const since = p.lastStudentVer || '';
@@ -683,8 +714,10 @@ async function renderPaper(id) {
   };
   $('#student-ver').onclick = openMemo; view.querySelectorAll('[data-memo]').forEach(x => x.onclick = openMemo);
   markTerms($('.paper-text'));
-  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b), mask: t => mask(t, b), book: await (await import('./checkbook.js')).loadBook(), ciniiId: await db.getKV('ciniiAppId', ''), save: x => db.put('papers', x),
+  renderFactPane($('#fact'), p, t => show(b, t), { guard: t => guard(t, b), mask: t => mask(t, b), book: await (await import('./checkbook.js')).loadBook(), ciniiId: await db.getKV('ciniiAppId', ''), save: x => db.put('papers', x), apiKey: !!(await aiSettings()).apiKey, autoJa: await db.getKV('autoRefJa', false), autoJaCap: AUTO_JA_CAP, setAutoJa: v => db.setKV('autoRefJa', v),
     toAsk: text => { const t = $('#kform [name=ask]'); t.value = (t.value.trim() ? t.value.replace(/\s+$/, '') + '\n' : '') + text; t.dispatchEvent(new Event('input', { bubbles: true })); view.querySelector('[data-t=kt]').click(); t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.focus(); flyIn('カルテの「学生への問い」に入れました。先生の言葉に直してどうぞ'); } });
+  // 先生が「自動で訳す」を選んだときだけ：まだ訳のない英語の題名を、APIで裏で訳す（1回 多くて AUTO_JA_CAP 円・今月の上限の中。こえるときは訳さない）
+  if (await db.getKV('autoRefJa', false) && (await aiSettings()).apiKey) { const fc = await import('./factcheck.js'); const en = fc.extractRefs(p.chapters).filter(r => !/[ぁ-んァ-ン一-鿿]/.test(r) && !p.refJa?.[r]); if (en.length) fc.translateRefs(p, en, { silent: true, capYen: AUTO_JA_CAP }).then(async r => { if (r?.n) { await db.put('papers', p); if (location.hash === '#paper/' + id) flyIn(`英語の題名を${r.n}件、日本語にしました（AIの訳・目安）`); } }).catch(() => {}); }
   $('#radio3').onclick = () => {
     const b2 = $('#radio3');
     if (b2.dataset.on) { stopSpeak(); b2.innerHTML = '▶ <span>ラジオ</span>'; delete b2.dataset.on; return; }
@@ -876,7 +909,7 @@ async function shareBackup() {
 
 // 外へ書き出す控え（ドライブへ送る・フォルダへ書き出す）には、名前の鍵帳（本名の対応表）と、査読の部屋のもの（メモ・印・締め切り・自分の言い回し）を入れない。
 // 査読の部屋の「インターネットにも送りません」を守るため。端末の中の毎日の控えには入っている。
-const EXPORT_SKIP = ['nameBook', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId']; // 「この端末の中だけ」と書いたものも外へ出さない
+const EXPORT_SKIP = ['nameBook', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewStash', 'reviewShelf', 'reviewCur', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId']; // 「この端末の中だけ」と書いたものも外へ出さない
 async function exportable() {
   const d = await db.dumpAll();
   d.kv = d.kv.filter(r => !EXPORT_SKIP.includes(r.id) && !String(r.id).startsWith('review')); // 査読の部屋の置き場（review で始まるもの）は、名前を足し忘れても外へ出ないように、頭の文字で止める
@@ -1078,6 +1111,22 @@ async function swap(fn) {
   return t.updateCallbackDone;
 }
 // 場面ごとのトモリの顔（上の帯の小さなトモリ）。夜おそくは、机でねむそうに
+// オープニングの場面を選ぶ（v1.52）。順番：済のあと → 久しぶり → 朝・夜。季節の舞うものは、それと重ねる。たまに、トモリの顔だけ変わる。
+async function openingScene() {
+  const now = new Date(), hr = now.getHours(), m = now.getMonth() + 1, d = now.getDate();
+  const last = await db.getKV('lastOpenAt', ''), away = last ? (now - new Date(last)) / 864e5 : 0;
+  const papers = await db.all('papers').catch(() => []);
+  const doneRecent = papers.some(p => p.status === 'done' && p.updatedAt && now - new Date(p.updatedAt) < 2 * 864e5 && (!last || new Date(p.updatedAt) > new Date(last) - 864e5));
+  const season = (m === 3 && d >= 20) || (m === 4 && d <= 15) ? 'sakura' : m === 11 ? 'leaf' : m === 12 || m <= 2 ? 'snow' : '';
+  const sc = { season };
+  if (doneRecent) Object.assign(sc, { key: 'done', line: '「済」のあとの日。ほんとうに、おつかれさまでした', face: 'smile' });
+  else if (away >= 3) Object.assign(sc, { key: 'back', line: `${Math.floor(away)}日ぶりですね。おかえりなさい`, face: 'smile' });
+  else if (hr >= 22 || hr < 5) Object.assign(sc, { key: 'night', line: '夜おそくまで、おつかれさまです', face: 'sleepy' });
+  else if (hr >= 5 && hr < 10) Object.assign(sc, { key: 'morning', line: 'おはようございます。今日も、足元から' });
+  else if (m === 1) sc.line = 'しめきりの季節。あと少し、いっしょに';
+  if (!sc.face && Math.random() < 0.2) sc.face = Math.random() < 0.5 ? 'tilt' : 'idea';
+  return sc;
+}
 function sceneMood(h) {
   const o = $('#brand-owl .owl'); if (!o) return;
   const hr = new Date().getHours(), night = hr >= 22 || hr < 5;
@@ -1092,6 +1141,7 @@ async function route0() {
   const h = location.hash || '#desk';
   $('#back-btn').hidden = h === '#desk';
   sceneMood(h);
+  if (/^#(desk|rooms|room\/growth)?$/.test(h)) maybeWander(); // 机・学生・道具で、ときどき横切る（論文を読んでいるとき・査読のときは出ない）
   // 下のタブ（PCでは上）の「いまここ」。論文と稿くらべは机、成長ノートは学生、ほかの部屋は道具
   const tab = h.startsWith('#room/growth') ? '#room/growth' : h.startsWith('#room/') || h === '#rooms' ? '#rooms' : h === '#review' ? '#review' : /^#(desk|paper\/|compare\/)/.test(h) || h === '' ? '#desk' : '';
   document.querySelectorAll('.nav a').forEach(a => { const here = a.getAttribute('href') === tab; a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -1123,7 +1173,8 @@ async function boot() {
   { const l = await db.getKV('labels', null); if (l && l.person === '当事者') await db.setKV('labels', { ...l, person: DEFAULT_LABELS.person }); } // 前の版のはじめの呼び方「当事者」を「協力者」に（すでに付けた仮名はそのまま使える）
   const seen = await db.getKV('openedOnce', false);
   const op = await db.getKV('opening', 'short');
-  await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short');
+  await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short', seen ? await openingScene() : {}); // はじめての日は、いつもの形のまま（手紙のサプライズとぶつけない）
+  await db.setKV('lastOpenAt', new Date().toISOString());
   await db.setKV('openedOnce', true);
   await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => { console.warn('毎日の控えがとれませんでした', e); window.__TOMORI_BACKUP_FAIL = true; }); // 控えがとれなくても、アプリは開く（机の上で知らせる）
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';

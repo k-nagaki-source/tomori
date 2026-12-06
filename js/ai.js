@@ -2,6 +2,7 @@
 // 聞き方は2つ：「Claudeで聞く」（0円。伏せた依頼文をコピーして、先生が自分のClaudeに貼り、答えを貼り戻す）と
 // 「APIで聞く」（少額。アプリの中で完結）。どちらも、先に名前の見張りを通す。査読の部屋ではどちらも使えない。
 // 送る前に必ず：①査読の部屋なら止める ②本名・番号が残っていないか見張る ③金額を見せて、もう一度押してもらう
+import { sheetAlert } from './sheet.js';
 import { progressStart } from './progress.js';
 import { MODELS, DEFAULT_MODEL, BATCH_DISCOUNT, DEFAULT_YEN_PER_USD, DEFAULT_MONTHLY_CAP_YEN, API_BASE, API_VERSION } from './config.js';
 import { getKV, setKV, put, uid, all as allRows } from './store.js';
@@ -235,14 +236,14 @@ export async function ask(jobs, { title = 'AIに頼む', batch = false, maxToken
   // 先生が鍵帳で「AIに送らない」にした人の仮名が入っている文は、どの聞き方でも送らない（先生自身が判断して付ける印）
   const refused = (book?.entries || []).filter(e => e.noAI && new RegExp(e.alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Z])').test(allText));
   if (refused.length) {
-    if (!silent) alert(`送るのを止めました。\n${refused.map(e => e.real).join('、')} さんは、鍵帳で「AIに送らない」にしてあります。\nこの論文は、機械チェック（端末の中だけ）とご自分の目で読んでください。\n変えるときは「設定 → 名前の鍵帳」で。`);
+    if (!silent) sheetAlert(`送るのを止めました。\n${refused.map(e => e.real).join('、')} さんは、鍵帳で「AIに送らない」にしてあります。\nこの論文は、機械チェック（端末の中だけ）とご自分の目で読んでください。\n変えるときは「設定 → 名前の鍵帳」で。`);
     return silent ? { skipped: true, why: '「AIに送らない」にした人の文が入っているため' } : null;
   }
   // 見張り：本名・番号が1つでも残っていたら送らない
   const leaks = guard(allText, book || { entries: [] });
   if (leaks.length && silent) return { skipped: true, why: '名前らしい言葉が残っているため' };
   if (leaks.length) {
-    alert('送るのを止めました。\nまだ本名・番号が残っています：\n・' + leaks.join('\n・') + '\n\n名前の鍵帳に登録してから、もう一度お試しください。');
+    sheetAlert('送るのを止めました。\nまだ本名・番号が残っています：\n・' + leaks.join('\n・') + '\n\n名前の鍵帳に登録してから、もう一度お試しください。');
     return null;
   }
 
@@ -327,7 +328,7 @@ async function runNow0(s, jobs, maxTokens, webSearch, pg) {
     } catch (e) {
       if (inTok || outTok) await recordUsage(inTok, outTok, false, j.customId + '（途中で失敗）', searches); // 失敗しても、使ったぶんは必ず記録する
       if (!results.length) throw e;
-      alert(`${results.length}件は受け取れました。残りは途中でつまずきました：${e.message}\n受け取れたぶんだけ入れます。`);
+      sheetAlert(`${results.length}件は受け取れました。残りは途中でつまずきました：${e.message}\n受け取れたぶんだけ入れます。`);
       return { mode: 'now', results, partial: true };
     }
     await recordUsage(inTok, outTok, false, j.customId, searches);
@@ -383,6 +384,10 @@ export async function collectBatch(batchId) {
 }
 
 function practiceAnswer(jobs, batch) {
+  if (jobs[0]?.customId?.startsWith('refja')) { // 文献の題名の訳の見本
+    const n = (jobs[0].user.match(/^\d+\./gm) || []).length;
+    return { mode: 'now', results: [{ customId: jobs[0].customId, text: Array.from({ length: n }, (_, i) => `${i + 1}. （練習の見本）ここに題名の日本語訳が入ります`).join('\n') }] };
+  }
   if (jobs[0]?.customId?.startsWith('kaken')) {
     const sec = h => `## ${h}\n- 骨組み：いまの課題 → まだ分かっていないこと → この研究で確かめること\n- 書き出しの例：「地域で暮らす人が、自分の力で暮らしを整えていくためには、」\n- 先生への問い：これまでの研究で、いちばん手ごたえがあった結果は何でしたか？\n- 根拠が要るところ：〔数字：未確認〕対象となる人の数／〔文献：未確認〕先行研究の到達点`;
     const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));

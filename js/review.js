@@ -3,6 +3,8 @@
 // 下書きは、先生がつけた ◯・△・× と一言メモを、決まった言い回しに並べるだけ。原稿は読まない。メモは端末の中だけに置く。
 import { getKV, setKV } from './store.js';
 import { dateField, wireQuick, jpDate } from './datepick.js';
+import { sheetConfirm, sheetAlert } from './sheet.js';
+const SHELF_DAYS = 30, SHELF_WARN = 3; // しまった査読は30日で消える。消える3日前から知らせる
 
 const FIELDS = [
   ['summary', '論文の概要（ご自身の言葉で）'],
@@ -168,7 +170,7 @@ export async function renderReview(root) {
         <p><b>この部屋でできること（AIを使わず、端末の中だけ）</b>：◯・△・×と一言メモから報告書の下書きを組み立てる／分野別の言い回し帳（日本語・英語）／締め切りの一覧／メモを報告書の形に並べる。</p>
         <p><b>しないこと</b>：原稿や査読メモをAIやインターネットに送ること。原稿をこのアプリに入れることもしません（下書きは、先生がつけた印とメモだけで作ります）。</p>
       </details>
-      <details class="card rv-tool" open><summary><b>📅 預かっている査読と締め切り</b></summary><div id="rv-list"></div>
+      <details class="card rv-tool" open><summary><b>📅 預かっている査読と締め切り</b></summary><div id="rv-list"></div><div id="rv-shelf"></div>
         <div class="row"><input id="rl-t" placeholder="呼び名（例：○○誌 1回目）">${dateField('rl-d')}<button id="rl-add" type="button" class="small">足す</button></div></details>
       <details class="card rv-tool" open><summary><b>🧩 チェックで組み立てる下書き</b></summary>
         <p class="note">原稿を読みながら、観点ごとに ◯（よい）・△（補足がほしい）・×（大きな修正が要る）を選び、気づいたことを一言メモします。「下書きを組み立てる」を押すと、決まった言い回しで「総評 → よい点 → 主な指摘 → 細かな指摘」が並びます。AIは使いません。</p>
@@ -243,7 +245,7 @@ export async function renderReview(root) {
   let draft = null;
   const build = lang => {
     draft = buildDraft(q('#rv-type').value, marks, lang);
-    if (!draft) { alert('先に、観点に ◯・△・× をつけてください。'); return; }
+    if (!draft) { sheetAlert('先に、観点に ◯・△・× をつけてください。'); return; }
     const H = lang === 'en' ? ['Overall assessment', 'Strengths', 'Major comments', 'Minor comments'] : ['総評', 'よい点', '主な指摘', '細かな指摘'];
     const list = xs => xs.length ? xs.map((x, i) => `${i + 1}. ${x}`).join('\n') : (lang === 'en' ? '(none)' : '（なし）');
     q('#rv-draft-out').textContent = `■ ${H[0]}\n${draft.overall}\n\n■ ${H[1]}\n${list(draft.strengths)}\n\n■ ${H[2]}\n${list(draft.major)}\n\n■ ${H[3]}\n${list(draft.minor)}`;
@@ -263,7 +265,7 @@ export async function renderReview(root) {
     q('#rv-memo-head').scrollIntoView({ behavior: 'smooth', block: 'start' });
     import('./owl.js').then(o => { o.glow(q('#rv-overall')); o.flyIn('下のメモ欄に入れました。ご自分の言葉に直して仕上げてください'); });
   };
-  q('#rv-marks-clear').onclick = async () => { if (!confirm('この型の ◯・△・× と一言メモを、全部はずしますか？')) return; const k = q('#rv-type').value; for (const id of Object.keys(marks)) if (id.startsWith(k + '-')) delete marks[id]; await saveMarks(); q('#rv-draft').hidden = true; drawChecks(); };
+  q('#rv-marks-clear').onclick = async () => { if (!await sheetConfirm('この型の ◯・△・× と一言メモを、全部はずしますか？', { ok: 'はずす', cancel: 'やめる' })) return; const k = q('#rv-type').value; for (const id of Object.keys(marks)) if (id.startsWith(k + '-')) delete marks[id]; await saveMarks(); q('#rv-draft').hidden = true; drawChecks(); };
 
   // ---- 締め切りの一覧 ----
   const hasBody = (m, mk) => Object.entries(m || {}).some(([k, v]) => k !== 'title' && String(v || '').trim()) || Object.values(mk || {}).some(v => v.m || v.note);
@@ -273,8 +275,8 @@ export async function renderReview(root) {
     if (cur) stash[cur.id] = { memo: memoNow, marks, type };
     else if (hasBody(memoNow, marks)) {
       // 開こうとしている査読に、もうしまってあるメモがあるときは、上書きしない（どちらも消さずに止める）
-      if (hasBody(stash[id]?.memo, stash[id]?.marks)) { alert('いま下に書いてあるメモは、まだどの査読ともつながっていません。\n開こうとしている査読には、前に書いたメモがしまってあります。\n\n先に、いまのメモを「報告書の形に整える」で保存するか、「このメモを消す」で片づけてから、もう一度開いてください。（どちらのメモも、消していません）'); return; }
-      if (!confirm('いま下に書いてあるメモと印は、この査読のものですか？\n\n「OK」… この査読のメモとしてつなぎます。\n「キャンセル」… 何もしません（先に、いまのメモを報告書にして保存するか、消してから開いてください）。')) return;
+      if (hasBody(stash[id]?.memo, stash[id]?.marks)) { sheetAlert('いま下に書いてあるメモは、まだどの査読ともつながっていません。\n開こうとしている査読には、前に書いたメモがしまってあります。\n\n先に、いまのメモを「報告書の形に整える」で保存するか、「このメモを消す」で片づけてから、もう一度開いてください。（どちらのメモも、消していません）'); return; }
+      if (!await sheetConfirm('いま下に書いてあるメモと印は、この査読のものですか？\n\n「つなぐ」… この査読のメモとしてつなぎます。\n「やめる」… 何もしません（先に、いまのメモを報告書にして保存するか、消してから開いてください）。', { ok: 'つなぐ', cancel: 'やめる' })) return;
       stash[id] = { memo: memoNow, marks, type };
     }
     const row = list.find(r => r.id === id); if (!row) return;
@@ -288,14 +290,44 @@ export async function renderReview(root) {
     q('#rv-list').innerHTML = list.length ? `<ul class="rv-dl">${list.sort((a, b) => a.due.localeCompare(b.due)).map((r, i) => { const d = Math.round((new Date(r.due + 'T00:00') - today) / 864e5); return `<li class="${r.done ? 'done' : d <= 3 ? 'soon' : ''} ${cur && r.id === cur.id ? 'cur' : ''}"><label class="row"><input type="checkbox" data-done="${r.id}" ${r.done ? 'checked' : ''}> ${esc(r.title)}</label><span>${jpDate(r.due)}　${r.done ? '提出済み' : d < 0 ? `${-d}日すぎています` : d === 0 ? '今日まで' : `あと${d}日`}</span>${cur && r.id === cur.id ? '<span class="rv-cur">✍ いま開いています</span>' : `<button type="button" class="small" data-open-memo="${r.id}">メモを開く</button>`}<button type="button" class="ghost small" data-rm="${r.id}">外す</button></li>`; }).join('')}</ul>` : '<p class="note">まだありません。</p>';
     root.querySelectorAll('[data-done]').forEach(c => c.onchange = async () => { list.find(r => r.id === c.dataset.done).done = c.checked; await setKV('reviewList', list); drawList(); });
     root.querySelectorAll('[data-open-memo]').forEach(b => b.onclick = () => openMemo(b.dataset.openMemo));
+    // 外す（v1.52）：消さずに「しまった査読」の棚へ。10秒は「元に戻す」が出る。棚では30日とっておき、消える3日前から知らせる。
     root.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
       const id = b.dataset.rm, stash = await getKV('reviewStash', {}), isCur = cur && cur.id === id;
-      const has = isCur ? hasBody(await save(), marks) : hasBody(stash[id]?.memo, stash[id]?.marks);
-      if (has && !confirm('この査読を一覧から外します。この査読のメモと印も消します。よろしいですか？\n（端末の中の毎日の控えには、しばらく残ります）')) return;
-      list.splice(list.findIndex(r => r.id === id), 1); delete stash[id];
-      await setKV('reviewList', list); await setKV('reviewStash', stash);
-      if (isCur) { await setKV('reviewCur', null); await setKV('reviewMemo', {}); await setKV('reviewMarks', {}); return renderReview(root); }
+      const row = list.find(r => r.id === id); if (!row) return;
+      const keep = isCur ? { memo: await save(), marks, type: q('#rv-type').value } : stash[id] || null;
+      const shelf = await getKV('reviewShelf', []);
+      shelf.push({ row, stash: keep, at: new Date().toISOString() });
+      list.splice(list.indexOf(row), 1); delete stash[id];
+      await setKV('reviewShelf', shelf); await setKV('reviewList', list); await setKV('reviewStash', stash);
+      if (isCur) { await setKV('reviewCur', null); await setKV('reviewMemo', {}); await setKV('reviewMarks', {}); }
+      undoToast(`「${row.title}」をしまいました（メモと印も一緒に、30日とっておきます）`, () => restore(id));
+      if (isCur) return renderReview(root);
       drawList();
+    });
+    drawShelf();
+  };
+  const restore = async id => {
+    const shelf = await getKV('reviewShelf', []), i = shelf.findIndex(x => x.row.id === id); if (i < 0) return;
+    const [x] = shelf.splice(i, 1), stash = await getKV('reviewStash', {});
+    list.push(x.row); if (x.stash) stash[id] = x.stash;
+    await setKV('reviewShelf', shelf); await setKV('reviewList', list); await setKV('reviewStash', stash);
+    drawList();
+    import('./owl.js').then(o => { o.flyIn('一覧に戻しました。メモと印も、そのままです'); o.glow(root.querySelector(`[data-rm="${id}"]`)?.closest('li')); });
+  };
+  const daysLeft = x => SHELF_DAYS - Math.floor((Date.now() - new Date(x.at)) / 864e5);
+  const drawShelf = async () => {
+    let shelf = await getKV('reviewShelf', []);
+    const gone = shelf.filter(x => daysLeft(x) <= 0);
+    if (gone.length) { shelf = shelf.filter(x => daysLeft(x) > 0); await setKV('reviewShelf', shelf); }
+    const box = q('#rv-shelf'); if (!box) return;
+    const soon = shelf.filter(x => daysLeft(x) <= SHELF_WARN);
+    box.innerHTML = shelf.length ? `${soon.length ? `<p class="rv-shelf-warn">しまった査読のうち ${soon.length}件が、${Math.min(...soon.map(daysLeft))}日以内に消えます。残したいものは「戻す」を押してください。</p>` : ''}
+      <details class="rv-shelf" ${soon.length ? 'open' : ''}><summary>しまった査読（${shelf.length}件・30日とっておきます）</summary><ul>${shelf.map(x => `<li class="${daysLeft(x) <= SHELF_WARN ? 'soon' : ''}"><span>${esc(x.row.title)}<small>${jpDate(x.at.slice(0, 10))}にしまった・あと${daysLeft(x)}日で消えます</small></span><button type="button" class="small" data-back="${x.row.id}">戻す</button><button type="button" class="ghost small" data-del="${x.row.id}">いま消す</button></li>`).join('')}</ul></details>` : '';
+    box.querySelectorAll('[data-back]').forEach(b => b.onclick = () => restore(b.dataset.back));
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const sh = await getKV('reviewShelf', []), x = sh.find(y => y.row.id === b.dataset.del); if (!x) return;
+      if (!await sheetConfirm(`「${x.row.title}」と、そのメモ・印を消します。棚からも消えるので、ここからは戻せません。\n（端末の中の毎日の控えには、しばらく残ります）`, { title: 'しまった査読を消す', ok: '消す', cancel: 'やめる' })) return;
+      await setKV('reviewShelf', sh.filter(y => y !== x)); drawShelf();
     });
   };
   drawList();
@@ -314,7 +346,7 @@ export async function renderReview(root) {
     q('#rv-dl').onclick = () => download(`査読報告_${m.title || '無題'}.txt`, text);
   };
   q('#rv-clear').onclick = async () => {
-    if (!confirm('この査読メモを消しますか？（◯・△・×の印も消します。毎日の控えには残っています）')) return;
+    if (!await sheetConfirm('この査読メモを消しますか？（◯・△・×の印も消します。毎日の控えには残っています）', { ok: '消す', cancel: 'やめる' })) return;
     await setKV('reviewMemo', {}); await setKV('reviewMarks', {}); renderReview(root);
   };
 }
@@ -337,3 +369,17 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// 10秒だけ出る「元に戻す」（押さなければ、そのまま棚にしまったまま）
+function undoToast(msg, onUndo) {
+  document.querySelectorAll('.undo-toast').forEach(x => x.remove());
+  const t = document.createElement('div');
+  t.className = 'undo-toast'; t.setAttribute('role', 'status');
+  t.innerHTML = '<span></span><button type="button">元に戻す</button><i class="undo-bar" aria-hidden="true"></i>';
+  t.querySelector('span').textContent = msg;
+  document.body.appendChild(t);
+  const end = () => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); };
+  t.querySelector('button').onclick = () => { clearTimeout(timer); end(); onUndo(); };
+  requestAnimationFrame(() => t.classList.add('show'));
+  const timer = setTimeout(end, 10000);
+}

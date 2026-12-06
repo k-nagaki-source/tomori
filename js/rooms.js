@@ -1,6 +1,7 @@
 // ほかの部屋（全部入りの試作）
 // まだ中身が育っていない部屋は「見本」と書いて、画面と動きだけ先に入れてある。
 // 見本の文献・数字は本物ではない。本物の結果を出すときは、出典リンクのないものを必ず「未確認」と書く。
+import { sheetConfirm, sheetAlert } from './sheet.js';
 import * as db from './store.js';
 import { owlSVG, carry } from './owl.js';
 import { unmask } from './anon.js';
@@ -98,7 +99,7 @@ export async function maybeAutoHint() {
     const span = a.every >= 30 ? '今月' : '今週';
     if (a.mode === 'ask') {
       carry({ by: 'owl', message: `${span}のヒントを探しに行きましょうか？（金額は次の画面でお見せします）`, label: '行ってきて', noLabel: `${span}はいい`, onNo: stamp,
-        onOpen: async () => { await stamp(); try { const r = await runHint({ theme, viewKeys }); if (r?.ok) bring(); } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); } } });
+        onOpen: async () => { await stamp(); try { const r = await runHint({ theme, viewKeys }); if (r?.ok) bring(); } catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); } } });
     } else {
       // おまかせ：先に「行った」印をつける。途中で読み込み直しても、つまずいても、次の時期まで二度は行かない（お金が重ならないように）。
       await stamp();
@@ -156,21 +157,21 @@ async function hint(el) {
   el.querySelectorAll('[data-view]').forEach(c => c.onchange = () => db.setKV('hintViews', [...el.querySelectorAll('[data-view]:checked')].map(x => x.dataset.view)));
   $('#ha-save', el).onclick = async () => {
     const mode = el.querySelector('[name=ha-mode]:checked').value, words = $('#ha-words', el).value.trim();
-    if (mode !== 'off' && !words) { alert('関心の言葉を書いてください。'); return; }
-    if (mode === 'omakase' && !confirm(`「おまかせ」にすると、時期が来たら金額の確認なしで探しに行きます（1回の上限 ${$('#ha-cap', el).value}円まで）。\nよろしいですか？`)) return;
+    if (mode !== 'off' && !words) { sheetAlert('関心の言葉を書いてください。'); return; }
+    if (mode === 'omakase' && !await sheetConfirm(`「おまかせ」にすると、時期が来たら金額の確認なしで探しに行きます（1回の上限 ${$('#ha-cap', el).value}円まで）。\nよろしいですか？`)) return;
     await db.setKV('hintAuto', { ...au, ...(await db.getKV('hintAuto', {})), mode, words, every: Number(el.querySelector('[name=ha-every]:checked').value), capYen: Number($('#ha-cap', el).value) || 0 });
     hint(el);
   };
   $('#hi-go', el).onclick = async () => {
     const theme = mask($('#hi-theme', el).value.trim(), bk);
     const views = VIEWS.filter(([k]) => el.querySelector(`[data-view="${k}"]`).checked);
-    if (!theme) { alert('テーマを書いてください。'); return; }
-    if (!views.length) { alert('見方を1つ以上選んでください。'); return; }
+    if (!theme) { sheetAlert('テーマを書いてください。'); return; }
+    if (!views.length) { sheetAlert('見方を1つ以上選んでください。'); return; }
     await db.setKV('hintSeed', theme);
     const btn = $('#hi-go', el); btn.disabled = true; btn.textContent = '探しています…（1〜2分かかることがあります）';
     let got = false;
     try { got = !!(await runHint({ theme, viewKeys: views.map(v => v[0]) }))?.ok; }
-    catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
     if (got) carry({ by: 'auto', message: 'ヒントを見つけてきました。', label: '読む', onOpen: () => $('#hi-out', el)?.scrollIntoView({ behavior: 'smooth' }) });
     hint(el);
   };
@@ -207,7 +208,7 @@ async function checkbook(el) {
         ${e.how === 'self' || x.kind === 'nums' ? `<div class="fc-doi">${u(e.note) || ''}${safe(e.src) ? `　<a href="${safe(e.src)}" target="_blank" rel="noopener">出どころ</a>` : ''}</div>` : e.doi ? `<div class="fc-doi"><a href="https://doi.org/${esc(e.doi)}" target="_blank" rel="noopener">${esc(e.title).slice(0, 80)}</a> <small>${esc(e.journal)}${e.year ? ' ' + esc(e.year) : ''}</small></div>` : safe(e.url) ? `<div class="fc-doi"><a href="${safe(e.url)}" target="_blank" rel="noopener">${esc(e.title || 'CiNii').slice(0, 80)}</a></div>` : ''}
         <p class="note cb-meta">${new Date(e.at || Date.now()).toLocaleDateString('ja-JP')}${ps.length ? `　使っている論文：${ps.map(p => `<a href="#paper/${p.id}">${u(p.title || '論文')}</a>`).join('・')}` : ''}
           <button type="button" class="ghost small cb-del" data-kind="${x.kind}" data-k="${esc(x.k)}">この記録を消す</button></p></li>`; }).join('') || '<li class="note">当てはまるものはありません。</li>';
-    el.querySelectorAll('.cb-del').forEach(b => b.onclick = async () => { if (!confirm('確かめ帳から、この記録を消します。論文の中の印はそのまま残ります。よろしいですか？')) return; await dropEntry(b.dataset.kind, b.dataset.k); checkbook(el); });
+    el.querySelectorAll('.cb-del').forEach(b => b.onclick = async () => { if (!await sheetConfirm('確かめ帳から、この記録を消します。論文の中の印はそのまま残ります。よろしいですか？')) return; await dropEntry(b.dataset.kind, b.dataset.k); checkbook(el); });
   };
   $('#cb-q', el).oninput = e => { q = e.target.value; draw(); };
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { pick = b.dataset.f; el.querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
@@ -454,7 +455,7 @@ async function kaken(el) {
   $('#kk-rm-open', el).onclick = async () => {
     const v = $('#kk-rm', el).value.trim();
     const id = v.match(/researchmap\.jp\/([A-Za-z0-9_\-]+)/)?.[1] || v;
-    if (!/^[A-Za-z0-9_\-]+$/.test(id)) { alert('researchmap のページのアドレスを貼ってください。'); return; }
+    if (!/^[A-Za-z0-9_\-]+$/.test(id)) { sheetAlert('researchmap のページのアドレスを貼ってください。'); return; }
     await db.setKV('researchmapId', id);
     window.open(`https://researchmap.jp/${encodeURIComponent(id)}/published_papers`, '_blank', 'noopener');
   };
@@ -467,20 +468,20 @@ async function kaken(el) {
   $('#kk-copy', el).onclick = async () => { const text = SECS.map(([k, h]) => `■ ${h}\n${d.mine[k] || ''}`).join('\n\n'); await navigator.clipboard.writeText(text).catch(() => {}); const n = (text.match(/未確認/g) || []).length, empty = SECS.filter(([k]) => !(d.mine[k] || '').trim()).length; (await import('./owl.js')).flyIn(`コピーしました${n ? `。「未確認」が${n}か所残っています` : ''}${empty ? `。まだ書いていない見出しが${empty}つあります` : ''}`); };
   $('#kf-pick', el).onclick = () => {
     const hs = pickHeadings($('#kf-paste', el).value);
-    if (!hs.length) { alert('見出しを拾えませんでした。下の欄に、1行に1つずつ直接書いてください。'); return; }
+    if (!hs.length) { sheetAlert('見出しを拾えませんでした。下の欄に、1行に1つずつ直接書いてください。'); return; }
     $('#kf-heads', el).value = ['概要（冒頭に簡潔に）', ...hs].join('\n');
   };
-  $('#kf-reset', el).onclick = async () => { if (!confirm('はじめの様式（令和9年度 基盤研究(C)）に戻しますか？')) return; await db.setKV('kakenForm', KAKEN_DEFAULT); kaken(el); };
+  $('#kf-reset', el).onclick = async () => { if (!await sheetConfirm('はじめの様式（令和9年度 基盤研究(C)）に戻しますか？')) return; await db.setKV('kakenForm', KAKEN_DEFAULT); kaken(el); };
   $('#kf-save', el).onclick = async () => {
     const heads = [...new Set($('#kf-heads', el).value.split('\n').map(x => x.trim()).filter(Boolean))];
-    if (!heads.length) { alert('見出しが空です。'); return; }
+    if (!heads.length) { sheetAlert('見出しが空です。'); return; }
     const old = new Map(SECS.map(([k, h]) => [h, k]));
     const sections = heads.map((h, i) => [old.get(h) || 'h' + Date.now().toString(36) + i, h]);
     await db.setKV('kakenForm', { kind: $('#kf-kind', el).value.trim(), year: $('#kf-year', el).value.trim(), url: $('#kf-url', el).value.trim(), checked: $('#kf-ok', el).checked ? new Date().toLocaleDateString('ja-JP') : '', sections });
     kaken(el);
   };
   $('#kk-go', el).onclick = async () => {
-    if (!Object.values(d.mat).join('').trim()) { alert('材料を1つ以上書いてください。'); return; }
+    if (!Object.values(d.mat).join('').trim()) { sheetAlert('材料を1つ以上書いてください。'); return; }
     const book = await db.getKV('nameBook', { entries: [] });
     const { mask } = await import('./anon.js');
     const user = mask(MAT.map(([k, l]) => `【${l}】\n${d.mat[k] || '（未記入）'}`).join('\n\n'), book);
@@ -489,7 +490,7 @@ async function kaken(el) {
       if (!res) return;
       d.ai = parseKaken(res.results[0].text, SECS); d.at = new Date().toISOString(); await save();
       kaken(el);
-    } catch (e) { alert('AIの呼び出しでつまずきました：' + e.message); }
+    } catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
   };
 }
 

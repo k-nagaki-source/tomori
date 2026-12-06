@@ -232,3 +232,37 @@ export function panelUser(chapters, paperAlias) {
   const body = chapters.filter(c => !isRefHead(c.title)).map(c => `【${c.title}】\n${c.text}`).join('\n\n');
   return `論文（${paperAlias}）です。上の読み手それぞれの観点で読んでください。\n\n----\n${body}`;
 }
+
+// 直し方の見本（v1.52）：Tomoriは学生の文を直さない。表記の機械的なところだけ「いま→直すと」の例を見せ、文の中身は直し方の考え方だけを示す。
+const zen2han = s => s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+export function fixGuide(m) {
+  const s = m.snippet || '', h = m.hint || '';
+  const ex = (after, how) => ({ now: s, after: after !== s ? after : '', how });
+  if (/句読点が重なって/.test(h)) return ex(s.replace(/([。、])[。、]+/g, '$1').replace(/([，．])[，．]+/g, '$1'), '重なった句読点を1つにします。');
+  if (/句読点の並び/.test(h)) return ex(s.replace(/[、，]([。．])/g, '$1').replace(/([。．])[、，]/g, '$1'), '文の終わりは「。」だけにします。');
+  if (/半角カタカナ/.test(h)) return ex(s.replace(/[ｦ-ﾟ]+/g, x => x.normalize('NFKC')), '半角のカタカナを全角にします。');
+  if (/数字の全角と半角/.test(h)) return ex(zen2han(s), '論文全体で、数字をどちらかに揃えます（横書きは半角が多い。学科・投稿先の決まりがあればそれに合わせます）。');
+  if (/「、」と「，」/.test(h)) return ex(s.replace(/，/g, '、').replace(/．/g, '。'), '論文全体で、どちらかに揃えます（例は「、」に揃えた場合。学科・投稿先の決まりを先に確かめます）。');
+  if (/同じ文字が3つ/.test(h)) return { now: s, after: '', how: '打ち間違いでないか、声に出して読んで確かめます。わざとなら、そのままで大丈夫です。' };
+  if (/一文が/.test(h)) return { now: s, after: '', how: '「〜が、」「〜し、」「〜ため、」のところで2つの文に分けられないか見ます。主語と述語を近づけると読みやすくなります（書き直すのは学生本人です）。' };
+  if (/括弧の開き/.test(h)) return { now: s, after: '', how: '（ と ）を1組ずつ指でなぞって数えます。全角（）と半角()を混ぜないようにします。' };
+  if (/「」の開き/.test(h)) return { now: s, after: '', how: '「 と 」を1組ずつ数えます。引用が次の行に続くときは、閉じ忘れが起きやすいところです。' };
+  if (m.kind === '文体') return { now: s, after: '', how: '論文は「である調」に揃えるのが基本です（例：〜しました。→〜した。〜です。→〜である。）。協力者の語りの「」の中は、そのままにします。' };
+  if (/本文にあるのに文献リスト/.test(h)) return { now: s, after: '', how: '文献リストに足すか、本文の名前・年の書き違いがないか確かめます（確かめ帳で照らせます）。' };
+  if (/文献リストにあるのに本文/.test(h)) return { now: s, after: '', how: '本文で使っていなければリストから外します。使っているなら、本文の名前・年の書き方を見直します。' };
+  if (/番号で引用/.test(h)) return { now: '', after: '', how: '本文の番号と文献リストの番号を、1つずつ目で照らします。' };
+  if (/見出しが見つかりません/.test(h)) return { now: '', after: '', how: '「引用文献」「参考文献」の見出しを1行で入れると、照らせるようになります。' };
+  return { now: s, after: '', how: '' };
+}
+// いまと直すとのちがう文字に印をつける（短い文なので、素直に最長共通部分列で）
+export function diffMark(a, b, esc) {
+  const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  let i = 0, j = 0, A = '', B = '';
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { A += esc(a[i]); B += esc(b[j]); i++; j++; }
+    else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { B += `<ins>${esc(b[j])}</ins>`; j++; }
+    else { A += `<del>${esc(a[i])}</del>`; i++; }
+  }
+  return [A.replace(/<\/del><del>/g, ''), B.replace(/<\/ins><ins>/g, '')];
+}
