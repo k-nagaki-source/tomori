@@ -1210,6 +1210,11 @@ async function boot() {
     const sh = openSheet({ title: 'そのほか', html: `<p class="note more-usage">${esc(chip.textContent)}</p><nav class="more-list" aria-label="そのほか">
       ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', 'アプリを育てる', 'ほしい機能を書きとめる'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
     sh.body.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sh.close()));
+    // 手紙（ビデオレター）：ここから2手で開ける。リンクが入っていなければ、入れる場所へ案内する
+    const lt = document.createElement('button'); lt.type = 'button'; lt.className = 'more-letter'; lt.id = 'more-letter';
+    lt.innerHTML = `<b>💌 ${esc((await db.getKV('letterTitle', '')) || '手紙')}</b><small>ビデオレターを見る</small>`;
+    sh.body.querySelector('.more-list').prepend(lt);
+    lt.onclick = async () => { sh.close(); (await import('./letter.js')).openLetter(); };
     // 音と振動のスイッチ（ここから2手で切りかえられる。設定の「くわしい設定」の中と同じもの）
     const fs = await db.getKV('feel', {}), box = document.createElement('div');
     box.className = 'more-feel';

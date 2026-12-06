@@ -122,7 +122,7 @@ export async function renderHelp(view) {
   </section>`;
 
   const $ = s => view.querySelector(s);
-  import('./letter.js').then(async L => { const i = await L.letterInfo(); if (!i.id && !i.local) return; $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。'; $('#letter-open').onclick = () => L.openLetter(); });
+  import('./letter.js').then(async L => { const i = await L.letterInfo(); $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : i.local ? 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。' : 'まだリンクが入っていません。押すと、入れる場所へご案内します。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
   $('#pr-remove').onclick = async () => { if (!await sheetConfirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };
   $('#pr2-load').onclick = async () => { await loadPractice2(); location.hash = '#desk'; };
