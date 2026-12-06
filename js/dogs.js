@@ -282,11 +282,13 @@ export function happyPop(message = '') {
   const d = document.createElement('div');
   d.className = 'dog-pop' + (calm() ? ' still' : '');
   d.setAttribute('role', 'status');
-  d.innerHTML = `${message ? `<p class="dog-say"></p>` : ''}<div class="dw ritsu look">${dogSVG('ritsu').replace('viewBox="0 -8 252 174"', 'viewBox="133 -9 110 84"')}<i class="dw-heart" aria-hidden="true">♥</i></div>`;
+  // v1.59：レンとリツ、2匹で顔を出す（レンが少しおくれて、となりから）
+  d.innerHTML = `${message ? `<p class="dog-say"></p>` : ''}<div class="dw ritsu look">${dogSVG('ritsu').replace('viewBox="0 -8 252 174"', 'viewBox="133 -9 110 84"')}<i class="dw-heart" aria-hidden="true">♥</i></div><div class="dw ren look pop2">${dogSVG('ren').replace('viewBox="0 -8 252 174"', 'viewBox="131 -5 105 82"')}<i class="dw-heart" aria-hidden="true">♥</i></div>`;
   if (message) d.querySelector('.dog-say').textContent = message;
   document.body.appendChild(d);
   requestAnimationFrame(() => d.classList.add('show'));
-  setTimeout(() => d.querySelector('.dw')?.classList.add('pet'), 700);
+  setTimeout(() => d.querySelector('.dw.ritsu')?.classList.add('pet'), 700);
+  setTimeout(() => d.querySelector('.dw.ren')?.classList.add('pet'), 1050);
   setTimeout(() => d.classList.remove('show'), message ? 3600 : 2200);
   setTimeout(() => d.remove(), message ? 4400 : 3000);
 }
@@ -306,17 +308,25 @@ export function tantrum({ message = '', force = false } = {}) {
   const d = make(kind, kind === 'ren' ? 'レン' : 'リツ');
   d.classList.add('tt');
   d.insertAdjacentHTML('afterbegin', backSVG(kind));
-  w.append(d);
+  // v1.59：もう1匹もついてきて、となりで「またやってる」と見守る（なでられる）
+  const pk = kind === 'ren' ? 'ritsu' : 'ren', pal = make(pk, pk === 'ren' ? 'レン' : 'リツ');
+  w.append(pal, d);
   if (message) { const p = document.createElement('p'); p.className = 'dog-say walk-say'; p.textContent = message; w.append(p); }
   document.body.appendChild(w);
   const Wd = innerWidth, stop = Math.max(10, Math.min(Wd * 0.5 - 60, Wd - 200));
   const walkIn = 1900, timers = [];
   const later = (ms, fn) => timers.push(setTimeout(fn, ms));
   const mv = d.animate([{ transform: 'translateX(-150px)' }, { transform: `translateX(${stop}px)` }], { duration: walkIn, easing: 'cubic-bezier(.3,.4,.5,1)', fill: 'forwards' });
+  const pStop = Math.max(-40, stop - 150);
+  const pm = pal.animate([{ transform: 'translateX(-300px)' }, { transform: `translateX(${pStop}px)` }], { duration: walkIn + 500, easing: 'cubic-bezier(.3,.4,.5,1)', fill: 'forwards' });
+  pm.finished.then(() => { pal.classList.add('wait'); later(300, () => pal.classList.add('look')); }).catch(() => {});
+  pal.addEventListener('pointerdown', e => { e.preventDefault(); if (pal.classList.contains('pet')) return; pets++; pal.classList.add('look', 'pet'); feel('pet'); if (pets % 5 === 0) hearts(pal); later(1300, () => pal.classList.remove('pet')); });
   let phase = 'in';
   const leave = () => {
     phase = 'out';
     d.classList.remove('wait', 'look', 'pet', 'shake');
+    pal.classList.remove('wait', 'look', 'pet');
+    pal.animate([{ transform: `translateX(${pStop}px)` }, { transform: `translateX(${Wd + 40}px)` }], { duration: Math.max(1700, (Wd - pStop) * 4.4), delay: 250, easing: 'cubic-bezier(.5,0,.8,1)', fill: 'forwards' });
     const run = d.animate([{ transform: `translateX(${stop}px)` }, { transform: `translateX(${Wd + 40}px)` }], { duration: Math.max(1500, (Wd - stop) * 4.2), easing: 'cubic-bezier(.5,0,.8,1)', fill: 'forwards' });
     run.finished.then(() => w.remove()).catch(() => w.remove());
   };

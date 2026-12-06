@@ -1092,3 +1092,7 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 /* v1.58 レンとリツを呼ぶ */
 .more-dogs { display: flex; align-items: center; justify-content: space-between; gap: .6em; flex-wrap: wrap; }
 .more-feel label.row { flex-wrap: nowrap; align-items: center; } .more-feel label.row input[type=checkbox] { flex: none; }
+/* v1.59 顔だけも2匹で */
+.dog-pop .dw.ren.pop2 { width: 66px; transform: translateY(70px); transition: transform .55s cubic-bezier(.3, 1.5, .5, 1) .3s; margin-left: -10px; }
+.dog-pop.show .dw.ren.pop2 { transform: none; }
+.dog-pop.still .dw.ren.pop2 { transition: none; }

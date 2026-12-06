@@ -1,6 +1,6 @@
 // 通信が切れても画面だけは開けるようにする（アプリの本体だけを端末に置く）
 // 版を上げたら CACHE の名前を変える
-const CACHE = 'tomori-v1.58';
+const CACHE = 'tomori-v1.59';
 const FILES = ['./', './index.html', './css/style.css', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './manifest.json', './rescue.html', './js/rescue.js', './js/guard.js', './js/growchart.js', './js/checkbook.js', './js/sheet.js', './js/progress.js', './js/icons.js', './js/print.js', './js/dogs.js', './js/opening-lines.js', './js/feel.js', './js/docx.js', './img/ritsu-face.png',
   './js/app.js', './js/config.js', './js/owl.js', './js/store.js', './js/anon.js', './js/ai.js',
   './js/check.js', './js/lock.js', './js/fileread.js', './js/review.js', './js/voice.js', './js/rooms.js', './js/factcheck.js', './js/datepick.js', './js/practice.js', './js/practice2.js', './js/help.js', './js/letter.js', './js/idle.js', './js/compare.js', './media/tomori_sumi.webm', './media/tomori_sumi.mp4',

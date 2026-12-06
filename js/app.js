@@ -1285,6 +1285,20 @@ async function boot() {
     box.className = 'more-feel';
     box.innerHTML = `<label class="row"><input type="checkbox" data-f="sound" ${fs.sound ? 'checked' : ''}> 押したときの小さな音（ピコッ）</label><label class="row"><input type="checkbox" data-f="buzz" ${fs.buzz ? 'checked' : ''}> 押したときの小さな振動（iPhoneは機種と版しだい）</label>`;
     sh.body.appendChild(box);
+    { // 練習セット：片づける・はじめの状態に戻す（v1.59。ヘルプの奥まで行かなくても2手で）
+      const P1 = await import('./practice.js'), P2 = await import('./practice2.js');
+      const has1 = await P1.practiceLoaded(), has2 = !!(await db.getKV('practiceSet2', null));
+      const pb = document.createElement('div'); pb.className = 'more-feel more-dogs';
+      pb.innerHTML = `<span>🎒 練習セット${has1 || has2 ? '' : '（いまは入っていません）'}</span><span class="row">${has1 || has2 ? '<button type="button" class="ghost small" data-pr="reset">はじめの状態に戻す</button><button type="button" class="ghost small" data-pr="off">片づける</button>' : '<button type="button" class="ghost small" data-pr="on">入れる</button>'}</span>`;
+      sh.body.appendChild(pb);
+      pb.querySelectorAll('[data-pr]').forEach(bt => bt.onclick = async () => {
+        const k = bt.dataset.pr; sh.close();
+        if (k !== 'on' && !await sheetConfirm(k === 'off' ? '練習用の論文・カルテ・査読のメモを片づけます。ご自分で入れた論文はそのままです。' : '練習セットを、入れたばかりの状態に戻します（練習の論文に書き足したカルテや締め切りも消えます）。ご自分で入れた論文はそのままです。', { title: '🎒 練習セット', ok: k === 'off' ? '片づける' : '戻す', cancel: 'やめる' })) return;
+        await db.snapshot('練習セットを動かす前の自動控え').catch(() => {});
+        if (k !== 'on') { await P1.removePractice().catch(() => {}); await P2.removePractice2().catch(() => {}); }
+        if (k === 'on' || k === 'reset') { await P2.loadPractice2(); if (k === 'reset' && has1) await P1.loadPractice(); }
+        location.hash = '#desk'; await route(); flyIn(k === 'off' ? '練習セットを片づけました' : '練習セットを、はじめの状態にしました');
+      }); }
     { const db2 = document.createElement('div'); db2.className = 'more-feel more-dogs'; // レンとリツを、いつでも呼べる（v1.58）
       db2.innerHTML = '<span>🐾 レンとリツを呼ぶ</span><span class="row"><button type="button" class="ghost small" data-dog="walk">横切る</button><button type="button" class="ghost small" data-dog="tt">だだこね</button><button type="button" class="ghost small" data-dog="pop">顔だけ</button></span>';
       sh.body.appendChild(db2);
