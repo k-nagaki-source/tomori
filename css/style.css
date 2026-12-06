@@ -1096,3 +1096,8 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .dog-pop .dw.ren.pop2 { width: 66px; transform: translateY(70px); transition: transform .55s cubic-bezier(.3, 1.5, .5, 1) .3s; margin-left: -10px; }
 .dog-pop.show .dw.ren.pop2 { transform: none; }
 .dog-pop.still .dw.ren.pop2 { transition: none; }
+/* v1.60 練習セット 3つの動き */
+.more-practice { display: grid; gap: .5em; } .more-practice > span small { margin-left: .4em; }
+.pr-btns { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.pr-btns button { display: grid; gap: .1em; text-align: left; padding: .6em .8em; min-height: 56px; }
+.pr-btns button b { color: var(--leaf-d); font-size: var(--f-body); } .pr-btns button small { color: var(--ink-2); font-size: var(--f-note); font-weight: normal; }
