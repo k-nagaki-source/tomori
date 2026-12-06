@@ -1089,3 +1089,6 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .dw.joy .btail { animation: dwSweep .3s ease-in-out infinite alternate; }
 .dw.joy .jt, .dw.joy .puff path { animation: none !important; opacity: 0 !important; }
 @media (prefers-reduced-motion: reduce) { .dw-heart3 { animation: none; opacity: 0; } .dw.joy .btail { animation: none; } }
+/* v1.58 レンとリツを呼ぶ */
+.more-dogs { display: flex; align-items: center; justify-content: space-between; gap: .6em; flex-wrap: wrap; }
+.more-feel label.row { flex-wrap: nowrap; align-items: center; } .more-feel label.row input[type=checkbox] { flex: none; }

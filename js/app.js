@@ -1285,6 +1285,10 @@ async function boot() {
     box.className = 'more-feel';
     box.innerHTML = `<label class="row"><input type="checkbox" data-f="sound" ${fs.sound ? 'checked' : ''}> 押したときの小さな音（ピコッ）</label><label class="row"><input type="checkbox" data-f="buzz" ${fs.buzz ? 'checked' : ''}> 押したときの小さな振動（iPhoneは機種と版しだい）</label>`;
     sh.body.appendChild(box);
+    { const db2 = document.createElement('div'); db2.className = 'more-feel more-dogs'; // レンとリツを、いつでも呼べる（v1.58）
+      db2.innerHTML = '<span>🐾 レンとリツを呼ぶ</span><span class="row"><button type="button" class="ghost small" data-dog="walk">横切る</button><button type="button" class="ghost small" data-dog="tt">だだこね</button><button type="button" class="ghost small" data-dog="pop">顔だけ</button></span>';
+      sh.body.appendChild(db2);
+      db2.querySelectorAll('[data-dog]').forEach(bt => bt.onclick = () => { sh.close(); const k = bt.dataset.dog; setTimeout(async () => { const D = await import('./dogs.js'); if ((window.__TOMORI_FX || 'full') === 'off') { flyIn('いまは演出が「オフ」なので、レンとリツは休んでいます（設定 → 演出で変えられます）'); return; } if (k === 'walk') D.walkBy({ force: true }); else if (k === 'tt') D.tantrum({ force: true }); else D.happyPop('呼んでくれて、うれしいです'); }, 450); }); }
     { const im = await db.getKV('idleMin', 5), ib = document.createElement('div'); ib.className = 'more-feel more-idle';
       ib.innerHTML = `<label class="row">🙈 席を離れたら画面を隠す <select id="m-idle" style="width:auto">${[[3, '3分'], [5, '5分'], [10, '10分'], [30, '30分'], [0, '隠さない']].map(([k, v]) => `<option value="${k}" ${k === im ? 'selected' : ''}>${v}</option>`).join('')}</select></label><button type="button" class="ghost small" id="m-idle-now">いま隠す</button>`;
       sh.body.appendChild(ib);
