@@ -189,6 +189,7 @@ async function verifyOnce(line) {
 // 確かめた結果の印（保存してあるものも、同じ形で描く）
 function refMark(v) {
   if (!v) return { cls: '', text: '—', tip: '' };
+  if (v.watch?.hits?.length) return { cls: 'year', text: `⚠ ${v.watch.hits[0].kind}の知らせ（確かめ帳）`, tip: 'Crossref に、この文献の撤回などの知らせがあります。確かめ帳の「撤回の見張り」で見つけたものです。原本で確かめてください' };
   if (v.how === 'self') return { cls: 'ok', text: '先生が確かめた' + (v.fromBook ? '（確かめ帳）' : ''), tip: '先生が現物やウェブで確かめて、確かめ帳に書きとめたものです' };
   if (v.fromBook && v.status === 'ok') return { cls: 'ok', text: '確認できた（確かめ帳）', tip: 'ほかの論文や前の稿で、同じ文献を確かめた結果です。巻号・ページは目で確かめてください' };
   if (v.why) return { cls: 'net', text: 'つながらず', tip: 'データベースにつながりませんでした。見つからなかったのではありません。もう一度確かめられます' };

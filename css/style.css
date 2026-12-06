@@ -1137,3 +1137,8 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .dg-pop .dgf.pop2 { transform: translateY(70px); transition: transform .55s cubic-bezier(.3, 1.5, .5, 1) .3s; margin-left: -12px; }
 .dg-pop.show .dgf.pop2 { transform: none; } .dg-pop.still .dgf.pop2 { transition: none; }
 .dg-pop .dgf .dw-heart { right: 2px; top: -8px; } .dg-pop .dgf.pet .dw-heart { animation: dwHeart 1.2s ease-out both; }
+/* v1.62 撤回の見張り */
+.cb-watch { display: grid; gap: .3em; margin: .6em 0; } .cb-watch button { justify-self: start; }
+.cb-warn { margin-top: .4em; padding: .4em .7em; border-radius: var(--r-m); background: color-mix(in srgb, var(--lamp, #E08A3C) 12%, var(--paper)); color: #8a4a12; font-size: var(--f-note); }
+.cb-has-warn { border-left: 3px solid var(--lamp, #E08A3C); }
+.p-erase { margin-top: 1em; } .p-erase summary { color: var(--ink-2); font-size: var(--f-note); cursor: pointer; }

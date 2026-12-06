@@ -448,6 +448,10 @@ async function renderPaper(id) {
       <fieldset class="p-dues"><legend>提出の締め切り <small>（${/未登録/.test(p.alias || '') ? 'この論文' : 'この学生の稿ぜんぶ'}に。今日の机で7日前から知らせます）</small></legend>
         ${DUE_KINDS.map(([k, l]) => `<div class="p-due-row"><span>${l}</span>${datePill('due-' + k, dz[k] || '')}<button type="button" class="ghost small" data-due-clear="${k}" ${dz[k] ? '' : 'hidden'}>消す</button></div>`).join('')}
       </fieldset>
+      <details class="p-erase"><summary>この論文の記録を消す</summary>
+        <p class="note">卒業したときや、預かる期間が過ぎたときに。消す前に、この端末の中に自動で控えをとります（控えは最大10世代、古いものから入れかわります）。</p>
+        <div class="row"><button type="button" class="ghost small" id="p-erase-one">この稿だけ消す</button>${!/未登録/.test(p.alias || '') && allP.filter(x => x.alias === p.alias).length > 1 ? `<button type="button" class="ghost small" id="p-erase-all">この学生の稿をぜんぶ消す（${allP.filter(x => x.alias === p.alias).length}本）</button>` : ''}</div>
+      </details>
     </div>
     ${hasPrev ? `<a class="small cmp-link" href="#compare/${p.id}">🔁 前の稿とくらべる</a>` : ''}
     ${pileMeter(tokens)}
@@ -541,6 +545,21 @@ async function renderPaper(id) {
   DUE_KINDS.forEach(([k]) => { const i = document.getElementById('due-' + k); i.addEventListener('change', () => saveDue(k, i.value)); });
   document.querySelectorAll('[data-due-clear]').forEach(bt => bt.onclick = () => { const i = document.getElementById('due-' + bt.dataset.dueClear); i.value = ''; saveDue(bt.dataset.dueClear, ''); });
   if ($('#p-due')) $('#p-due').onclick = () => $('#p-state').click();
+  // 記録を消す（v1.62）：稿1本、または同じ学生の稿ぜんぶ。カルテ・下書きのメモも。名前の鍵帳の行は、ほかで使っていなければ消す
+  const erase = async all => {
+    const grp = all ? (await db.all('papers')).filter(x => x.alias === p.alias) : [p];
+    const nm = show(b, p.alias);
+    if (!await sheetConfirm(all ? `${nm}の稿 ${grp.length}本と、そのカルテをすべて消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。` : `この稿（${show(b, p.title || '論文')}）と、そのカルテを消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。`, { title: '記録を消す', ok: '消す', cancel: 'やめる' })) return;
+    await db.snapshot(all ? `${p.alias}の記録を消す前の自動控え` : '稿を消す前の自動控え').catch(() => {});
+    const ids = grp.map(x => x.id);
+    for (const k of await db.all('karte')) if (ids.includes(k.paperId)) await db.del('karte', k.id);
+    for (const id of ids) { await db.del('papers', id); await db.del('kv', 'kformDraft-' + id).catch(() => {}); }
+    if (!/未登録/.test(p.alias || '') && !(await db.all('papers')).some(x => x.alias === p.alias)) { const nb = await db.getKV('nameBook', { entries: [] }); nb.entries = nb.entries.filter(e => e.alias !== p.alias); nb.retired = [...new Set([...(nb.retired || []), p.alias])]; await db.setKV('nameBook', nb); }
+    document.querySelectorAll('dialog.sheet[open]').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true })));
+    location.hash = '#desk'; flyIn(all ? '記録を消しました。ここまで、おつかれさまでした' : 'この稿を消しました');
+  };
+  $('#p-erase-one').onclick = () => erase(false);
+  if ($('#p-erase-all')) $('#p-erase-all').onclick = () => erase(true);
   $('#p-state').onclick = () => {
     const box = $('#p-state-box'), home = box.parentNode, next = box.nextSibling;
     const s = openSheet({ title: '状態・稿の段階・締め切り', label: '状態・稿の段階・締め切り', onClose: () => { if (home.isConnected) home.insertBefore(box, next); renderPaperHeadState(); } });

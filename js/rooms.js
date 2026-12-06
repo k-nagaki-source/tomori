@@ -192,25 +192,36 @@ async function checkbook(el) {
   const all = [...Object.entries(book.refs).map(([k, e]) => ({ kind: 'refs', k, e, mark: e.how === 'self' ? ['ok', '先生が確かめた'] : MARK[e.status] || MARK.unk })),
     ...Object.entries(book.nums).map(([k, e]) => ({ kind: 'nums', k, e, mark: ['ok', '数字の出典'] }))].sort((a, b) => (b.e.at || '').localeCompare(a.e.at || ''));
   const cnt = f => all.filter(f).length;
-  const F = [['all', 'ぜんぶ', () => true], ['ok', '確認できた', x => x.kind === 'refs' && x.e.status === 'ok' && x.e.how !== 'self'], ['self', '先生が確かめた', x => x.e.how === 'self'], ['unk', '未確認', x => x.kind === 'refs' && x.e.status !== 'ok'], ['nums', '数字の出典', x => x.kind === 'nums']];
+  const F = [['all', 'ぜんぶ', () => true], ['ok', '確認できた', x => x.kind === 'refs' && x.e.status === 'ok' && x.e.how !== 'self'], ['self', '先生が確かめた', x => x.e.how === 'self'], ['unk', '未確認', x => x.kind === 'refs' && x.e.status !== 'ok'], ['nums', '数字の出典', x => x.kind === 'nums'], ['warn', '⚠ 撤回などの知らせ', x => x.e.watch?.hits?.length]];
   let pick = 'all', q = '';
   el.innerHTML = `<p class="note">論文の部屋の「調べ物」で確かめた文献と、先生が書きとめた出典が、ここにたまります。同じ文献がほかの学生や次の稿に出てきたら、調べなおさずに結果が出ます。端末の中だけにしまい、控えファイルに入ります（AIには送りません）。</p>
     ${all.length ? `<div class="card cb-head"><p><b>${cnt(x => x.kind === 'refs')}</b> 件の文献（確認できた ${cnt(F[1][2])}・先生が確かめた ${cnt(F[2][2])}・未確認 ${cnt(F[3][2])}）と、<b>${cnt(F[4][2])}</b> 件の数字の出典</p>
       <input id="cb-q" type="search" placeholder="さがす（著者・題名・言葉）" aria-label="確かめ帳をさがす">
       <div class="chips" role="group" aria-label="しぼりこみ">${F.map(([id, name, f]) => `<button type="button" class="chip" data-f="${id}" aria-pressed="${id === pick}">${name} ${cnt(f)}</button>`).join('')}</div></div>
+      <div class="cb-watch"><button type="button" class="ghost small" id="cb-watch">🔎 撤回の見張り（DOIのある文献 ${Object.values(book.refs).filter(e => e.doi).length}件）</button><small class="note">${book.watchAt ? `前に見張った日：${new Date(book.watchAt).toLocaleDateString('ja-JP')}` : 'まだ見張っていません'}。Crossref に DOI だけを送り、撤回・取り下げ・懸念表明の知らせがないかを見ます。「知らせなし」は、撤回されていないことの証明ではありません（Crossref に記録があるものだけが分かります）。</small></div>
       <ul class="cb-list"></ul>` : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>まだ空です。論文をひらいて「調べ物」で文献を確かめるか、「✓ 自分で確かめた」「出典を書きとめる」を押すと、ここにたまります。</p></div>`}`;
   if (!all.length) return;
   const draw = () => {
     const f = F.find(x => x[0] === pick)[2], words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const list = all.filter(f).filter(x => !words.length || words.every(w => unmask(`${x.e.line || x.e.text} ${x.e.note || ''} ${x.e.title || ''}`, bk).toLowerCase().includes(w)));
     $('.cb-list', el).innerHTML = list.map(x => { const e = x.e, ps = [...new Set([...(e.papers || []), ...(uses.get((x.kind === 'refs' ? 'r:' : 'n:') + x.k) || [])])].map(id => papers.get(id)).filter(Boolean);
-      return `<li class="card"><span class="fc-st ${x.mark[0]}">${x.mark[1]}</span> ${u(e.line || e.text)}
+      const wh = e.watch?.hits?.length ? `<div class="cb-warn">⚠ ${e.watch.hits.map(h => `${esc(h.kind)}の知らせ${h.notice ? `（<a href="https://doi.org/${esc(h.notice)}" target="_blank" rel="noopener">知らせを見る</a>）` : ''}${h.src === 'retraction-watch' ? '・Retraction Watch' : h.src === 'publisher' ? '・出版社' : ''}`).join('　')}　<small>${new Date(e.watch.at).toLocaleDateString('ja-JP')} 時点。中身は原本で確かめてください。</small></div>` : '';
+      return `<li class="card${wh ? ' cb-has-warn' : ''}"><span class="fc-st ${x.mark[0]}">${x.mark[1]}</span> ${u(e.line || e.text)}${wh}
         ${e.how === 'self' || x.kind === 'nums' ? `<div class="fc-doi">${u(e.note) || ''}${safe(e.src) ? `　<a href="${safe(e.src)}" target="_blank" rel="noopener">出どころ</a>` : ''}</div>` : e.doi ? `<div class="fc-doi"><a href="https://doi.org/${esc(e.doi)}" target="_blank" rel="noopener">${esc(e.title).slice(0, 80)}</a> <small>${esc(e.journal)}${e.year ? ' ' + esc(e.year) : ''}</small></div>` : safe(e.url) ? `<div class="fc-doi"><a href="${safe(e.url)}" target="_blank" rel="noopener">${esc(e.title || 'CiNii').slice(0, 80)}</a></div>` : ''}
         <p class="note cb-meta">${new Date(e.at || Date.now()).toLocaleDateString('ja-JP')}${ps.length ? `　使っている論文：${ps.map(p => `<a href="#paper/${p.id}">${u(p.title || '論文')}</a>`).join('・')}` : ''}
           <button type="button" class="ghost small cb-del" data-kind="${x.kind}" data-k="${esc(x.k)}">この記録を消す</button></p></li>`; }).join('') || '<li class="note">当てはまるものはありません。</li>';
     el.querySelectorAll('.cb-del').forEach(b => b.onclick = async () => { if (!await sheetConfirm('確かめ帳から、この記録を消します。論文の中の印はそのまま残ります。よろしいですか？')) return; await dropEntry(b.dataset.kind, b.dataset.k); checkbook(el); });
   };
   $('#cb-q', el).oninput = e => { q = e.target.value; draw(); };
+  $('#cb-watch', el).onclick = async () => {
+    const bt = $('#cb-watch', el); bt.disabled = true;
+    const { watchAll } = await import('./checkbook.js');
+    try {
+      const r = await watchAll((i, n) => { bt.textContent = `見張っています… ${i}/${n}`; });
+      await checkbook(el);
+      sheetAlert(r.n ? `${r.n}件を見ました。${r.hit ? `撤回などの知らせが ${r.hit}件 ありました。「⚠ 撤回などの知らせ」で見られます。` : '撤回などの知らせは、見つかりませんでした（Crossref の記録の範囲で）。'}${r.err ? `\n${r.err}件は、つながらず見られませんでした（未確認）。` : ''}` : 'DOI のある文献が、まだありません。', { title: '🔎 撤回の見張り' });
+    } catch (e) { bt.disabled = false; sheetAlert('見張りの途中でつまずきました：' + e.message); }
+  };
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { pick = b.dataset.f; el.querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); });
   draw();
 }
@@ -421,6 +432,7 @@ async function kaken(el) {
   d.mat ||= {}; d.ai ||= {}; d.mine ||= {};
   const save = () => db.setKV(KEY, d);
   const form = await kakenForm();
+  const { KAKEN_VIEWS: KV_ } = await import('./check.js');
   const SECS = form.sections;
   const mdLite = t => esc(t).replace(/〔[^〕]*未確認[^〕]*〕/g, m => `<mark>${m}</mark>`).replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
   el.innerHTML = `<p class="note">材料を少し書くと、トモリが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。</p>
@@ -448,7 +460,13 @@ async function kaken(el) {
       <label class="kk-ans">問いへの答え・思いついたこと（メモ。AIには送りません）<textarea data-ans="${k}" rows="2" placeholder="たたき台の「先生への問い」に、話し言葉で答えてみる">${esc((d.ans || {})[k] || '')}</textarea></label>
       <div class="row end"><button type="button" class="ghost small" data-ans-put="${k}">このメモを、下の欄へ写す</button></div>` : ''}
       <label>先生の言葉で<textarea data-mine="${k}" rows="4">${esc(d.mine[k] || '')}</textarea><small class="note cnt"></small></label></div>`).join('')}</div>
-    <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>`;
+    <div class="row end"><button type="button" id="kk-copy">仕上げた文をまとめてコピー</button></div>
+    <div class="card panel-card" id="kk-panel"><h3>🦉 3人の目で読みくらべる（申請書）</h3>
+      <p class="note">「先生の言葉で」に書いた文を、観点のちがう読み手（2〜4人）が読みます。最後に「そろって言っていること」と「意見が割れていること」に分けます。書き直した文は出しません。送る前に名前は伏せます。</p>
+      <ul class="panel-views">${KV_.map(v => `<li><label class="row"><input type="checkbox" data-kv="${v.id}" ${(d.panelPick || ['k-same', 'k-near', 'k-ethic']).includes(v.id) ? 'checked' : ''}> <b>${esc(v.name)}</b></label><small class="note">${esc(v.look)}</small></li>`).join('')}</ul>
+      <div class="row"><button type="button" class="primary" id="kk-panel-go">選んだ目で読む</button><span class="note" id="kk-panel-n"></span></div>
+      ${d.panel ? `<article class="comment panel-out"><header><b>前に読んだ結果（${esc(new Date(d.panel.at).toLocaleDateString('ja-JP'))}・${esc(d.panel.views.join('／'))}）</b></header><div>${mdLite(d.panel.text)}</div></article>` : ''}
+    </div>`;
   el.querySelectorAll('[data-mat]').forEach(t => t.oninput = () => { d.mat[t.dataset.mat] = t.value; save(); });
   el.querySelectorAll('[data-ans]').forEach(t => t.oninput = () => { (d.ans ||= {})[t.dataset.ans] = t.value; save(); });
   el.querySelectorAll('[data-ans-put]').forEach(b => b.onclick = () => { const k = b.dataset.ansPut, a = el.querySelector(`[data-ans="${k}"]`).value.trim(), m = el.querySelector(`[data-mine="${k}"]`); if (!a) return; m.value = (m.value.trim() ? m.value.replace(/\s+$/, '') + '\n' : '') + a; m.dispatchEvent(new Event('input')); m.focus(); });
@@ -480,6 +498,23 @@ async function kaken(el) {
     await db.setKV('kakenForm', { kind: $('#kf-kind', el).value.trim(), year: $('#kf-year', el).value.trim(), url: $('#kf-url', el).value.trim(), checked: $('#kf-ok', el).checked ? new Date().toLocaleDateString('ja-JP') : '', sections });
     kaken(el);
   };
+  { const pk = () => [...el.querySelectorAll('[data-kv]:checked')].map(x => x.dataset.kv);
+    const upd = () => { const n = pk().length; $('#kk-panel-n', el).textContent = n < 2 ? '2人以上えらんでください' : n > 4 ? '4人までにしてください' : `${n}人で読みます`; $('#kk-panel-go', el).disabled = n < 2 || n > 4; };
+    el.querySelectorAll('[data-kv]').forEach(c => c.onchange = () => { d.panelPick = pk(); save(); upd(); }); upd();
+    $('#kk-panel-go', el).onclick = async () => {
+      const text = SECS.filter(([k]) => (d.mine[k] || '').trim()).map(([k, h]) => `【${h}】\n${d.mine[k]}`).join('\n\n');
+      if (!text.trim()) { sheetAlert('「先生の言葉で」の欄に、読んでほしい文を書いてから押してください。'); return; }
+      const views = KV_.filter(v => pk().includes(v.id));
+      const book = await db.getKV('nameBook', { entries: [] });
+      const { mask } = await import('./anon.js');
+      const { kakenPanelSystem } = await import('./check.js');
+      try {
+        const res = await ask([{ customId: 'kaken-panel', system: kakenPanelSystem(views), user: mask(`科研費の研究計画調書（下書き）です。上の読み手それぞれの観点で読んでください。\n\n----\n${text}`, book) }], { title: `${views.length}人の目で申請書を読みくらべる`, batch: false, maxTokens: 900 * views.length + 600, book });
+        if (!res || !res.results?.[0]) return;
+        d.panel = { at: new Date().toISOString(), views: views.map(v => v.name), text: unmask(res.results[0].text, book) }; await save();
+        kaken(el); setTimeout(() => $('#kk-panel', el)?.scrollIntoView({ block: 'start' }), 100);
+      } catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
+    }; }
   $('#kk-go', el).onclick = async () => {
     if (!Object.values(d.mat).join('').trim()) { sheetAlert('材料を1つ以上書いてください。'); return; }
     const book = await db.getKV('nameBook', { entries: [] });

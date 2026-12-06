@@ -228,6 +228,16 @@ ${views.map(v => `## ${v.name}（${STRENGTHS[v.strength] || 'ふつう'}）\n- �
 ## そろって言っていること（2人以上が、別の理由で同じ所を挙げたもの。なければ「なし」）
 ## 意見が割れていること（観点によって見方が分かれた所。先生が決めるところ。なければ「なし」）`;
 }
+// 科研費の申請書を、観点のちがう読み手で読みくらべる（v1.62）。読むのは先生が「先生の言葉で」に書いた文だけ
+export const KAKEN_VIEWS = [
+  { id: 'k-same', name: '同じ分野の審査委員の目', look: '学術的な問いの新しさ、先行研究との差、方法で問いに答えられるか、計画の実行可能性', strength: 'strict' },
+  { id: 'k-near', name: '隣の分野の審査委員の目', look: '専門外にも意義が伝わるか、用語の説明、なぜ今この研究か', strength: 'normal' },
+  { id: 'k-ethic', name: '研究倫理・当事者の目', look: '協力者への負担と配慮、同意と個人情報、当事者の力を生かす書き方か', strength: 'normal' },
+  { id: 'k-fund', name: '計画と予算の目', look: '年次計画と体制、経費が計画と対応しているか、達成の見通し', strength: 'normal' },
+];
+export function kakenPanelSystem(views) {
+  return panelSystem(views, 'grad', 'first').replace('論文を', '科研費の研究計画調書（下書き）を').replace(/いまは大学院生の論文の、[^\n]*\n/, 'いまは、先生ご自身が書いた科研費の研究計画調書の下書きです。審査で問われそうなところを、観点ごとに挙げてください。\n');
+}
 export function panelUser(chapters, paperAlias) {
   const body = chapters.filter(c => !isRefHead(c.title)).map(c => `【${c.title}】\n${c.text}`).join('\n\n');
   return `論文（${paperAlias}）です。上の読み手それぞれの観点で読んでください。\n\n----\n${body}`;
