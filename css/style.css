@@ -1193,3 +1193,9 @@ html[data-fx=off] #mm-rec.rec-on { animation: none; }
 .memo-item audio { width: 100%; }
 .memo-img { max-width: 100%; border-radius: 10px; border: 1px solid rgba(0,0,0,.1); }
 .memo-acts { justify-content: flex-end; }
+/* v1.68 手紙：ドライブで見るボタン */
+.letter-drive { display: inline-flex; align-items: center; min-height: 44px; padding: .4rem 1rem; border: 1px solid var(--green-d); border-radius: 12px; color: var(--green-d); text-decoration: none; font-weight: 600; }
+dialog.letter { max-height: 92dvh; overflow-y: auto; }
+.letter-body iframe, .letter-body video { max-height: 52dvh; margin-inline: auto; width: auto; max-width: 100%; height: 52dvh; }
+@supports not (height: 1dvh) { .letter-body iframe, .letter-body video { max-height: 52vh; height: 52vh; } }
+dialog.letter .row.end { gap: .5rem; flex-wrap: wrap; }

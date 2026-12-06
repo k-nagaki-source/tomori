@@ -63,8 +63,8 @@ export async function openLetter() {
     <div class="letter-body">${i.id
       ? `<iframe src="https://drive.google.com/file/d/${i.id}/preview" allow="autoplay; fullscreen" allowfullscreen title="ビデオレター"></iframe>`
       : `<video src="${LOCAL_TEST}" poster="${LOCAL_POSTER}" playsinline controls></video>`}</div>
-    <p class="note">${i.id ? `動画が出ないときは、<a href="https://drive.google.com/file/d/${i.id}/view" target="_blank" rel="noopener">こちらからGoogleドライブで開けます</a>（共有されたGoogleアカウントでログインしてください）。` : 'このPCの中のテスト用の動画です（公開したアプリには入りません）。'}　音が出ます。</p>
-    <div class="row end"><button type="button" class="primary" data-a="close">閉じる</button></div>`;
+    <p class="note">${i.id ? '動画のかわりに「ログイン」と出たときは、下の「Googleドライブで見る」を押してください（ブラウザが、アプリの中ではGoogleのログインを使わせないことがあるためです。共有されたGoogleアカウントで見られます）。' : 'このPCの中のテスト用の動画です（公開したアプリには入りません）。'}　音が出ます。</p>
+    <div class="row end">${i.id ? `<a class="btn ghost letter-drive" href="https://drive.google.com/file/d/${i.id}/view" target="_blank" rel="noopener">▶ Googleドライブで見る</a>` : ''}<button type="button" class="primary" data-a="close">閉じる</button></div>`;
   document.body.appendChild(d); d.showModal();
   const close = async () => { d.querySelector('.letter-body').innerHTML = ''; d.close(); d.remove(); await db.setKV('letterSeen', true); };
   d.querySelector('[data-a=close]').onclick = close;
