@@ -1,5 +1,5 @@
 // 小さな音と振動（v1.52e）。設定でオン・オフ（はじめは両方オフ）。音は端末の中で作る小さな電子音で、ファイルも通信も使わない。
-// 振動は Android など対応している端末だけ（iPhone・iPad の Safari は振動の仕組みがないので、鳴らずに何も起きない）。
+// 振動は Android ではふつうに、iPhone・iPad では下の「コツン」で（効くかは iOS の版しだい）。
 let st = { sound: false, buzz: false }, ac = null;
 export const feelState = () => ({ ...st });
 export function setFeel(next) { st = { ...st, ...next }; }
@@ -26,10 +26,31 @@ const SOUNDS = {
 };
 const BUZZ = { tap: 6, done: [10, 50, 14], pet: [8, 30, 8], undo: 10 };
 
+// iPhone・iPad（v1.53）：Safari には振動の仕組みがない。かわりに、Safari の「スイッチ」の部品が切りかわるときの小さな「コツン」を借りる。
+// iOS 17.4〜26.4 で効いたと報告がある方法。iOS 26.5 で止められたという報告もあり、マユさんの iPhone で効くかは未確認（実機で試すまで分からない）。
+// 効かない端末では、何も起きないだけ（こわれない）。押した指の動きの中でしか鳴らない。
+let tick = null;
+function iosTick(times = 1) {
+  try {
+    if (!tick) {
+      tick = document.createElement('label');
+      tick.setAttribute('aria-hidden', 'true');
+      tick.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+      const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
+      tick.appendChild(i); document.body.appendChild(tick);
+    }
+    tick.click();
+    for (let n = 1; n < times; n++) setTimeout(() => tick.click(), n * 70);
+  } catch {}
+}
+const IOS_TIMES = { tap: 1, done: 2, pet: 2, undo: 1 };
+
 export function feel(kind = 'tap') {
   if ((window.__TOMORI_FX || 'full') === 'off') return;
   if (st.sound && SOUNDS[kind]) tone(SOUNDS[kind]);
-  if (st.buzz && navigator.vibrate) try { navigator.vibrate(BUZZ[kind] || 6); } catch {}
+  if (!st.buzz) return;
+  if (navigator.vibrate) { try { navigator.vibrate(BUZZ[kind] || 6); } catch {} }
+  else iosTick(IOS_TIMES[kind] || 1);
 }
 
 // ボタン・タブを押したら、ピコッ（文字を打つ欄や、長い作業のボタンでは鳴らさない）

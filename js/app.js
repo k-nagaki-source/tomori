@@ -35,7 +35,7 @@ const stIcon = (st, size = 26) => `<svg class="st-ic st-ic-${st}" width="${size}
 function deskGreeting(papers) {
   const n = st => papers.filter(p => p.status === st).length;
   const h = new Date().getHours();
-  const hello = h < 10 ? 'おはようございます。' : h < 18 ? 'こんにちは。' : 'おつかれさまです。';
+  const hello = h < 4 ? 'おつかれさまです。' : h < 10 ? 'おはようございます。' : h < 18 ? 'こんにちは。' : 'おつかれさまです。'; // 深夜に「おはよう」と言わない
   if (!papers.length) return { mood: 'smile', text: `${hello}論文を入れてもらえたら、となりで一緒に読みますね。` };
   if (n('finishing')) return { mood: 'idea', text: `${hello}仕上げ待ちが${n('finishing')}本あります。先生のひとことで、学生さんの次の一歩が決まります。` };
   if (n('drafted')) return { mood: 'idea', text: `${hello}コメントの下書きが${n('drafted')}本ぶん届いています。まずご自分の目で読んでから、使うところだけカルテに写してくださいね。` };
@@ -424,7 +424,7 @@ async function renderPaper(id) {
   view.innerHTML = `
   <div class="paper-head">
     <a href="#desk" class="ghost small p-back">← 今日の机</a>
-    <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small></h2>
+    <h2>${esc(show(b, p.alias))} <small>${esc(show(b, p.title || ''))}・${p.mode === 'grad' ? '院生' : '卒論'}</small>${(() => { const st = Date.parse(p.createdAt || ''); if (!st) return ''; const end = p.status === 'done' && p.updatedAt ? Date.parse(p.updatedAt) : Date.now(); const dd = Math.max(0, Math.floor((end - st) / 864e5)); return `<span class="p-age" title="この稿を受け取った日から数えています（効果を見るための目安）">${p.status === 'done' ? `受け取りから${dd}日で済` : `受け取りから${dd}日`}</span>`; })()}</h2>
     <button type="button" class="p-state" id="p-state" aria-label="状態と稿の段階を変える"><span class="p-state-dot pd-${esc(p.status)}"></span>${esc(STATUS[p.status] || '')}・${esc((STAGES[p.stage || 'first'] || STAGES.first).split('（')[0])} <span aria-hidden="true">▾</span></button>
     <div class="p-state-box" id="p-state-box">
       <label class="small">状態 <select id="st">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -865,16 +865,21 @@ async function renderBackup() {
     await sheetAlert(`${n}件を足しました。${gotNames ? `名前の鍵帳に${gotNames}人を足しました。` : ''}`); await checkBatches(false); location.hash = '#desk';
   };
   $('#b-import').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    if (!await sheetConfirm('この控えファイルの内容で置き換えますか？（いまの状態も控えておきます）', { ok: '置き換える', cancel: 'やめる' })) return;
-    const data = JSON.parse(await f.text());
+    const f = e.target.files[0]; if (!f) return; e.target.value = '';
+    // 先に中身を読んで、何が入っているかを見せてから置き換える（壊れたファイルは、何も変えずに止める）
+    let data;
+    try { data = JSON.parse(await f.text()); } catch { sheetAlert('このファイルは控えとして読めませんでした（何も変えていません）。Tomoriで書き出した .json の控えを選んでください。'); return; }
+    if (!data || typeof data !== 'object' || !Array.isArray(data.papers)) { sheetAlert('このファイルには論文の控えが見つかりませんでした（何も変えていません）。'); return; }
+    const when = (data.kv || []).find(r => r.id === 'lastDailyBackup')?.value || '';
+    if (!await sheetConfirm(`この控えファイルの内容で、いまの中身を置き換えますか？\n\n入っているもの：論文 ${data.papers.length}本・カルテ ${(data.karte || []).length}件${when ? `（${when}ごろの控え）` : ''}\n\nいまの状態も控えておくので、あとから戻せます。足したいだけなら「もう1台の控えを足す」を使ってください。`, { ok: '置き換える', cancel: 'やめる' })) return;
     let nb = null;
     if (data.nameBookLocked) {
       const pass = await askPass({ title: '名前の鍵帳をあける', note: '控えをつくったときの合言葉を入れてください。', okLabel: 'あける', skipLabel: '鍵帳は戻さない' });
       if (pass === null) return;
       if (pass) { nb = await unlockBook(data.nameBookLocked, pass); if (!nb) { sheetAlert('合言葉がちがうため、あけられませんでした。'); return; } }
     }
-    await db.snapshot('読み込み前の自動控え'); await db.loadDump(data);
+    await db.snapshot('読み込み前の自動控え');
+    try { await db.loadDump(data); } catch (er) { sheetAlert(er.message || '読み込めませんでした（何も変えていません）'); return; }
     if (nb) await db.setKV('nameBook', nb);
     await sheetAlert('読み込みました'); renderBackup();
   };
@@ -883,6 +888,7 @@ async function renderBackup() {
     await db.restore(b.dataset.r); await sheetAlert('元に戻しました'); location.reload();
   });
   $('#repair').onclick = async () => {
+    if (!navigator.onLine) { sheetAlert('いまは通信がつながっていません。修理は、アプリの部品を取り直すので、通信がつながってから押してください（データはそのままです）。'); return; }
     const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
     for (const r of regs) await r.unregister();
     for (const k of await caches.keys()) await caches.delete(k);
@@ -978,7 +984,7 @@ async function renderSettings() {
       </ol><p class="note">キーは、ほかの人（このアプリを作った人を含む）には渡さないでください。</p></details>
       <label>APIキー（${esc(T)}ご自身のもの。この端末の中だけに置きます）<input id="s-key" type="password" value="${esc(s.apiKey)}" placeholder="未設定なら練習モード（0円）"></label>
       <label>モデル<select id="s-model">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}" ${k === s.model ? 'selected' : ''}>${v.label}（入力$${v.inUsd}・出力$${v.outUsd}／100万トークン）</option>`).join('')}</select></label>
-      <label>月の上限額（円）<input id="s-cap" type="number" min="0" step="100" value="${s.cap || DEFAULT_MONTHLY_CAP_YEN}"></label>
+      <label>月の上限額（円）<input id="s-cap" type="number" min="0" step="100" value="${s.cap ?? DEFAULT_MONTHLY_CAP_YEN}"></label>
       <label>1ドル何円で計算するか<input id="s-yen" type="number" min="50" step="1" value="${s.yen || DEFAULT_YEN_PER_USD}"></label>
       <p class="note">AIに頼むときは毎回、先に「いくらかかるか」をお見せし、もう一度押すまで送りません。上限額を超えるときは送れないようにしています。（例外は1つだけ：「先回りのヒント」の部屋で、ご自身で「おまかせ」を選んだとき。）</p>
     </div>
@@ -1003,7 +1009,7 @@ async function renderSettings() {
       ${[['full', 'たっぷり（運んでくる・走ってくる・灯る）'], ['quiet', 'ひかえめ（小さく知らせるだけ）'], ['off', 'なし']].map(([k, v]) => `<label><input type="radio" name="fx" value="${k}" ${k === (window.__TOMORI_FX || 'full') ? 'checked' : ''}> ${v}</label>`).join('')}
       <h3 class="feel-h">音と振動</h3>
       <label class="row"><input type="checkbox" id="s-sound" ${(await db.getKV('feel', {})).sound ? 'checked' : ''}> ボタンを押すと、小さく「ピコッ」と鳴る（できたときは「ポロン」）</label>
-      <label class="row"><input type="checkbox" id="s-buzz" ${(await db.getKV('feel', {})).buzz ? 'checked' : ''}> 押したときに、スマホが小さくふるえる（Androidのみ。iPhone・iPadは仕組みがなく、ふるえません）</label>
+      <label class="row"><input type="checkbox" id="s-buzz" ${(await db.getKV('feel', {})).buzz ? 'checked' : ''}> 押したときに、スマホが小さくふるえる（Android。iPhoneは iOS の版によって「コツン」と小さく。効くかは実機で未確認）</label>
       <button type="button" class="ghost small" id="s-feel-try">ためしに鳴らす</button>
       <p class="note">はじめはどちらもオフです。音は端末の中で作る小さな音で、どこにも送りません。演出を「なし」にすると、音も振動も止まります。</p>
     </div>
@@ -1080,7 +1086,7 @@ async function renderSettings() {
     await db.snapshot('設定を変える前の控え');
     await db.setKV('apiKey', $('#s-key').value.trim());
     await db.setKV('model', $('#s-model').value);
-    await db.setKV('monthlyCapYen', Number($('#s-cap').value));
+    await db.setKV('monthlyCapYen', $('#s-cap').value === '' ? DEFAULT_MONTHLY_CAP_YEN : Math.max(0, Number($('#s-cap').value) || 0)); // 空欄は「はじめの上限」に（0円にしない）
     { const y = Number($('#s-yen').value); await db.setKV('yenPerUsd', y >= 50 && y <= 1000 ? y : 150); }
     await db.setKV('defaultMode', view.querySelector('input[name=dm]:checked').value);
     await db.setKV('opening', view.querySelector('input[name=op]:checked').value);
@@ -1192,6 +1198,7 @@ async function boot() {
   await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => { console.warn('毎日の控えがとれませんでした', e); window.__TOMORI_BACKUP_FAIL = true; }); // 控えがとれなくても、アプリは開く（机の上で知らせる）
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
   window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => document.querySelectorAll('.owl-flyer, .dog-peek').forEach(x => x.remove())); // 画面を移ったら、吹き出しは持ちこさない
   document.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest?.('.gc-pt[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } }); // 図の点はキーでも押せる
   document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
     if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => { reward('控えを外に置きました。これで安心です'); route(); }).catch(er => er.name !== 'AbortError' && sheetAlert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
@@ -1206,7 +1213,7 @@ async function boot() {
     // 音と振動のスイッチ（ここから2手で切りかえられる。設定の「くわしい設定」の中と同じもの）
     const fs = await db.getKV('feel', {}), box = document.createElement('div');
     box.className = 'more-feel';
-    box.innerHTML = `<label class="row"><input type="checkbox" data-f="sound" ${fs.sound ? 'checked' : ''}> 押したときの小さな音（ピコッ）</label><label class="row"><input type="checkbox" data-f="buzz" ${fs.buzz ? 'checked' : ''}> 押したときの小さな振動（Androidのみ）</label>`;
+    box.innerHTML = `<label class="row"><input type="checkbox" data-f="sound" ${fs.sound ? 'checked' : ''}> 押したときの小さな音（ピコッ）</label><label class="row"><input type="checkbox" data-f="buzz" ${fs.buzz ? 'checked' : ''}> 押したときの小さな振動（iPhoneは機種と版しだい）</label>`;
     sh.body.appendChild(box);
     box.querySelectorAll('[data-f]').forEach(c => c.onchange = async () => { const f = { ...(await db.getKV('feel', {})), [c.dataset.f]: c.checked }; await db.setKV('feel', f); setFeel(f); if (c.checked) feel(c.dataset.f === 'sound' ? 'done' : 'tap'); });
   };

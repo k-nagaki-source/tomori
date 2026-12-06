@@ -1,6 +1,6 @@
 // 通信が切れても画面だけは開けるようにする（アプリの本体だけを端末に置く）
 // 版を上げたら CACHE の名前を変える
-const CACHE = 'tomori-v1.52e';
+const CACHE = 'tomori-v1.53';
 const FILES = ['./', './index.html', './css/style.css', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './manifest.json', './rescue.html', './js/rescue.js', './js/guard.js', './js/growchart.js', './js/checkbook.js', './js/sheet.js', './js/progress.js', './js/icons.js', './js/print.js', './js/dogs.js', './js/opening-lines.js', './js/feel.js', './js/docx.js', './img/ritsu-face.png',
   './js/app.js', './js/config.js', './js/owl.js', './js/store.js', './js/anon.js', './js/ai.js',
   './js/check.js', './js/lock.js', './js/fileread.js', './js/review.js', './js/voice.js', './js/rooms.js', './js/factcheck.js', './js/datepick.js', './js/practice.js', './js/practice2.js', './js/help.js', './js/letter.js', './js/compare.js', './media/tomori_sumi.webm', './media/tomori_sumi.mp4',
@@ -13,5 +13,6 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // AIへの通信などには関わらない
   // 直したらすぐ届くよう、ブラウザの一時保存を通さず取りに行く（つながらないときだけ控えを使う）
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).catch(() => caches.match(e.request)));
+  // 置き場所が404・500を返したときも、端末の控えで開く（公開場所に何かあっても、アプリとデータは使える）
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => r.ok ? r : caches.match(e.request).then(c => c || r)).catch(() => caches.match(e.request)));
 });

@@ -90,7 +90,7 @@ async function wipe() {
 }
 
 $('#r-export').onclick = exportData;
-$('#r-repair').onclick = async () => { await unregisterAll(); DB?.close(); location.href = './'; };
+$('#r-repair').onclick = async () => { if (!navigator.onLine) { alert('いまは通信がつながっていません。修理は、通信がつながってから押してください（データはそのままです）。'); return; } await unregisterAll(); DB?.close(); location.href = './'; };
 $('#r-done-export').onchange = checkWipe; $('#r-word').oninput = checkWipe;
 $('#r-wipe').onclick = wipe;
 showState();

@@ -30,7 +30,7 @@ export async function renderRooms(view) {
   view.innerHTML = `<section class="rooms-hub">
     <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>部屋</h2>
       <p class="note">ひとつのアプリの中に、部屋が増えていきます。いまは試作なので、まだ中身が育っていない部屋は「見本」で画面と動きだけ見られます。</p></div></div>
-    <div class="room-grid">${ROOMS.map(r => `<a class="room-card" href="#room/${r.id}"><span class="room-ic">${r.icon}</span><b>${r.name}</b><small>${r.line}</small>${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</a>`).join('')}</div>
+    <div class="room-grid">${[...ROOMS].sort((a, b) => (a.stage === '準備中') - (b.stage === '準備中')).map(r => `<a class="room-card" href="#room/${r.id}"><span class="room-ic">${r.icon}</span><b>${r.name}</b><small>${r.line}</small>${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</a>`).join('')}</div>
   </section>`;
 }
 

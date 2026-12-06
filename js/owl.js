@@ -25,7 +25,7 @@ export function setMood(el, mood) {
 
 // 下読みが終わったら、飛んでくる
 export function flyIn(message = '') {
-  document.querySelectorAll('.owl-flyer').forEach(x => x.remove());
+  document.querySelectorAll('.owl-flyer, .dog-peek').forEach(x => x.remove()); // 吹き出しは画面に1つまで
   const off = window.__TOMORI_FX === 'off';
   if (off && !message) return;
   const wrap = document.createElement('div');
@@ -44,6 +44,7 @@ export function flyIn(message = '') {
 export function peekDogs(message = '') {
   const fx = window.__TOMORI_FX || 'full';
   if (fx === 'off' && !message) return;
+  if (document.querySelector('.owl-flyer')) return; // トモリが話しているあいだは、重ねない
   document.querySelectorAll('.dog-peek').forEach(x => x.remove());
   const wrap = document.createElement('div');
   wrap.className = 'dog-peek' + (fx === 'full' ? '' : ' plain');

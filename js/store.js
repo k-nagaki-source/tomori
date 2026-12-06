@@ -62,8 +62,11 @@ export async function snapshot(note = '') {
   const data = await dumpAll();
   const b = { id: uid(), at: new Date().toISOString(), note, data };
   // 古い控えを先に片づけてから、新しい控えを置く（空きが少ないときに、新しい控えが置けなくなるのを防ぐ）
-  const old = (await all('backups')).map(x => ({ id: x.id, at: x.at })).sort((a, b) => b.at.localeCompare(a.at));
-  for (const o of old.slice(Math.max(0, BACKUP_KEEP - 1))) await del('backups', o.id);
+  // 毎日の自動控えは、新しい5日分を先に守る（設定を何度も保存しても、何日か前の控えが押し出されないように）
+  const old = (await all('backups')).map(x => ({ id: x.id, at: x.at, daily: x.note === '毎日の自動控え' })).sort((a, b) => b.at.localeCompare(a.at));
+  const guard = new Set(old.filter(o => o.daily).slice(0, 5).map(o => o.id));
+  const room = Math.max(0, BACKUP_KEEP - 1 - guard.size);
+  for (const o of old.filter(o => !guard.has(o.id)).slice(room)) await del('backups', o.id);
   await put('backups', b);
   return b;
 }
@@ -83,19 +86,19 @@ export async function loadDump(data) {
   const curKv = await all('kv');
   const incoming = new Set((data.kv || []).map(r => r.id));
   // 外へ出す控えに入れていない項目（査読の部屋のもの・呼び名・手紙・CiNiiのID・鍵帳）は、読み込む控えに無ければ、いまのものを残す
-  const KEEP_IF_MISSING = ['nameBook', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'letterSeen', 'ciniiAppId', 'researchmapId', 'fx', 'aiRoute', 'voiceName', 'voiceRate', 'voiceLocalOnly', 'voiceOnlineOk'];
+  const KEEP_IF_MISSING = ['nameBook', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'letterSeen', 'ciniiAppId', 'researchmapId', 'fx', 'aiRoute', 'voiceName', 'voiceRate', 'voiceLocalOnly', 'voiceOnlineOk', 'feel'];
   const keep = curKv.filter(r => KEEP_ALWAYS.includes(r.id) || String(r.id).startsWith('usageLog-') || ((KEEP_IF_MISSING.includes(r.id) || String(r.id).startsWith('review')) && !incoming.has(r.id)));
   if (data.kv) data = { ...data, kv: [...data.kv.filter(r => !keep.some(k => k.id === r.id)), ...keep] };
-  for (const s of Object.keys(data)) {
-    if (!STORES.includes(s) || s === 'backups') continue;
-    await new Promise((res, rej) => {
-      const t = db.transaction(s, 'readwrite');
-      const os = t.objectStore(s);
-      os.clear();
-      for (const row of data[s]) os.put(row);
-      t.oncomplete = res; t.onerror = () => rej(t.error);
-    });
-  }
+  // 全部の保管場所を1つの書きこみにまとめる。途中でつまずいたら、何も変えずに元のまま（途中まで消えることがない）
+  const stores = Object.keys(data).filter(s => STORES.includes(s) && s !== 'backups' && Array.isArray(data[s]));
+  if (!stores.length) throw new Error('控えの中身が読めませんでした（何も変えていません）');
+  await new Promise((res, rej) => {
+    const t = db.transaction(stores, 'readwrite');
+    t.oncomplete = res; t.onerror = () => rej(t.error || new Error('書きこめませんでした')); t.onabort = () => rej(t.error || new Error('読みこみを取りやめました（何も変えていません）'));
+    try {
+      for (const s of stores) { const os = t.objectStore(s); os.clear(); for (const row of data[s]) os.put(row); }
+    } catch (e) { try { t.abort(); } catch {} rej(new Error('控えの中に読めない行がありました（何も変えていません）：' + e.message)); }
+  });
 }
 
 // もう1台（スマホ⇔PC）の控えを「足す」。いまのデータは消さず、同じ論文は新しい方で上書きする。
