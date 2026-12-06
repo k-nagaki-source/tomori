@@ -941,3 +941,108 @@ html[data-fx=off] .opening.sc-back .dogs { animation: none; }
 @keyframes dwNod { from { transform: translateY(0) rotate(0); } to { transform: translateY(1.6px) rotate(1.5deg); } }
 @keyframes dwTrot { 0% { transform: rotate(17deg); } 50% { transform: rotate(0deg) translateY(-2.5px); } 100% { transform: rotate(-17deg); } }
 @media (prefers-reduced-motion: reduce) { .dw .head { animation: none; } }
+/* v1.52c 歩く2匹を原画の筆で全部描き直し：横顔で歩き、振り向くと正面の顔（原画）。脚は2節で、手首・足首が返る */
+.dw.ren { width: 108px; } .dw.ritsu { width: 132px; }
+.dw { --gait: .5s; } .dw.ren { --gait: .44s; }
+.dw .leg, .dw .leg .shin { animation: dwStepU var(--gait) linear infinite; animation-direction: normal; }
+.dw .leg .shin { animation-name: dwStepL; }
+.dw .leg.b1, .dw .leg.b2 { animation-name: dwHindU; } .dw .leg.b1 .shin, .dw .leg.b2 .shin { animation-name: dwHindL; }
+.dw .leg.b2, .dw .leg.b2 .shin, .dw .leg.f1, .dw .leg.f1 .shin { animation-delay: calc(var(--gait) * -.5); }
+.dw .leg.b1, .dw .leg.b1 .shin { animation-delay: calc(var(--gait) * -.06); } .dw .leg.b2, .dw .leg.b2 .shin { animation-delay: calc(var(--gait) * -.56); }
+.dw.ren .leg { animation-duration: var(--gait); }
+.dw .dw-svg { animation: dwBob2 var(--gait) ease-in-out infinite; }
+.dw .head { animation: dwNod2 var(--gait) ease-in-out infinite; transition: transform .5s cubic-bezier(.3, 1.3, .5, 1); }
+.dw .tail { animation: dwWag2 calc(var(--gait) * 2) ease-in-out infinite alternate; }
+.dw.wait .leg, .dw.look .leg, .dw.wait .shin, .dw.look .shin, .dw.wait .dw-svg, .dw.look .dw-svg, .dw.wait .head, .dw.look .head { animation: none; }
+.dw.look .tail { animation: dwWag2 .2s ease-in-out infinite alternate; } .dw.wagwag .tail { animation-duration: .11s; }
+/* 振り向き：横顔が少しつぶれて消え、正面の顔がふくらんで出る（首のところで回る） */
+.dw .hs, .dw .hf { transition: opacity .2s ease, transform .4s cubic-bezier(.3, 1.3, .5, 1); }
+.dw .hf { opacity: 0; transform: scaleX(.72) rotate(6deg); }
+.dw.look .hs { opacity: 0; transform: scaleX(.6) translateX(-6px); }
+.dw.look .hf { opacity: 1; transform: rotate(-7deg) translate(-3px, -2px); }
+.dw.ren.look .hf { transform: rotate(8deg) translate(-2px, -1px); }
+.dw.pet .hf { transform: rotate(-9deg) translate(-3px, 1px); } .dw.ren.pet .hf { transform: rotate(6deg) translate(-2px, 1px); }
+.dw.look .head, .dw.pet .head { transform: none; }
+.dw .eyes-up { opacity: 0; transition: opacity .15s ease; } .dw .eyes-shut { transition: opacity .15s ease; }
+.dw.look .eyes-up { opacity: 1; } .dw.look .eyes-shut { opacity: 0; }
+.dw.pet .eyes-up { opacity: 0; } .dw.pet .eyes-shut { opacity: 1; }
+.dw.ren .dw-heart { right: 4%; } .dw.ritsu .dw-heart { right: 6%; }
+.dog-pop .dw-svg { overflow: hidden; } .dog-pop .dw .hs { display: none; }
+@keyframes dwStepU { 0% { transform: rotate(-19deg); } 58% { transform: rotate(17deg); } 76% { transform: rotate(6deg); } 100% { transform: rotate(-19deg); } }
+@keyframes dwStepL { 0%, 54% { transform: rotate(0); } 70% { transform: rotate(58deg); } 86% { transform: rotate(14deg); } 100% { transform: rotate(-4deg); } }
+@keyframes dwHindU { 0% { transform: rotate(-15deg); } 58% { transform: rotate(16deg); } 78% { transform: rotate(2deg); } 100% { transform: rotate(-15deg); } }
+@keyframes dwHindL { 0%, 50% { transform: rotate(0); } 62% { transform: rotate(-8deg); } 76% { transform: rotate(24deg); } 92% { transform: rotate(4deg); } 100% { transform: rotate(0); } }
+@keyframes dwBob2 { 0%, 50%, 100% { transform: translateY(0); } 25%, 75% { transform: translateY(-1.6px); } }
+@keyframes dwNod2 { 0%, 50%, 100% { transform: rotate(0) translateY(0); } 25%, 75% { transform: rotate(-1.8deg) translateY(.6px); } }
+@keyframes dwWag2 { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) { .dw .leg, .dw .shin, .dw .dw-svg, .dw .head, .dw .tail { animation: none !important; } .dw .hs, .dw .hf { transition: none; } }
+/* v1.52d オープニング：季節の景色・余韻 */
+.opening { transition: opacity .9s ease; cursor: pointer; }
+.opening .stage, .opening .tagline { position: relative; z-index: 2; } .opening .opening-skip { z-index: 3; }
+.opening-short .tagline { animation: light 1s ease-out .55s both; }
+.opening .tagline { max-width: 86vw; text-align: center; line-height: 1.7; letter-spacing: .04em; }
+.op-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+/* 夏：うしろに寄せては返す波と、淡い日 */
+.ss-summer { background: linear-gradient(180deg, #F7F1E3 0%, #F3EEDF 55%, #E9EEE6 100%); }
+.op-sun { position: absolute; right: 12%; top: 12%; width: 90px; height: 90px; border-radius: 50%; background: radial-gradient(circle, rgba(224,138,60,.28), rgba(224,138,60,0) 70%); }
+.op-waves { position: absolute; left: 0; bottom: 0; width: 200%; height: 26vh; }
+.op-waves path { animation: opWave 9s linear infinite; }
+.op-waves .w1 { fill: #DCE5DE; } .op-waves .w2 { fill: #C9D7CF; animation-duration: 7s; } .op-waves .w3 { fill: #B7C9BE; animation-duration: 5.5s; }
+@keyframes opWave { from { transform: translateX(0); } to { transform: translateX(-300px); } }
+.op-fly { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #F2B56B; box-shadow: 0 0 10px 4px rgba(242,181,107,.55); opacity: 0; animation: opFly 3.2s ease-in-out infinite; }
+@keyframes opFly { 0%, 100% { opacity: 0; transform: translate(0, 0); } 40% { opacity: 1; } 60% { opacity: .9; transform: translate(14px, -10px); } }
+.ss-summer.is-night { background: linear-gradient(180deg, #E6E2D4 0%, #DCDCCB 60%, #CBD6CC 100%); }
+/* 冬：雪がつもる */
+.op-drift { position: absolute; left: -5%; right: -5%; bottom: 0; height: 10vh; background: #FFFFFF; border-radius: 50% 50% 0 0 / 100% 100% 0 0; box-shadow: 0 -2px 0 rgba(167,174,161,.25); transform: translateY(100%); animation: opDrift 3s ease-out .3s forwards; }
+@keyframes opDrift { to { transform: translateY(35%); } }
+.ss-snow { background: linear-gradient(180deg, #F3F1EB 0%, var(--kinari) 70%); }
+/* 雨：細い雨すじ */
+.opening.ss-rain .fall i { width: 1.4px; height: 26px; border-radius: 1px; background: linear-gradient(#A9B8B4, rgba(169,184,180,0)); opacity: .7; animation-name: opRain; }
+@keyframes opRain { from { transform: translate(0, -30px) rotate(10deg); } to { transform: translate(-30px, 105vh) rotate(10deg); } }
+.ss-rain { background: linear-gradient(180deg, #ECEBE4 0%, var(--kinari) 70%); }
+/* 若葉 */
+.opening.ss-shinryoku .fall i { background: #B6C79A; } .opening.ss-shinryoku .fall i:nth-child(2n) { background: #9CB07E; }
+/* 秋の夜の月 */
+.op-moon { position: absolute; left: 14%; top: 10%; width: 54px; height: 54px; border-radius: 50%; background: #FBF3DC; box-shadow: 0 0 28px 8px rgba(251,243,220,.7); }
+.ss-leaf.is-night { background: linear-gradient(180deg, #E4DED0 0%, #EDE6D7 70%); }
+.opening .fall { z-index: 1; }
+html[data-fx=off] .op-bg, html[data-fx=quiet] .op-bg > :not(.op-drift):not(.op-moon):not(.op-sun):not(svg) { display: none; }
+html[data-fx=off] .opening, html[data-fx=off] .op-waves path, html[data-fx=off] .op-drift { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .op-waves path, .op-fly, .op-drift { animation: none; } .op-drift { transform: translateY(35%); } }
+/* v1.52d レンとリツ（新しい絵描き）：振り向きは4分の3の顔（白目・眉なし、黒い粒の目）、あおむけで「だだこね」 */
+.dw .mouth-o { opacity: 0; } .dw .mouth, .dw .mouth-o { transition: opacity .15s ease; }
+.dw.look .mouth { opacity: 0; } .dw.look .mouth-o { opacity: 1; }
+.dw.look .hf { transform: rotate(-8deg) translate(-2px, -3px); } .dw.ren.look .hf { transform: rotate(9deg) translate(-3px, -2px); }
+.dw.pet .hf { transform: rotate(-12deg) translate(-3px, 0); } .dw.ren.pet .hf { transform: rotate(12deg) translate(-3px, 0); }
+.dw .dw-back { position: absolute; left: 0; top: 0; width: 100%; height: auto; overflow: visible; opacity: 0; pointer-events: none; transform-origin: 55% 92%; }
+.dw.tt .dw-svg { transition: opacity .12s ease; transform-origin: 50% 95%; }
+.dw.tt.flop .dw-svg { opacity: 0; }
+.dw.tt.flop .dw-back { opacity: 1; animation: dwFlopIn .45s cubic-bezier(.3, 1.6, .5, 1) both; }
+.dw.tt.unflop .dw-svg { animation: dwPopUp .42s cubic-bezier(.3, 1.6, .5, 1) both; }
+.dw.tt.shake .dw-svg { animation: dwShake .6s ease-in-out both; }
+.dw .roll { transform-box: view-box; } .dw .kick, .dw .kshin, .dw .bhead, .dw .btail { transform-box: view-box; }
+.dw.wiggle .roll { animation: dwRock .36s ease-in-out infinite alternate; }
+.dw.wiggle .kick { animation: dwKick .19s ease-in-out infinite alternate; }
+.dw.wiggle .kick.k1, .dw.wiggle .kick.k4 { animation-direction: alternate-reverse; }
+.dw.wiggle .kick.k2 { animation-duration: .23s; }
+.dw.wiggle .kshin { animation: dwKickL .19s ease-in-out infinite alternate-reverse; }
+.dw.wiggle .bhead { animation: dwHeadRoll .36s ease-in-out infinite alternate-reverse; }
+.dw.wiggle .btail { animation: dwSweep .24s ease-in-out infinite alternate; }
+.dw .jt { opacity: 0; } .dw.wiggle .jt { animation: dwJt .36s steps(1) infinite; }
+.dw .puff path { opacity: 0; } .dw.tt.flop .puff path { animation: dwPuff .8s ease-out both; } .dw.tt.flop .puff .p2 { animation-delay: .08s; }
+.dw .bt-happy { opacity: 0; } .dw.pet .bt-happy { opacity: 1; } .dw.pet .bt-mad { opacity: 0; }
+.dw.tt.flop .dw-heart { right: 46%; top: 14%; }
+@keyframes dwFlopIn { 0% { transform: scale(1.06, .5) translateY(8px); opacity: 0; } 45% { transform: scale(.94, 1.1); opacity: 1; } 100% { transform: none; } }
+@keyframes dwPopUp { 0% { transform: scale(1.1, .55); } 55% { transform: scale(.95, 1.08); } 100% { transform: none; } }
+@keyframes dwShake { 0%, 100% { transform: none; } 15% { transform: rotate(-5deg) scaleX(.97); } 32% { transform: rotate(5deg) scaleX(.97); } 49% { transform: rotate(-4deg); } 66% { transform: rotate(3deg); } 83% { transform: rotate(-1.5deg); } }
+@keyframes dwRock { from { transform: rotate(-4deg) translateX(-2px); } to { transform: rotate(4deg) translateX(2px); } }
+@keyframes dwKick { from { transform: rotate(-16deg); } to { transform: rotate(14deg); } }
+@keyframes dwKickL { from { transform: rotate(-20deg); } to { transform: rotate(16deg); } }
+@keyframes dwHeadRoll { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+@keyframes dwSweep { from { transform: rotate(-10deg); } to { transform: rotate(8deg); } }
+@keyframes dwJt { 0% { opacity: .9; transform: translateY(0); } 50% { opacity: .35; transform: translateY(-3px); } }
+@keyframes dwPuff { 0% { opacity: 0; transform: scale(.4) translateY(4px); } 30% { opacity: .9; } 100% { opacity: 0; transform: scale(1.3) translateY(-6px); } }
+.dw .puff path { transform-box: fill-box; transform-origin: 50% 100%; }
+@media (prefers-reduced-motion: reduce) { .dw .roll, .dw .kick, .dw .kshin, .dw .bhead, .dw .btail, .dw .jt, .dw .puff path, .dw .dw-back, .dw.tt .dw-svg { animation: none !important; } }
+.feel-h { margin-top: 1.1em; font-size: 1rem; }
+.more-feel { margin-top: .8em; padding-top: .7em; border-top: 1px solid var(--hair, #e3dccd); display: grid; gap: .3em; } .more-feel label { min-height: 44px; align-items: center; }

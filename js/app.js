@@ -3,6 +3,7 @@ import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD 
 import * as db from './store.js';
 import { owlSVG, setMood, flyIn, peekDogs, reward, playOpening, carry, cheer, glow } from './owl.js';
 import { walkBy, happyPop, maybeWander } from './dogs.js';
+import { feel, setFeel, watchTaps } from './feel.js';
 import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, protectAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
@@ -619,7 +620,7 @@ async function renderPaper(id) {
     await karte(id, 'teacher', mk('what'), { next: mk('next'), good: mk('good'), ask: mk('ask'), grew: mk('grew'), share: !!f.get('share'), ...(asIs.length ? { aiAsIs: asIs } : {}) });
     await db.setKV('kformDraft-' + id, null);
     kSheet?.close(); kSheet = null;
-    setTimeout(() => val('grew') ? walkBy({ message: 'できるようになったことが、ひとつ増えました', force: true }) : happyPop(), 500); // いちばん喜ぶのは、先生が学生の「できた」を見つけたとき
+    feel('done'); setTimeout(() => val('grew') ? walkBy({ message: 'できるようになったことが、ひとつ増えました', force: true }) : happyPop(), 500); // いちばん喜ぶのは、先生が学生の「できた」を見つけたとき
     if (!val('ask')) setTimeout(() => flyIn('問いを1つ添えておくと、面談で「待つ」ことができます'), 400); // 止めずに、一声だけ
     renderPaper(id).then(() => { view.querySelector('[data-t=kt]').click(); const li = view.querySelector('.karte li:last-child'); li?.scrollIntoView({ block: 'nearest' }); glow(li); });
   };
@@ -1000,6 +1001,11 @@ async function renderSettings() {
     </div>
     <div class="card"><h3>演出（トモリ・レン・リツの動き）</h3>
       ${[['full', 'たっぷり（運んでくる・走ってくる・灯る）'], ['quiet', 'ひかえめ（小さく知らせるだけ）'], ['off', 'なし']].map(([k, v]) => `<label><input type="radio" name="fx" value="${k}" ${k === (window.__TOMORI_FX || 'full') ? 'checked' : ''}> ${v}</label>`).join('')}
+      <h3 class="feel-h">音と振動</h3>
+      <label class="row"><input type="checkbox" id="s-sound" ${(await db.getKV('feel', {})).sound ? 'checked' : ''}> ボタンを押すと、小さく「ピコッ」と鳴る（できたときは「ポロン」）</label>
+      <label class="row"><input type="checkbox" id="s-buzz" ${(await db.getKV('feel', {})).buzz ? 'checked' : ''}> 押したときに、スマホが小さくふるえる（Androidのみ。iPhone・iPadは仕組みがなく、ふるえません）</label>
+      <button type="button" class="ghost small" id="s-feel-try">ためしに鳴らす</button>
+      <p class="note">はじめはどちらもオフです。音は端末の中で作る小さな音で、どこにも送りません。演出を「なし」にすると、音も振動も止まります。</p>
     </div>
     <div class="card" id="voice-card"><h3>声（論文ラジオ・要点ラジオ）</h3>
       <label>読み上げる声<select id="s-voice"></select></label>
@@ -1012,6 +1018,10 @@ async function renderSettings() {
     <div class="row end"><button class="primary" id="s-save" type="button">保存</button></div>
   </section>`;
   { // 声を選ぶ・試し聴き
+    // 音と振動は、押したらすぐ効く（保存ボタンを待たない）
+    { const apply = async () => { const f = { sound: $('#s-sound').checked, buzz: $('#s-buzz').checked }; setFeel(f); await db.setKV('feel', f); };
+      $('#s-sound').onchange = apply; $('#s-buzz').onchange = apply;
+      $('#s-feel-try').onclick = async () => { await apply(); const f = { sound: $('#s-sound').checked, buzz: $('#s-buzz').checked }; if (!f.sound && !f.buzz) { setFeel({ sound: true }); feel('done'); setFeel(f); } else setTimeout(() => feel('done'), 120); }; }
     const sel = $('#s-voice'), note = $('#s-voice-note'), loc = $('#s-voice-local'), rate = $('#s-rate');
     const fill = () => {
       const vsx = loc.checked ? jaVoices().filter(v => v.localService) : jaVoices(), auto = pickVoice({ localOnly: loc.checked, name: '' });
@@ -1078,6 +1088,7 @@ async function renderSettings() {
     await db.setKV('ciniiAppId', $('#s-cinii').value.trim());
     await db.setKV('letterTitle', $('#s-letter-title').value.trim()); await db.setKV('letterUrl', $('#s-letter-url').value.trim());
     await db.setKV('voiceName', $('#s-voice').value); await db.setKV('voiceRate', Number($('#s-rate').value)); await db.setKV('voiceLocalOnly', $('#s-voice-local').checked); await initVoice();
+    { const f = { sound: $('#s-sound').checked, buzz: $('#s-buzz').checked }; await db.setKV('feel', f); setFeel(f); }
     window.__TOMORI_FX = view.querySelector('input[name=fx]:checked').value; await db.setKV('fx', window.__TOMORI_FX); document.documentElement.dataset.fx = window.__TOMORI_FX;
     await db.setKV('teacherName', $('#s-teacher').value.trim());
     const nl = {}; view.querySelectorAll('[data-label]').forEach(i => nl[i.dataset.label] = i.value.trim() || DEFAULT_LABELS[i.dataset.label]);
@@ -1113,17 +1124,18 @@ async function swap(fn) {
 // 場面ごとのトモリの顔（上の帯の小さなトモリ）。夜おそくは、机でねむそうに
 // オープニングの場面を選ぶ（v1.52）。順番：済のあと → 久しぶり → 朝・夜。季節の舞うものは、それと重ねる。たまに、トモリの顔だけ変わる。
 async function openingScene() {
-  const now = new Date(), hr = now.getHours(), m = now.getMonth() + 1, d = now.getDate();
+  const { pickLine, seasonOf } = await import('./opening-lines.js');
+  const now = new Date(), hr = now.getHours(), m = now.getMonth() + 1;
   const last = await db.getKV('lastOpenAt', ''), away = last ? (now - new Date(last)) / 864e5 : 0;
   const papers = await db.all('papers').catch(() => []);
   const doneRecent = papers.some(p => p.status === 'done' && p.updatedAt && now - new Date(p.updatedAt) < 2 * 864e5 && (!last || new Date(p.updatedAt) > new Date(last) - 864e5));
-  const season = (m === 3 && d >= 20) || (m === 4 && d <= 15) ? 'sakura' : m === 11 ? 'leaf' : m === 12 || m <= 2 ? 'snow' : '';
-  const sc = { season };
-  if (doneRecent) Object.assign(sc, { key: 'done', line: '「済」のあとの日。ほんとうに、おつかれさまでした', face: 'smile' });
-  else if (away >= 3) Object.assign(sc, { key: 'back', line: `${Math.floor(away)}日ぶりですね。おかえりなさい`, face: 'smile' });
-  else if (hr >= 22 || hr < 5) Object.assign(sc, { key: 'night', line: '夜おそくまで、おつかれさまです', face: 'sleepy' });
-  else if (hr >= 5 && hr < 10) Object.assign(sc, { key: 'morning', line: 'おはようございます。今日も、足元から' });
-  else if (m === 1) sc.line = 'しめきりの季節。あと少し、いっしょに';
+  const season = seasonOf(now), night = hr >= 22 || hr < 5;
+  const key = doneRecent ? 'done' : away >= 3 ? 'back' : night ? 'night' : hr >= 5 && hr < 10 ? 'morning' : '';
+  const recent = await db.getKV('opLineLog', []);
+  let line = pickLine({ key, hour: hr, season, month: m, recent });
+  if (key === 'back' && Math.random() < 0.5) line = `${Math.floor(away)}日ぶりですね。おかえりなさい`;
+  await db.setKV('opLineLog', [line, ...recent.filter(l => l !== line)].slice(0, 12));
+  const sc = { key, season, line, night, face: key === 'done' || key === 'back' ? 'smile' : night ? 'sleepy' : '' };
   if (!sc.face && Math.random() < 0.2) sc.face = Math.random() < 0.5 ? 'tilt' : 'idea';
   return sc;
 }
@@ -1169,6 +1181,7 @@ async function boot() {
     if (q.has('letter')) history.replaceState(null, '', location.pathname + location.hash); }
   window.__TOMORI_FX = await db.getKV('fx', 'full'); document.documentElement.dataset.fx = window.__TOMORI_FX; // 演出「なし」のとき、CSSの動きも止める
   await initVoice();
+  setFeel(await db.getKV('feel', {})); watchTaps(document); // 小さな音と振動（設定でオンのときだけ）
   try { watchIcons(document.body); } catch (e) { console.warn('アイコンの置きかえを止めました', e); } // 絵文字→一筆の線（失敗しても、絵文字のまま使える）
   { const l = await db.getKV('labels', null); if (l && l.person === '当事者') await db.setKV('labels', { ...l, person: DEFAULT_LABELS.person }); } // 前の版のはじめの呼び方「当事者」を「協力者」に（すでに付けた仮名はそのまま使える）
   const seen = await db.getKV('openedOnce', false);
@@ -1190,6 +1203,12 @@ async function boot() {
     const sh = openSheet({ title: 'そのほか', html: `<p class="note more-usage">${esc(chip.textContent)}</p><nav class="more-list" aria-label="そのほか">
       ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', 'アプリを育てる', 'ほしい機能を書きとめる'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
     sh.body.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sh.close()));
+    // 音と振動のスイッチ（ここから2手で切りかえられる。設定の「くわしい設定」の中と同じもの）
+    const fs = await db.getKV('feel', {}), box = document.createElement('div');
+    box.className = 'more-feel';
+    box.innerHTML = `<label class="row"><input type="checkbox" data-f="sound" ${fs.sound ? 'checked' : ''}> 押したときの小さな音（ピコッ）</label><label class="row"><input type="checkbox" data-f="buzz" ${fs.buzz ? 'checked' : ''}> 押したときの小さな振動（Androidのみ）</label>`;
+    sh.body.appendChild(box);
+    box.querySelectorAll('[data-f]').forEach(c => c.onchange = async () => { const f = { ...(await db.getKV('feel', {})), [c.dataset.f]: c.checked }; await db.setKV('feel', f); setFeel(f); if (c.checked) feel(c.dataset.f === 'sound' ? 'done' : 'tap'); });
   };
   await route();
   refreshUsage();

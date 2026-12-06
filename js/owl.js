@@ -64,8 +64,15 @@ export function playOpening(kind = 'full', scene = {}) {
   return new Promise(resolve => {
     if (kind === 'skip') return resolve();
     const ov = document.createElement('div');
-    ov.className = `opening opening-${kind}${scene.key ? ' sc-' + scene.key : ''}${scene.season ? ' ss-' + scene.season : ''}`;
+    const ss = scene.season || '';
+    ov.className = `opening opening-${kind}${scene.key ? ' sc-' + scene.key : ''}${ss ? ' ss-' + ss : ''}${scene.night ? ' is-night' : ''}`;
+    const fallN = { sakura: 16, shinryoku: 10, leaf: 14, snow: 26, rain: 34 }[ss] || 0;
+    const rnd = (a, b) => (a + Math.random() * (b - a)).toFixed(2);
     ov.innerHTML = `
+      <div class="op-bg" aria-hidden="true">${ss === 'summer' ? `<span class="op-sun"></span>
+        <svg class="op-waves" viewBox="0 0 1200 160" preserveAspectRatio="none"><path class="w1" d="M0 70 Q75 40 150 70 T300 70 T450 70 T600 70 T750 70 T900 70 T1050 70 T1200 70 T1350 70 T1500 70 V160 H0 Z"/><path class="w2" d="M0 95 Q100 70 200 95 T400 95 T600 95 T800 95 T1000 95 T1200 95 T1400 95 T1600 95 V160 H0 Z"/><path class="w3" d="M0 120 Q60 104 120 120 T240 120 T360 120 T480 120 T600 120 T720 120 T840 120 T960 120 T1080 120 T1200 120 T1320 120 V160 H0 Z"/></svg>
+        ${scene.night ? Array.from({ length: 9 }, () => `<i class="op-fly" style="left:${rnd(8, 92)}%;top:${rnd(30, 75)}%;animation-delay:${rnd(0, 3)}s"></i>`).join('') : ''}` : ''}
+        ${ss === 'snow' ? '<span class="op-drift"></span>' : ''}${ss === 'leaf' && scene.night ? '<span class="op-moon"></span>' : ''}</div>
       <button class="opening-skip" type="button">とばす</button>
       <div class="stage">
         <img class="dogs" src="img/dogs-only.png" alt="レンとリツ" draggable="false">
@@ -75,12 +82,15 @@ export function playOpening(kind = 'full', scene = {}) {
         <span class="glow"></span>
       </div>
       <small class="tagline">${(scene.line || '足元を照らす、もうひとりの読み手').replace(/[&<>]/g, '')}</small>
-      ${scene.season ? `<div class="fall" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i style="left:${(i * 7.3 + Math.random() * 5).toFixed(1)}%;animation-delay:${(Math.random() * 2.2).toFixed(2)}s;animation-duration:${(3.2 + Math.random() * 2).toFixed(2)}s"></i>`).join('')}</div>` : ''}`;
+      ${fallN ? `<div class="fall" aria-hidden="true">${Array.from({ length: fallN }, (_, i) => `<i style="left:${(i * (100 / fallN) + Math.random() * 4).toFixed(1)}%;animation-delay:${rnd(0, ss === 'rain' ? 1.2 : 2.4)}s;animation-duration:${ss === 'rain' ? rnd(0.7, 1.1) : rnd(3.4, 5.6)}s"></i>`).join('')}</div>` : ''}`;
     document.body.appendChild(ov);
-    const total = kind === 'short' ? (scene.key ? 2600 : scene.season ? 1900 : 1500) : 4600;
-    const end = () => { ov.classList.add('fade'); setTimeout(() => { ov.remove(); resolve(); }, 500); };
+    // 余韻（v1.52d）：絵を見て、字が読めるくらいの時間をとる。言葉の長さに合わせて少しのばす。どこを押しても先へ進める。
+    const words = (scene.line || '').length;
+    const read = Math.min(3400, 1700 + words * 70);
+    const total = kind === 'short' ? 700 + read : 3000 + read;
+    const end = () => { if (ov.classList.contains('fade')) return; ov.classList.add('fade'); setTimeout(() => { ov.remove(); resolve(); }, 900); };
     const t = setTimeout(end, total);
-    ov.querySelector('.opening-skip').onclick = () => { clearTimeout(t); end(); };
+    ov.onclick = () => { clearTimeout(t); end(); };
   });
 }
 

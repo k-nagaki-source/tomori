@@ -311,7 +311,7 @@ export async function renderReview(root) {
     const [x] = shelf.splice(i, 1), stash = await getKV('reviewStash', {});
     list.push(x.row); if (x.stash) stash[id] = x.stash;
     await setKV('reviewShelf', shelf); await setKV('reviewList', list); await setKV('reviewStash', stash);
-    drawList();
+    drawList(); import('./feel.js').then(f => f.feel('undo'));
     import('./owl.js').then(o => { o.flyIn('一覧に戻しました。メモと印も、そのままです'); o.glow(root.querySelector(`[data-rm="${id}"]`)?.closest('li')); });
   };
   const daysLeft = x => SHELF_DAYS - Math.floor((Date.now() - new Date(x.at)) / 864e5);
@@ -322,7 +322,7 @@ export async function renderReview(root) {
     const box = q('#rv-shelf'); if (!box) return;
     const soon = shelf.filter(x => daysLeft(x) <= SHELF_WARN);
     box.innerHTML = shelf.length ? `${soon.length ? `<p class="rv-shelf-warn">しまった査読のうち ${soon.length}件が、${Math.min(...soon.map(daysLeft))}日以内に消えます。残したいものは「戻す」を押してください。</p>` : ''}
-      <details class="rv-shelf" ${soon.length ? 'open' : ''}><summary>しまった査読（${shelf.length}件・30日とっておきます）</summary><ul>${shelf.map(x => `<li class="${daysLeft(x) <= SHELF_WARN ? 'soon' : ''}"><span>${esc(x.row.title)}<small>${jpDate(x.at.slice(0, 10))}にしまった・あと${daysLeft(x)}日で消えます</small></span><button type="button" class="small" data-back="${x.row.id}">戻す</button><button type="button" class="ghost small" data-del="${x.row.id}">いま消す</button></li>`).join('')}</ul></details>` : '';
+      <details class="rv-shelf" open><summary>しまった査読（${shelf.length}件・30日とっておきます）・「戻す」で一覧に戻ります</summary><ul>${shelf.map(x => `<li class="${daysLeft(x) <= SHELF_WARN ? 'soon' : ''}"><span>${esc(x.row.title)}<small>${jpDate(x.at.slice(0, 10))}にしまった・あと${daysLeft(x)}日で消えます</small></span><button type="button" class="small" data-back="${x.row.id}">戻す</button><button type="button" class="ghost small" data-del="${x.row.id}">いま消す</button></li>`).join('')}</ul></details>` : '';
     box.querySelectorAll('[data-back]').forEach(b => b.onclick = () => restore(b.dataset.back));
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       const sh = await getKV('reviewShelf', []), x = sh.find(y => y.row.id === b.dataset.del); if (!x) return;
