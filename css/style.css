@@ -929,3 +929,15 @@ html[data-fx=off] .opening.sc-back .dogs { animation: none; }
 .opening .stage { justify-self: center; background: none; border-radius: 0; padding: 0; font-size: inherit; color: inherit; }
 .pr-form .sheet-btns { flex-wrap: wrap; } .pr-form .sheet-btns button[type=submit] { flex-basis: 100%; order: -1; }
 .drive-how { margin-top: .6em; font-size: .9em; } .drive-how summary { color: var(--green-d, #4c5e44); cursor: pointer; } .drive-how ol { padding-left: 1.3em; margin: .4em 0; } .drive-how li { margin: .3em 0; line-height: 1.6; } .drive-how small { color: #6f675c; }
+/* v1.52b 歩く2匹を描き直し（顔は原画、体は筆の線と水彩）。顔のかしげ・上目づかい */
+.dw .eyes-up { opacity: 0; transition: opacity .15s ease; }
+.dw.look .eyes-up { opacity: 1; } .dw.pet .eyes-up { opacity: 0; }
+.dw .head { transition: transform .45s cubic-bezier(.3, 1.4, .5, 1); animation: dwNod .34s ease-in-out infinite alternate; }
+.dw.wait .head, .dw.look .head { animation: none; }
+.dw.look .head { transform: rotate(-9deg) translate(-2px, -3px); }
+.dw.ren.look .head { transform: rotate(8deg) translate(1px, -2px); }
+.dw.pet .head { transform: rotate(-13deg) translate(-2px, 0); }
+.dw.ren { width: 112px; } .dw.ritsu { width: 136px; }
+@keyframes dwNod { from { transform: translateY(0) rotate(0); } to { transform: translateY(1.6px) rotate(1.5deg); } }
+@keyframes dwTrot { 0% { transform: rotate(17deg); } 50% { transform: rotate(0deg) translateY(-2.5px); } 100% { transform: rotate(-17deg); } }
+@media (prefers-reduced-motion: reduce) { .dw .head { animation: none; } }

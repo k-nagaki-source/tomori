@@ -8,36 +8,40 @@ const FILL = '#333331', LINE = '#A7AEA1', NOSE = '#B9B4A9';
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || (window.__TOMORI_FX || 'full') === 'off';
 const fx = () => window.__TOMORI_FX || 'full';
 
-// 横から見た黒ラブ（右向き）。頭は「横顔」と「こちらを見上げる顔」の2つを持ち、振り向くときに入れ替える。
+// 横を歩く黒ラブ（右向き）。顔は元の絵（Canvaの原画）のリツの顔をそのまま使い、体は同じ筆の線と水彩の塗りで描く。
+// look（振り向く）のときは、顔を少しかしげて、閉じた目の上に「上目づかい」の目を重ねる。pet（なでる）のときは元の閉じた目に戻る。
+const LINE2 = '#8B9887';
 export function dogSVG(kind) {
-  const s = `fill="${FILL}" stroke="${LINE}" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"`;
-  const leg = (x, cls) => `<g class="leg ${cls}" style="transform-origin:${x}px 96px"><path ${s} d="M${x - 8} 90 Q${x - 7} 116 ${x - 5} 135 Q${x - 6} 142 ${x + 1} 142 L${x + 10} 142 Q${x + 13} 140 ${x + 10} 136 L${x + 5} 134 Q${x + 6} 116 ${x + 8} 90 Z"/></g>`;
-  return `<svg class="dw-svg" viewBox="0 0 230 146" aria-hidden="true">
-    <g class="tail" style="transform-origin:52px 70px"><path ${s} d="M54 68 Q34 62 24 44 Q22 38 27 39 Q38 54 56 60 Z"/></g>
-    ${leg(66, 'b1')}${leg(140, 'f1')}
-    <path ${s} d="M138 64 Q144 42 166 40 Q180 52 172 78 Q158 90 140 80 Z"/>
-    <path ${s} d="M48 74 Q50 56 84 56 Q120 54 144 56 Q166 62 168 84 Q166 106 142 106 Q104 104 72 104 Q46 100 48 74 Z"/>
-    ${leg(80, 'b2')}${leg(154, 'f2')}
-    <g transform="translate(0,-18)">
-    <g class="head-side" style="transform-origin:150px 66px">
-      <path ${s} d="M146 66 Q140 40 160 30 Q178 22 192 34 Q198 40 200 46 L214 52 Q222 58 214 66 Q202 72 188 70 Q176 76 162 74 Q150 74 146 66 Z"/>
-      <path d="M197 60 Q204 64 212 62" fill="none" stroke="${LINE}" stroke-width="2.6" stroke-linecap="round"/>
-      <ellipse cx="216" cy="55" rx="5" ry="4" fill="${NOSE}"/>
-      <path class="eye-open" d="M186 44 Q190 41 194 44" fill="none" stroke="${LINE}" stroke-width="2.8" stroke-linecap="round"/>
-      <path ${s} d="M168 32 Q152 32 150 50 Q150 70 160 72 Q170 70 172 54 Q174 40 168 32 Z"/>
+  const id = 'd' + Math.random().toString(36).slice(2, 7);
+  const s = `fill="${FILL}" stroke="${LINE2}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"`;
+  const front = (x, cls) => `<g class="leg ${cls}" style="transform-origin:${x}px 98px"><path ${s} d="M${x - 8} 96 C${x - 9} 114 ${x - 7} 130 ${x - 6} 140 C${x - 6} 146 ${x - 2} 148 ${x + 5} 148 C${x + 11} 148 ${x + 13} 145 ${x + 9} 142 C${x + 8} 134 ${x + 8} 116 ${x + 8} 96"/></g>`;
+  const hind = (x, cls) => `<g class="leg ${cls}" style="transform-origin:${x}px 94px"><path ${s} d="M${x - 11} 90 C${x - 15} 108 ${x - 3} 116 ${x - 5} 128 C${x - 7} 136 ${x - 7} 142 ${x - 5} 146 C${x - 4} 149 ${x + 3} 149 ${x + 8} 148 C${x + 12} 147 ${x + 11} 144 ${x + 7} 142 C${x + 5} 134 ${x + 8} 124 ${x + 10} 114 C${x + 12} 104 ${x + 12} 96 ${x + 10} 90"/></g>`;
+  return `<svg class="dw-svg" viewBox="0 0 240 156" aria-hidden="true">
+    <defs><filter id="${id}" x="-6%" y="-6%" width="112%" height="112%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="2" seed="${kind === 'ren' ? 5 : 9}" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.24 -0.1" result="w"/>
+      <feComposite in="w" in2="SourceAlpha" operator="in" result="wm"/>
+      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="3" result="d"/>
+      <feDisplacementMap in="SourceGraphic" in2="d" scale="2.2" result="wob"/>
+      <feMerge><feMergeNode in="wob"/><feMergeNode in="wm"/></feMerge></filter>
+      <linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset=".84" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <mask id="${id}m" maskContentUnits="userSpaceOnUse"><rect x="130" y="0" width="110" height="68" fill="url(#${id}g)"/></mask></defs>
+    <g filter="url(#${id})">
+    <g class="tail" style="transform-origin:54px 80px"><path ${s} d="M56 78 C42 76 30 66 24 54 C21 48 26 46 29 51 C35 61 46 68 58 70"/></g>
+    ${hind(68, 'b1')}${front(156, 'f1')}
+    <path ${s} d="M146 74 C148 54 168 42 194 44 C210 46 216 54 212 62 C206 72 190 78 184 96 L152 94 Z"/>
+    <path ${s} d="M54 84 C48 68 64 60 86 62 C110 64 132 60 150 60 C172 60 186 74 184 94 C182 110 170 116 154 114 C136 112 120 106 102 106 C86 106 72 112 62 106 C52 100 52 92 54 84 Z"/>
+    <path d="M156 70 C162 82 164 96 158 110 M88 72 C96 82 94 96 88 106" fill="none" stroke="${LINE2}" stroke-width="2.2" stroke-linecap="round" opacity=".8"/>
+    ${hind(84, 'b2')}${front(172, 'f2')}
     </g>
-    <g class="head-front" style="transform-origin:170px 70px">
-      <path ${s} d="M146 52 Q146 24 176 22 Q206 24 206 52 Q206 76 176 80 Q146 76 146 52 Z"/>
-      <path ${s} d="M150 30 Q136 34 136 56 Q138 70 148 64 Q154 52 156 36 Z"/>
-      <path ${s} d="M202 30 Q216 34 216 56 Q214 70 204 64 Q198 52 196 36 Z"/>
-      <g class="eyes-up"><ellipse cx="164" cy="46" rx="4.2" ry="5" fill="#E9E3D6"/><ellipse cx="188" cy="46" rx="4.2" ry="5" fill="#E9E3D6"/>
-        <circle cx="164" cy="44.2" r="3.9" fill="#1f1d1b"/><circle cx="188" cy="44.2" r="3.9" fill="#1f1d1b"/>
-        <circle cx="165.4" cy="42.4" r="1.4" fill="#fff"/><circle cx="189.4" cy="42.4" r="1.4" fill="#fff"/>
-        <path d="M158 37 Q162 34 167 35.5 M185 35.5 Q190 34 194 37" fill="none" stroke="${LINE}" stroke-width="2.2" stroke-linecap="round"/></g>
-      <g class="eyes-happy" fill="none" stroke="${LINE}" stroke-width="2.8" stroke-linecap="round"><path d="M159 47 Q164 42 169 47"/><path d="M183 47 Q188 42 193 47"/></g>
-      <path d="M170 56 L182 56 L176 63 Z" fill="${NOSE}" stroke="${NOSE}" stroke-width="2" stroke-linejoin="round"/>
-      <path d="M168 66 Q172 70 176 66 Q180 70 184 66" fill="none" stroke="${LINE}" stroke-width="2.4" stroke-linecap="round"/>
-    </g>
+    <g class="head" style="transform-origin:180px 70px">
+      <image href="img/ritsu-face.png" x="140" y="4" width="94" height="63" mask="url(#${id}m)"/>
+      <g class="eyes-up">
+        <ellipse cx="170.5" cy="31.6" rx="7.4" ry="4.6" fill="#333332"/><ellipse cx="197.5" cy="31.6" rx="7.4" ry="4.6" fill="#333332"/>
+        <ellipse cx="170.5" cy="31.4" rx="3.9" ry="4.4" fill="#1b1a19" stroke="${LINE2}" stroke-width="1.3"/><ellipse cx="197.5" cy="31.4" rx="3.9" ry="4.4" fill="#1b1a19" stroke="${LINE2}" stroke-width="1.3"/>
+        <circle cx="171.8" cy="29.4" r="1.35" fill="#FBF7EE"/><circle cx="198.8" cy="29.4" r="1.35" fill="#FBF7EE"/>
+        <path d="M 164.5 24.2 C 167 22.4 170 22.2 173 23.2 M 194.8 23.2 C 197.8 22.2 200.8 22.4 203.3 24.2" fill="none" stroke="${LINE2}" stroke-width="1.5" stroke-linecap="round"/>
+      </g>
     </g>
   </svg>`;
 }
@@ -107,7 +111,7 @@ export function happyPop(message = '') {
   const d = document.createElement('div');
   d.className = 'dog-pop' + (calm() ? ' still' : '');
   d.setAttribute('role', 'status');
-  d.innerHTML = `${message ? `<p class="dog-say"></p>` : ''}<div class="dw ritsu look">${dogSVG('ritsu').replace('viewBox="0 0 230 146"', 'viewBox="128 0 96 84"')}<i class="dw-heart" aria-hidden="true">♥</i></div>`;
+  d.innerHTML = `${message ? `<p class="dog-say"></p>` : ''}<div class="dw ritsu look">${dogSVG('ritsu').replace('viewBox="0 0 240 156"', 'viewBox="136 0 100 74"')}<i class="dw-heart" aria-hidden="true">♥</i></div>`;
   if (message) d.querySelector('.dog-say').textContent = message;
   document.body.appendChild(d);
   requestAnimationFrame(() => d.classList.add('show'));
