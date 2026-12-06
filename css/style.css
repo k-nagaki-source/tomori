@@ -1155,3 +1155,10 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .len-card summary { cursor: pointer; } .len-ok { color: var(--leaf-d); font-size: var(--f-note); } .len-warn { color: #9c5718; font-weight: 600; font-size: var(--f-note); }
 .len-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6em; }
 .help-search { margin: .4em 0 1em; } .help-search input { width: 100%; }
+/* v1.64 締め切りをカレンダーへ */
+.ics-list { list-style: none; padding: 0; margin: .6rem 0; display: grid; gap: .3rem; }
+.ics-list li { padding: .45rem .7rem; background: rgba(93,122,90,.07); border-radius: 10px; font-size: .95rem; }
+.ics-list li span { color: var(--green-d); font-variant-numeric: tabular-nums; margin-right: .4rem; }
+.ics-real { margin: .4rem 0; gap: .5rem; align-items: center; }
+.p-due-cal { margin-top: .5rem; }
+.due-bell [data-act=ics-all] { margin-top: .5rem; }

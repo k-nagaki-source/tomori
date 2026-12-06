@@ -182,7 +182,7 @@ async function renderDesk() {
   ${(() => { // 締め切りのベル：査読と論文をまぜて近い順に。「次の一手」に大きく出したものは、ここには重ねない（v1.55）
     const items = [...dues.filter(r => hero?.key !== 'r' + (r.id ?? r.title)).map(r => ({ d: r.d, h: `<li class="${r.d <= 0 ? 'late' : ''}"><a href="#review">査読「${esc(r.title)}」</a>　<span>${r.d < 0 ? `${-r.d}日すぎています` : r.d === 0 ? '今日まで' : `あと${r.d}日`}</span></li>` })),
       ...pDues.filter(o => hero?.key !== 'p' + o.p.id).map(o => ({ d: o.x.d, h: `<li class="${o.x.d === 0 ? 'late' : ''}"><a href="#paper/${o.p.id}">${esc(show(b, o.p.alias))}</a>　<span>${esc(dueText(o.x))}</span></li>` }))].sort((a, c) => a.d - c.d);
-    return items.length ? `<div class="card due-bell" role="status"><b>🔔 近い締め切り</b><ul>${items.map(i => i.h).join('')}</ul></div>` : ''; })()}
+    return items.length ? `<div class="card due-bell" role="status"><b>🔔 近い締め切り</b><ul>${items.map(i => i.h).join('')}</ul><button type="button" class="ghost small" data-act="ics-all">📅 締め切りをカレンダーに入れる</button></div>` : ''; })()}
   ${shelfSoon.length ? `<div class="card due-bell" role="status"><b>🗂 しまった査読が、もうすぐ消えます</b><ul>${shelfSoon.map(x => `<li>${esc(x.t)}　<span>あと${x.d}日</span></li>`).join('')}</ul><p class="note">残したいときは、査読の部屋の「しまった査読」で「戻す」を押してください。</p><a href="#review" class="small">査読の部屋へ</a></div>` : ''}
   ${papers.length ? '' : `<div class="card first-try"><b>🎒 はじめての方へ</b><p>練習用の論文（作りものの修士論文・卒業論文と、査読のメモ）を入れて、すぐに試せます。あとで「？ ヘルプ」から片づけられます。</p><div class="row"><button type="button" class="primary" id="desk-pr2">練習用の論文を入れて試す</button></div></div>`}
   <section class="desk ${papers.length ? 'has-papers' : ''}">
@@ -448,6 +448,7 @@ async function renderPaper(id) {
       <p class="note p-state-note">稿の段階を変えると、トモリへの頼み方が変わります。</p>
       <fieldset class="p-dues"><legend>提出の締め切り <small>（${/未登録/.test(p.alias || '') ? 'この論文' : 'この学生の稿ぜんぶ'}に。今日の机で7日前から知らせます）</small></legend>
         ${DUE_KINDS.map(([k, l]) => `<div class="p-due-row"><span>${l}</span>${datePill('due-' + k, dz[k] || '')}<button type="button" class="ghost small" data-due-clear="${k}" ${dz[k] ? '' : 'hidden'}>消す</button></div>`).join('')}
+        <button type="button" class="ghost small p-due-cal" id="p-due-cal">📅 この締め切りをカレンダーに入れる</button>
       </fieldset>
       <details class="p-erase"><summary>この論文の記録を消す</summary>
         <p class="note">卒業したときや、預かる期間が過ぎたときに。消す前に、この端末の中に自動で控えをとります（控えは最大10世代、古いものから入れかわります）。</p>
@@ -544,6 +545,7 @@ async function renderPaper(id) {
     if (chip && !n2) chip.remove(); else if (n2) { const h = chip || Object.assign(document.createElement('button'), { type: 'button', id: 'p-due' }); h.className = 'p-due' + (n2.d <= 1 ? ' soon' : ''); h.textContent = '📅 ' + dueText(n2); if (!chip) { view.querySelector('.paper-head h2').append(h); h.onclick = () => $('#p-state').click(); } }
     feel('tap');
   };
+  $('#p-due-cal').onclick = async () => (await import('./ics.js')).openCalendarSheet({ alias: /未登録/.test(p.alias || '') ? p.id : p.alias, label: /未登録/.test(p.alias || '') ? 'この論文' : show(b, p.alias) + 'さん' });
   DUE_KINDS.forEach(([k]) => { const i = document.getElementById('due-' + k); i.addEventListener('change', () => saveDue(k, i.value)); });
   document.querySelectorAll('[data-due-clear]').forEach(bt => bt.onclick = () => { const i = document.getElementById('due-' + bt.dataset.dueClear); i.value = ''; saveDue(bt.dataset.dueClear, ''); });
   if ($('#p-due')) $('#p-due').onclick = () => $('#p-state').click();
@@ -1304,6 +1306,7 @@ async function boot() {
   window.addEventListener('hashchange', () => document.querySelectorAll('.owl-flyer, .dog-peek').forEach(x => x.remove())); // 画面を移ったら、吹き出しは持ちこさない
   document.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest?.('.gc-pt[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } }); // 図の点はキーでも押せる
   document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
+    if (e.target.closest?.('[data-act=ics-all]')) import('./ics.js').then(m => m.openCalendarSheet());
     if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => { reward('控えを外に置きました。これで安心です'); route(); }).catch(er => er.name !== 'AbortError' && sheetAlert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
   // 「⋯」：控え・設定・アプリを育てる・ヘルプは、下から出る窓にまとめる（上の帯とタブを軽くするため）
@@ -1318,6 +1321,10 @@ async function boot() {
     lt.innerHTML = `<b>💌 ${esc((await db.getKV('letterTitle', '')) || '手紙')}</b><small>ビデオレターを見る</small>`;
     sh.body.querySelector('.more-list').prepend(lt);
     lt.onclick = async () => { sh.close(); (await import('./letter.js')).openLetter(); };
+    // 締め切りをカレンダーへ（v1.64）：ここから2手
+    const ic = document.createElement('button'); ic.type = 'button'; ic.className = 'more-letter more-ics'; ic.id = 'more-ics';
+    ic.innerHTML = '<b>📅 締め切りをカレンダーに</b><small>論文と査読の締め切りを、端末のカレンダーへ</small>';
+    lt.after(ic); ic.onclick = async () => { sh.close(); (await import('./ics.js')).openCalendarSheet(); };
     // 音と振動のスイッチ（ここから2手で切りかえられる。設定の「くわしい設定」の中と同じもの）
     const fs = await db.getKV('feel', {}), box = document.createElement('div');
     box.className = 'more-feel';
