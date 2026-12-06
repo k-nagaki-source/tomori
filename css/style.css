@@ -1079,3 +1079,7 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .sos-quick a { display: grid; text-decoration: none; color: var(--ink); background: var(--paper); border-radius: var(--r-m); padding: .6em .9em; box-shadow: var(--shadow); }
 .sos-quick b { color: var(--leaf-d); } .sos-quick small { color: var(--ink-2); }
 .sos-card details ol { padding-left: 1.3em; } .sos-card details li { margin: .35em 0; }
+/* v1.56 コツと裏ワザ */
+.tip-today { background: color-mix(in srgb, var(--lamp, #E08A3C) 8%, var(--paper)); border-radius: var(--r-m); padding: .7em 1em; margin: .3em 0 .8em; display: grid; gap: .15em; }
+.tip-today small { color: #9c5718; } .tip-today b { color: var(--leaf-d); } .tip-today p { margin: 0; color: var(--ink-2); font-size: var(--f-note); }
+.tips-card dl { margin: .4em 0 .2em; } .tips-card dt { font-weight: 600; color: var(--leaf-d); margin-top: .7em; } .tips-card dd { margin: .15em 0 0; color: var(--ink-2); font-size: var(--f-note); line-height: 1.7; }

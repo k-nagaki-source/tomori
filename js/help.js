@@ -50,6 +50,44 @@ const sosCard = () => `<div class="card sos-card" id="sos-card"><h3>🆘 困っ�
   ${SOS.map(([h, xs]) => `<details><summary><b>${h}</b></summary><ol>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>`).join('')}
   <div class="row"><button type="button" class="ghost small" id="sos-print">この手引きを紙・PDFにする</button></div></div>`;
 
+
+// コツと裏ワザ（v1.56）。どれも、いまのアプリに本当にある動きだけ（画面で押して確かめたもの）
+const TIPS = [
+  ['⏱ 時間を減らす', [
+    ['今日の机は「次の一手」だけ見れば大丈夫', 'いま先生の番になっている1つだけを、大きく出しています。迷ったら、そのボタンを押すだけで進みます。'],
+    ['次の稿は「書いた人」に同じ名前を', '同じ名前で入れると前の稿とつながり、「🔁 前の稿とくらべる」で直したところが色つきで見えます。前に確かめた文献も引き継ぎます。'],
+    ['同じことを何度も書かない', 'カルテに2回以上書いた言葉は、「よく書く言葉」のボタンになります。押すだけで入ります。'],
+    ['AIの下書きは、使うところだけ写す', 'コメント下書きの「✍ カルテに写す」で、よいと思った所だけをカルテへ。全部を使う必要はありません。'],
+    ['夜に入れて、朝に受け取る', 'APIで聞くときは「やっといて」で裏で読ませると、料金が半分になります。翌朝「やっといての結果を受け取る」を押します。'],
+    ['移動の時間に「聞く」', '論文の部屋の「▶ ラジオ」で、要点を約3分の声で聞けます。電車や歩きながら、次に何を見るかだけ決めておけます。'],
+    ['締め切りは入れておくだけ', '論文の状態ボタンから、中間発表・本提出・審査の日を入れると、7日前から机のベルが知らせます。日付は「今日／1週間後／2週間後／1か月後」の早押しボタンが便利です。']]],
+  ['🧭 指導の質を上げる', [
+    ['AIの前に、ひとこと', '「先に、ご自分の目で読んで感じたこと」を一言書いておくと、AIの下書きに見立てを引っぱられません。'],
+    ['3人の目で読みくらべる', '観点の違う読み手を2〜4人立てて同じ論文を読み、「そろって言っていること」と「割れていること」に分けます。厳しめの読み手も選べます。'],
+    ['「できるようになったこと」を書く', 'カルテの「もう少し書く」の中にある欄です。成長ノートの図に残り、面談メモでは「まず伝えること」として先頭に出ます。点数ではなく、その人の伸びが見えます。'],
+    ['数字や文献は「調べ」タブで', '本当にある文献か、出典を確かめたい数字かを見ます。確かめられないものは「未確認」と出ます。']]],
+  ['🔒 守りの裏ワザ', [
+    ['席を立つ前に「⋯ → いま隠す」', '5分待たずに、すぐ画面を隠せます。どこかを押せば戻ります。'],
+    ['紙にするときは仮名のまま', '印刷やWordにするとき、はじめは「学生A」などの仮名です。紙が人の目にふれても安心です。'],
+    ['会議で画面を見せるとき', '成長ノートの図は「名前を隠す」にチェックを入れると、名前が消えます。'],
+    ['査読を「外す」のは、こわくない', '外したあと10秒は「元に戻す」が出ます。そのあとも「しまった査読」に30日残り、「戻す」で一覧に帰ります。'],
+    ['スマホは「ホーム画面に追加」', 'iPhoneは Safari の共有ボタンから「ホーム画面に追加」して開くと、データが消えにくくなります。2週間に1回は「Googleドライブへ控えを送る」を。']]],
+  ['🐾 ちょっとした楽しみ', [
+    ['レンとリツをなでる', '横切っているときに押すと、立ち止まって目を細めます。何度かなでると……。'],
+    ['いちばん喜ぶとき', 'カルテの「前よりできるようになったこと」を書いて保存したときです。'],
+    ['オープニングは毎回ちがう', '季節で景色が変わり、ひとことも毎回変わります。どこを押しても先へ進めます。'],
+    ['小さな音と振動', '「⋯」から、押したときの小さな音（ピコッ）と振動をオンにできます。'],
+    ['💌 手紙', '「⋯」のいちばん上から、いつでも見られます。']]],
+];
+const tipToday = () => { const all = TIPS.flatMap(([, xs]) => xs); const d = new Date(); return all[(d.getFullYear() * 400 + d.getMonth() * 31 + d.getDate()) % all.length]; };
+export function printTips() {
+  return import('./print.js').then(({ printPages }) => printPages({ title: 'Tomori コツと裏ワザ', sub: '知っていると、少し楽になること', blocks: TIPS.map(([h, xs]) => ({ h: h.replace(/^\S+\s/, ''), rows: xs })) }));
+}
+const tipsCard = () => { const t = tipToday(); return `<div class="card tips-card" id="tips-card"><h3>💡 コツと裏ワザ</h3>
+  <div class="tip-today"><small>きょうのひとつ</small><b>${esc(t[0])}</b><p>${esc(t[1])}</p></div>
+  ${TIPS.map(([h, xs]) => `<details><summary><b>${h}</b> <small class="note">${xs.length}</small></summary><dl>${xs.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>`).join('')}
+  <div class="row"><button type="button" class="ghost small" id="tips-print">紙・PDFにする</button></div></div>`; };
+
 // 画面ごとの使い方
 const GUIDE = [
   ['今日の机', '#desk', ['論文を入れる：ファイル・貼り付け・写真・声の4つの入れ方があります。', '「今すぐ見る」はその場で、「やっといて」は裏でまとめて（半額）読みます。', '入れる前に「名前の鍵」が出て、本名を「学生A」などに置き換えます。', '査読の締め切りが3日以内になると、上に🔔が出ます。']],
@@ -119,6 +157,8 @@ export async function renderHelp(view) {
 
     ${sosCard()}
 
+    ${tipsCard()}
+
     <div class="card" id="letter-card" hidden><h3>💌 <span id="letter-title"></span></h3>
       <div class="row"><button type="button" class="primary" id="letter-open">手紙を見る</button></div><p class="note" id="letter-note"></p></div>
 
@@ -168,6 +208,7 @@ export async function renderHelp(view) {
 
   const $ = s => view.querySelector(s);
   $('#sos-print').onclick = () => printSos();
+  $('#tips-print').onclick = () => printTips();
   import('./letter.js').then(async L => { const i = await L.letterInfo(); $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : i.local ? 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。' : 'まだリンクが入っていません。押すと、入れる場所へご案内します。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
   $('#pr-remove').onclick = async () => { if (!await sheetConfirm('練習セットで足した論文・カルテ・締め切りを片づけます。\n（練習の論文に書き足したカルテも一緒に消えます。先に控えをとります）')) return; await removePractice(); renderHelp(view); };
