@@ -426,6 +426,7 @@ async function renderPaper(id) {
   const allP = await db.all('papers');
   const hasPrev = !/未登録/.test(p.alias || '') && allP.some(x => x.id !== p.id && x.alias === p.alias);
   const dz = duesOf(p, allP), nd = nextDue(p, allP);
+  const lenRule = await db.getKV('lengthRule', {});
   const missing = commentJobs(p).filter(j => !j.customId.endsWith('-all') && !p.comments[j.customId.split('-').pop()]).map(j => p.chapters.find(c => String(c.no) === j.customId.split('-').pop())).filter(Boolean);
   // よく書く言葉：これまでのカルテ（全部の論文）で、先生が2回以上書いた行。端末の中で数えるだけ。
   const cnt = new Map();
@@ -489,6 +490,7 @@ async function renderPaper(id) {
         </div>
       </div>
       <div class="tabpane" data-p="mc" hidden>
+        ${lenCard(p, lenRule)}
         ${p.mech.length ? `<div class="card mech-top"><p class="note">Tomoriは文を直しません。学生が自分で直せるよう、項目ごとに「直し方の見本」を添えています（表記だけは「いま→直すと」の例つき）。</p><div class="row end"><button type="button" class="ghost small" id="mech-print">🖨 表記の直しリスト（印刷・PDF）</button></div></div>
         <ul class="mech">${p.mech.map(m => { const g = fixGuide(m); const now = show(b, g.now), aft = g.after ? show(b, g.after) : ''; const [dn, da] = aft ? diffMark(now, aft, esc) : [esc(now), ''];
           return `<li><span class="tag">${esc(m.kind)}</span>${m.line ? `${m.line}行目：` : ''}${esc(m.hint)}${m.snippet && !g.how ? `<br><small>${esc(show(b, m.snippet))}</small>` : ''}${g.how ? `<details class="fix"><summary>直し方の見本</summary>${now ? `<div class="fix-ex"><span class="fix-l">いま</span><span class="fix-t">${dn}</span></div>` : ''}${aft ? `<div class="fix-ex after"><span class="fix-l">直すと</span><span class="fix-t">${da}</span></div>` : ''}<p class="fix-how">${esc(g.how)}</p></details>` : ''}</li>`; }).join('')}</ul>` : '<p class="note">機械チェックで気になるところはありませんでした。</p>'}
@@ -558,7 +560,9 @@ async function renderPaper(id) {
     document.querySelectorAll('dialog.sheet[open]').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true })));
     location.hash = '#desk'; flyIn(all ? '記録を消しました。ここまで、おつかれさまでした' : 'この稿を消しました');
   };
+  const renderLenWire = () => view.querySelectorAll('[data-len]').forEach(i => i.onchange = async () => { const r = await db.getKV('lengthRule', {}), k = p.mode === 'grad' ? 'grad' : 'thesis', v = Math.max(0, +i.value || 0); if (i.dataset.len === 'per') r.perPage = v; else r[k] = { ...(r[k] || {}), [i.dataset.len]: v }; await db.setKV('lengthRule', r); const box = view.querySelector('.len-card'); const tmp = document.createElement('div'); tmp.innerHTML = lenCard(p, r); tmp.firstElementChild.open = true; box.replaceWith(tmp.firstElementChild); renderLenWire(); });
   $('#p-erase-one').onclick = () => erase(false);
+  renderLenWire();
   if ($('#p-erase-all')) $('#p-erase-all').onclick = () => erase(true);
   $('#p-state').onclick = () => {
     const box = $('#p-state-box'), home = box.parentNode, next = box.nextSibling;
@@ -831,6 +835,20 @@ async function renderReviewRoom() {
 }
 
 // ---------- アプリを育てる ----------
+// 字数・枚数の規定チェック（v1.63）：本文の字数（文献リストと空白は数えない）を、卒論・院生ごとの規定とくらべる。規定は先生が入れる（大学・年度で違うため、決めつけない）
+const bodyLen = p => (p.chapters || []).filter(c => !isRefHead(c.title)).map(c => c.text || '').join('').replace(/\s/g, '').length;
+function lenCard(p, rule) {
+  const r = rule[p.mode === 'grad' ? 'grad' : 'thesis'] || {}, per = +rule.perPage || 0, n = bodyLen(p);
+  const pages = per ? (n / per).toFixed(1) : '';
+  let verdict = '', cls = '';
+  if (r.min && n < r.min) { verdict = `規定の下限まで あと${(r.min - n).toLocaleString()}字`; cls = 'warn'; }
+  else if (r.max && n > r.max) { verdict = `規定の上限を ${(n - r.max).toLocaleString()}字 こえています`; cls = 'warn'; }
+  else if (r.min || r.max) { verdict = '規定の範囲に入っています'; cls = 'ok'; }
+  return `<details class="card len-card" ${cls === 'warn' ? 'open' : ''}><summary><b>📏 字数</b> 本文 ${n.toLocaleString()}字${pages ? `（約${pages}枚）` : ''}${verdict ? ` <span class="len-${cls}">${verdict}</span>` : ' <small class="note">規定を入れると、足りない・こえているが出ます</small>'}</summary>
+    <p class="note">本文の字数です（文献リストと空白・改行は数えません。図表の中の字は、読み込めた分だけ）。規定は、${p.mode === 'grad' ? '院生' : '卒論'}ごとに一度入れれば、ほかの論文にも使います。</p>
+    <div class="len-grid"><label>下限（字）<input type="number" inputmode="numeric" min="0" step="100" data-len="min" value="${r.min || ''}"></label><label>上限（字）<input type="number" inputmode="numeric" min="0" step="100" data-len="max" value="${r.max || ''}"></label><label>1枚の字数<input type="number" inputmode="numeric" min="0" step="100" data-len="per" value="${per || ''}" placeholder="例：1200（40字×30行）"></label></div></details>`;
+}
+
 // 「済」にしたとき、1問だけ（v1.55）：Tomoriがあって、この論文は速く済んだか。答えは端末の中だけ。「アプリを育てる」で数を見られる
 const FELT = [['fast', '速く済んだ'], ['same', '同じくらい'], ['slow', 'かえって時間がかかった']];
 async function askFelt(p) {
@@ -842,7 +860,7 @@ async function askFelt(p) {
   s.body.querySelectorAll('[data-felt]').forEach(bt => bt.onclick = async () => { const q = await db.get('papers', p.id); if (q) { q.felt = bt.dataset.felt; q.feltAt = new Date().toISOString(); await db.put('papers', q); p.felt = q.felt; } feel('done'); s.close(); flyIn('ありがとうございます。アプリを育てる手がかりにします'); });
   s.body.querySelector('[data-felt-skip]').onclick = () => { p.felt = 'skip'; db.get('papers', p.id).then(q => q && db.put('papers', { ...q, felt: 'skip' })); s.close(); };
 }
-function feltCard(papers) {
+function feltCard(papers, saves = 0) {
   const ans = papers.filter(p => FELT.some(([k]) => k === p.felt));
   const days = papers.filter(p => p.status === 'done' && p.createdAt && p.updatedAt).map(p => Math.max(0, Math.floor((Date.parse(p.updatedAt) - Date.parse(p.createdAt)) / 864e5)));
   const avg = days.length ? Math.round(days.reduce((a, c) => a + c, 0) / days.length) : null;
@@ -851,6 +869,7 @@ function feltCard(papers) {
     ${ans.length ? `<div class="felt-bars">${FELT.map(([k, l]) => { const n = ans.filter(p => p.felt === k).length; return `<div class="felt-bar"><span>${l}</span><i style="--w:${Math.round(n / ans.length * 100)}%"></i><b>${n}</b></div>`; }).join('')}</div>`
       : '<p class="note">論文を「済」にしたときに1問だけお聞きします。答えがたまると、ここに出ます。</p>'}
     ${avg !== null ? `<p class="note">受け取りから済まで：平均 ${avg}日（済の論文 ${days.length}本）</p>` : ''}
+    ${saves ? `<p class="note">確かめ帳のおかげで、調べなおさずに済んだ文献：${saves}件</p>` : ''}
     ${prac ? '<p class="note">練習用の論文の答えも入っています。</p>' : ''}</div>`;
 }
 
@@ -862,7 +881,7 @@ async function renderGrow() {
   view.innerHTML = `<section class="narrow">
     <h2>アプリを育てる</h2>
     <p class="note">「こういう機能がほしい」を話したり書いたりしてください。アプリを直すClaude（Claude Code など）に渡せる依頼書の形にして、箱にためておきます。</p>
-    ${feltCard(await db.all('papers'))}
+    ${feltCard(await db.all('papers'), (await db.getKV('bookSaves', [])).length)}
     <div class="card">
       <select id="w-kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
       <textarea id="w-text" rows="4" placeholder="例：論文カードを学年ごとに分けたい"></textarea>

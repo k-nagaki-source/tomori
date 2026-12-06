@@ -235,7 +235,9 @@ export function renderFactPane(el, p, show, opts = {}) {
   const sty = styleCheck(refs, p.chapters.filter(c => !REF_HEAD.test(c.title)).map(c => c.text).join('\n'));
   const chk = { ...(p.refChk || {}) }; // 確かめた結果（文献の行がキー。行が変われば、もう一度確かめる）
   // 確かめ帳にある文献は、調べなおさずに結果を出す（この論文にまだ結果がないときだけ。先生が確かめた印は、機械の「未確認」より先に出す）
-  if (opts.book) for (const r of refs) { const e = findRef(opts.book, r); if (e && (!chk[r] || chk[r].why || (e.how === 'self' && chk[r].status !== 'ok'))) chk[r] = { ...e, fromBook: true }; }
+  const saved = [];
+  if (opts.book) for (const r of refs) { const e = findRef(opts.book, r); if (e && (!chk[r] || chk[r].why || (e.how === 'self' && chk[r].status !== 'ok'))) { chk[r] = { ...e, fromBook: true }; if (!(e.papers || []).includes(p.id)) saved.push(p.id + '|' + r.slice(0, 80)); } }
+  if (saved.length) import('./store.js').then(async ({ getKV, setKV }) => { const old = await getKV('bookSaves', []); const set = new Set(old); saved.forEach(k => set.add(k)); if (set.size !== old.length) await setKV('bookSaves', [...set].slice(-2000)); }).catch(() => {}); // 確かめ帳のおかげで、調べなおさずに済んだ文献（論文×文献で1回だけ数える）
   const selfBtn = (r, i) => opts.book && !(chk[r] && chk[r].status === 'ok' && chk[r].how !== 'self') ? `<button type="button" class="ghost small fc-self" data-i="${i}">${chk[r]?.how === 'self' ? '書きとめを直す' : '✓ 自分で確かめた'}</button>` : '';
   const selfForm = (kind, i, v = {}) => `<form class="fc-selfform" data-kind="${kind}" data-i="${i}"><label>${kind === 'ref' ? 'どう確かめたか' : 'どこの数字か（出典）'}<input name="note" value="${esc(v.note || '')}" placeholder="${kind === 'ref' ? '例：図書館で本を見た／学生に奥付を見せてもらった' : '例：厚生労働省 患者調査 令和2年'}"></label><label>リンク（あれば）<input name="src" type="url" inputmode="url" value="${esc(v.src || '')}" placeholder="https://"></label><div class="row end"><button type="button" class="ghost small" data-x>やめる</button><button class="primary small">確かめ帳に書きとめる</button></div></form>`;
   const ask = (label, text) => opts.toAsk ? `<button type="button" class="ghost small fc-ask" data-ask="${esc(text)}">${label}</button>` : '';

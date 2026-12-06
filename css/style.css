@@ -1142,3 +1142,16 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .cb-warn { margin-top: .4em; padding: .4em .7em; border-radius: var(--r-m); background: color-mix(in srgb, var(--lamp, #E08A3C) 12%, var(--paper)); color: #8a4a12; font-size: var(--f-note); }
 .cb-has-warn { border-left: 3px solid var(--lamp, #E08A3C); }
 .p-erase { margin-top: 1em; } .p-erase summary { color: var(--ink-2); font-size: var(--f-note); cursor: pointer; }
+/* v1.63 ゼミの一覧 */
+.sem-wrap { overflow-x: auto; }
+.sem-table { width: 100%; border-collapse: collapse; font-size: var(--f-note); min-width: 480px; }
+.sem-table th { text-align: left; color: var(--ink-2); font-weight: normal; padding: .3em .5em; border-bottom: 1px solid color-mix(in srgb, var(--leaf, #7A8B6F) 30%, transparent); }
+.sem-table td { padding: .55em .5em; border-bottom: 1px solid color-mix(in srgb, var(--ink, #2E2B28) 8%, transparent); vertical-align: top; }
+.sem-table td small { display: block; color: var(--ink-2); }
+.sem-table tbody tr { cursor: pointer; } .sem-table tbody tr:hover, .sem-table tbody tr:focus { background: color-mix(in srgb, var(--leaf, #7A8B6F) 8%, transparent); outline: none; }
+.sem-done { opacity: .6; } .sem-soon { color: #9c5718; font-weight: 600; }
+.sem-st { white-space: nowrap; }
+/* v1.63 字数 */
+.len-card summary { cursor: pointer; } .len-ok { color: var(--leaf-d); font-size: var(--f-note); } .len-warn { color: #9c5718; font-weight: 600; font-size: var(--f-note); }
+.len-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6em; }
+.help-search { margin: .4em 0 1em; } .help-search input { width: 100%; }

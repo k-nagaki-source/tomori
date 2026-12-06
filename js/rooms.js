@@ -196,6 +196,7 @@ async function checkbook(el) {
   let pick = 'all', q = '';
   el.innerHTML = `<p class="note">論文の部屋の「調べ物」で確かめた文献と、先生が書きとめた出典が、ここにたまります。同じ文献がほかの学生や次の稿に出てきたら、調べなおさずに結果が出ます。端末の中だけにしまい、控えファイルに入ります（AIには送りません）。</p>
     ${all.length ? `<div class="card cb-head"><p><b>${cnt(x => x.kind === 'refs')}</b> 件の文献（確認できた ${cnt(F[1][2])}・先生が確かめた ${cnt(F[2][2])}・未確認 ${cnt(F[3][2])}）と、<b>${cnt(F[4][2])}</b> 件の数字の出典</p>
+      ${(await db.getKV('bookSaves', [])).length ? `<p class="note cb-saves">🕰 確かめ帳のおかげで、調べなおさずに済んだ文献：<b>${(await db.getKV('bookSaves', [])).length}件</b>（ほかの論文や次の稿で、同じ文献が出てきた回数）</p>` : ''}
       <input id="cb-q" type="search" placeholder="さがす（著者・題名・言葉）" aria-label="確かめ帳をさがす">
       <div class="chips" role="group" aria-label="しぼりこみ">${F.map(([id, name, f]) => `<button type="button" class="chip" data-f="${id}" aria-pressed="${id === pick}">${name} ${cnt(f)}</button>`).join('')}</div></div>
       <div class="cb-watch"><button type="button" class="ghost small" id="cb-watch">🔎 撤回の見張り（DOIのある文献 ${Object.values(book.refs).filter(e => e.doi).length}件）</button><small class="note">${book.watchAt ? `前に見張った日：${new Date(book.watchAt).toLocaleDateString('ja-JP')}` : 'まだ見張っていません'}。Crossref に DOI だけを送り、撤回・取り下げ・懸念表明の知らせがないかを見ます。「知らせなし」は、撤回されていないことの証明ではありません（Crossref に記録があるものだけが分かります）。</small></div>
@@ -319,6 +320,19 @@ async function growth(el) {
   const who = alias => hide ? esc(alias) : `${esc(real(alias))} <small class="note">（${esc(alias)}）</small>`;
   el.innerHTML = `<p class="note">学生ごとに、論文と、カルテに書いた指摘の流れを並べます。同じ指摘が何度も出ていないか、前よりできるようになったことは何かを、見わたせます。名前は端末の中でだけ本名に戻しています。</p>
     <label class="row grow-hide"><input type="checkbox" id="g-hide" ${hide ? 'checked' : ''}> 名前を隠す（画面を人と見るとき・写真をとるとき。呼び名だけにします）</label>
+    ${(() => { // ゼミの一覧（v1.63）：学生ごとに、いまの状態・稿の数・次の締め切り・次の一手を1枚に。締め切りの近い順
+      const ST = { reading: '下書き待ち', drafted: '下書きあり', finishing: '仕上げ待ち', done: '済' }, DK = [['mid', '中間発表'], ['final', '本提出'], ['exam', '審査']];
+      const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+      const rows = Object.entries(by).map(([alias, ps]) => {
+        const last = [...ps].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
+        const dz = ps.find(x => x.dues && Object.values(x.dues).some(Boolean))?.dues || {};
+        const nd = DK.filter(([k]) => dz[k]).map(([k, l]) => ({ l, d: Math.round((new Date(dz[k] + 'T00:00') - t0) / 864e5) })).filter(x => x.d >= 0).sort((a, b) => a.d - b.d)[0];
+        const nk = karte.filter(k => ps.some(p => p.id === k.paperId) && (k.next || '').trim()).sort((a, b) => b.at.localeCompare(a.at))[0];
+        const touched = ps.map(p => p.updatedAt || p.createdAt || '').sort().pop();
+        return { alias: alias.split('｜')[0], last, n: ps.length, nd, next: nk ? nk.next.split(/\n/)[0] : '', touched };
+      }).sort((a, b) => (a.last.status === 'done') - (b.last.status === 'done') || (a.nd ? a.nd.d : 999) - (b.nd ? b.nd.d : 999));
+      if (rows.length < 2) return '';
+      return `<div class="card sem-card"><h3>📋 ゼミの一覧 <small class="note">${rows.length}人・締め切りの近い順</small></h3><div class="sem-wrap"><table class="sem-table"><thead><tr><th>学生</th><th>いま</th><th>次の締め切り</th><th>次の一手</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.last.status === 'done' ? 'sem-done' : ''}" data-go="#paper/${r.last.id}" tabindex="0"><td><b>${hide ? esc(r.alias) : esc(real(r.alias))}</b><small>${r.last.mode === 'grad' ? '院生' : '卒論'}・${r.n}稿</small></td><td><span class="sem-st st-${esc(r.last.status)}">${ST[r.last.status] || ''}</span><small>${r.touched ? new Date(r.touched).toLocaleDateString('ja-JP') : ''}</small></td><td>${r.nd ? `<span class="${r.nd.d <= 7 ? 'sem-soon' : ''}">${esc(r.nd.l)} ${r.nd.d === 0 ? '今日' : `あと${r.nd.d}日`}</span>` : '<small class="note">—</small>'}</td><td>${r.next ? u(r.next).slice(0, 40) : '<small class="note">—</small>'}</td></tr>`).join('')}</tbody></table></div><p class="note">行を押すと、その学生のいちばん新しい稿がひらきます。締め切りは、論文の状態ボタンから入れられます。</p></div>`; })()}
     ${Object.keys(by).length >= 2 ? `<details class="card snet-card" open><summary><b>🕸 ゼミのつながり図</b> <small class="note">学生と、よく出る気づきを点と線で</small></summary><div class="snet-slot"><p class="note">描いています…</p></div></details>` : ''}
     ${Object.keys(by).length ? Object.entries(by).map(([alias, ps]) => {
       const ids = new Set(ps.map(p => p.id)), ks = karte.filter(k => ids.has(k.paperId) && mine(k));

@@ -156,6 +156,8 @@ export async function renderHelp(view) {
   view.innerHTML = `<section class="narrow help">
     <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>ヘルプ</h2><p class="note">使い方と、練習のための道具です。ここにあるものは、すべて端末の中だけで動きます。</p></div></div>
 
+    <div class="help-search"><input type="search" id="help-q" placeholder="🔍 ヘルプをさがす（例：控え、締め切り、印刷）" aria-label="ヘルプをさがす"><p class="note" id="help-qn" aria-live="polite"></p></div>
+
     ${sosCard()}
 
     ${tipsCard()}
@@ -209,6 +211,19 @@ export async function renderHelp(view) {
 
   const $ = s => view.querySelector(s);
   $('#sos-print').onclick = () => printSos();
+  // ヘルプの検索（v1.63）：言葉を含む項目だけを残して、ひらく。端末の中でさがすだけ
+  { const cards = [...view.querySelectorAll('.help-page > .card, section > .card')].filter(c => !c.closest('.help-search'));
+    $('#help-q').oninput = e => {
+      const words = e.target.value.trim().toLowerCase().split(/\s+/).filter(Boolean); let hit = 0;
+      for (const c of cards) {
+        const ds = [...c.querySelectorAll('details')];
+        if (!words.length) { c.hidden = false; ds.forEach(d => { d.hidden = false; d.open = false; }); continue; }
+        const has = el => words.every(w => el.textContent.toLowerCase().includes(w));
+        if (ds.length) { let any = false; ds.forEach(d => { const m = has(d); d.hidden = !m; d.open = m; if (m) { any = true; hit++; } }); const head = c.querySelector('h3'); c.hidden = !any && !(head && has(head)); if (!any && head && has(head)) { ds.forEach(d => d.hidden = false); hit++; } }
+        else { c.hidden = !has(c); if (!c.hidden) hit++; }
+      }
+      $('#help-qn').textContent = words.length ? (hit ? `${hit}件 見つかりました` : '見つかりませんでした。ちがう言葉でもためしてください（例：「戻す」「消す」「AI」）') : '';
+    }; }
   $('#tips-print').onclick = () => printTips();
   import('./letter.js').then(async L => { const i = await L.letterInfo(); $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : i.local ? 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。' : 'まだリンクが入っていません。押すと、入れる場所へご案内します。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };
