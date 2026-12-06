@@ -40,17 +40,21 @@ export function flyIn(message = '') {
 }
 
 // たまに画面の端からレンとリツがひょこっと出てくる（隠しキャラ）
-export function peekDogs() {
-  if (window.__TOMORI_FX && window.__TOMORI_FX !== 'full') return;
-  if (document.querySelector('.dog-peek')) return;
+// レンとリツは、ごほうびの場面にだけ出てくる（全部済・控えがとれた・夜おそく）。ふだんは出ない。
+export function peekDogs(message = '') {
+  const fx = window.__TOMORI_FX || 'full';
+  if (fx === 'off' && !message) return;
+  document.querySelectorAll('.dog-peek').forEach(x => x.remove());
   const wrap = document.createElement('div');
-  wrap.className = 'dog-peek';
-  wrap.innerHTML = `<img src="img/dogs.png" alt="レンとリツ" draggable="false">`;
+  wrap.className = 'dog-peek' + (fx === 'full' ? '' : ' plain');
+  wrap.setAttribute('role', 'status');
+  wrap.innerHTML = `${message ? `<p class="dog-say">${message.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</p>` : ''}<img src="img/dogs.png" alt="レンとリツ" draggable="false">`;
   document.body.appendChild(wrap);
   requestAnimationFrame(() => wrap.classList.add('show'));
-  setTimeout(() => wrap.classList.remove('show'), 4200);
-  setTimeout(() => wrap.remove(), 5200);
+  setTimeout(() => wrap.classList.remove('show'), message ? 5200 : 4200);
+  setTimeout(() => wrap.remove(), message ? 6200 : 5200);
 }
+export const reward = message => peekDogs(message);
 
 // オープニング：トモリが飛んできて、レンとリツの頭に止まり、Tomori が灯る
 export function playOpening(kind = 'full') {

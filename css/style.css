@@ -811,3 +811,23 @@ html[data-fx=quiet] .next-step { animation-duration: .15s; }
 html[data-fx=quiet] .ap-dot { animation: none !important; opacity: .9; }
 html[data-fx=quiet] .gc-draw, html[data-fx=quiet] .gc-grow, html[data-fx=quiet] .gc-pt { animation-duration: .2s !important; }
 html[data-fx=quiet] ::view-transition-old(root), html[data-fx=quiet] ::view-transition-new(root) { animation-duration: 90ms; }
+
+/* ===== v1.50 トモリの表情・レンとリツはごほうびだけ ===== */
+.dog-peek { display: flex; align-items: flex-end; gap: 0; }
+.dog-say { order: 2; margin: 0 0 90px -10px; max-width: min(240px, 60vw); background: var(--paper); border: 1px solid var(--hair); border-radius: var(--r-m); padding: .55em .9em; font-size: .92rem; line-height: 1.6; color: var(--ink); box-shadow: var(--shadow); }
+.dog-peek.plain { left: -20px; opacity: 0; transition: opacity var(--t-mid) ease-out; }
+.dog-peek.plain.show { opacity: 1; }
+html[data-fx=off] .dog-peek { transition: none; }
+@media (prefers-reduced-motion: reduce) { .dog-peek { transition: none; } }
+@media (max-width: 820px) { .dog-peek { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) - 4px); } .dog-peek img { width: 130px; } body:has(.p-act) .dog-peek { bottom: calc(var(--tabbar-h) + 64px); } .dog-say { margin-bottom: 70px; } }
+.sheet-face { float: left; width: 56px; height: 56px; object-fit: contain; margin: 0 .7em .2em 0; }
+.sheet-msg { overflow: hidden; }
+.sheet-btns { clear: both; }
+
+/* ===== v1.51 印刷・PDF ===== */
+.pr-form fieldset { border: 0; padding: 0; margin: 0 0 1em; display: grid; gap: .35em; }
+.pr-form legend { font-weight: 700; margin-bottom: .3em; color: var(--ink); }
+.pr-form label.row { gap: .5em; min-height: 40px; align-items: center; }
+.pr-form input[type=checkbox], .pr-form input[type=radio] { width: 20px; height: 20px; }
+@media print { body > *:not(iframe) { display: none !important; } }
+.pr-form label.row { flex-wrap: nowrap; display: flex; } .pr-form label.row input { flex: none; }

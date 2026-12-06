@@ -1,7 +1,7 @@
 // Tomori 本体：画面の切り替えと、今日の机・論文の部屋・設定・控え・育てる
 import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD } from './config.js';
 import * as db from './store.js';
-import { owlSVG, setMood, flyIn, peekDogs, playOpening, carry, cheer, glow } from './owl.js';
+import { owlSVG, setMood, flyIn, peekDogs, reward, playOpening, carry, cheer, glow } from './owl.js';
 import { mask, unmask, guard, addEntry, detectCandidates, mergeBooks, remapAliases, protectAliases, DEFAULT_LABELS, KIND_NAMES } from './anon.js';
 import { lockBook, unlockBook, askPass } from './lock.js';
 import { ask, collectBatch, monthUsage, settings as aiSettings } from './ai.js';
@@ -149,6 +149,11 @@ async function renderDesk() {
     else if (fin) hero = { face: 'face-smile', t: `${nm(fin)}の論文は、仕上げ待ちです`, n: 'カルテを見直して、返す言葉を整えましょう。', go: `#paper/${fin.id}`, b: '論文をひらく' };
     else if (wait) hero = { face: 'face-tilt', t: `${nm(wait)}の論文が、下書きを待っています`, n: 'トモリに下書きを頼むか、先にご自分の目で読んでみましょう。', go: `#paper/${wait.id}`, b: '論文をひらく' };
   }
+  // ごほうびの場面（1日に1回ずつ）：全部が済になった日・夜おそく机をひらいた日
+  { const today = new Date().toLocaleDateString('ja-JP'), seen = await db.getKV('rewardSeen', {}), hr = new Date().getHours();
+    const allDone = front.length > 0 && front.every(p => p.status === 'done');
+    const kind = allDone && seen.done !== today ? 'done' : (hr >= 22 || hr < 4) && seen.night !== today ? 'night' : '';
+    if (kind) { seen[kind] = today; await db.setKV('rewardSeen', seen); setTimeout(() => reward(kind === 'done' ? 'ぜんぶ済になりました。今日はゆっくり休んでください' : '夜おそくまで、おつかれさまです。続きは、また明日でも大丈夫です'), 1200); } }
   view.innerHTML = `
   <div class="desk-top${hero ? ' has-hero' : ''}">
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
@@ -455,7 +460,7 @@ async function renderPaper(id) {
       </div>
       <div class="tabpane" data-p="kt" hidden>
         <ol class="karte">${kl.map(k => `<li class="${isTeacher(k) ? 'by-teacher' : 'by-ai'}"><time>${new Date(k.at).toLocaleString('ja-JP')}</time><b>${esc(isTeacher(k) ? T : AI_WHO)}</b>${esc(show(b, k.what))}${k.good ? `<div class="next good">よかった点：${esc(show(b, k.good))}</div>` : ''}${k.ask ? `<div class="next">学生への問い：${esc(show(b, k.ask))}</div>` : ''}${k.next ? `<div class="next">次にやること：${esc(show(b, k.next))}</div>` : ''}${k.grew ? `<div class="next grew">できるようになったこと：${esc(show(b, k.grew))}</div>` : ''}${k.share ? '<span class="share">面談メモ</span>' : ''}</li>`).join('')}</ol>
-        <div class="row end kt-top"><button type="button" class="primary small" data-memo>📋 面談メモをつくる（先生用）</button></div>
+        <div class="row end kt-top"><button type="button" class="ghost small" id="p-print">🖨 印刷・PDF</button><button type="button" class="primary small" data-memo>📋 面談メモをつくる（先生用）</button></div>
         <form id="kform" class="card">
           <p class="note">どれか1つだけでも書けます。書きかけは、この端末に自動で控えます。</p>
           ${firstWords.length ? `<div class="first-said"><small class="note">自分の目で読んだ一言：</small>${firstWords.map(t => esc(t)).join(' ／ ')}</div>` : ''}
@@ -508,7 +513,7 @@ async function renderPaper(id) {
     kSheet = s;
   };
   view.querySelectorAll('.chap-nav a').forEach(a => a.onclick = e => { e.preventDefault(); $('#c' + a.dataset.c).scrollIntoView({ behavior: 'smooth' }); });
-  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') (await import('./letter.js')).playSumiFx('ここまで、おつかれさまでした'); };
+  $('#st').onchange = async e => { p.status = e.target.value; p.updatedAt = new Date().toISOString(); await db.put('papers', p); await karte(id, 'teacher', `状態を「${STATUS[p.status]}」にしました。`); if (p.status === 'done') { document.querySelectorAll('dialog.sheet[open]').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true }))); (await import('./letter.js')).playSumiFx('ここまで、おつかれさまでした'); setTimeout(() => reward(''), 2800); /* 言葉はトモリが言うので、レンとリツは顔を出すだけ */ } };
   view.querySelectorAll('[data-speak]').forEach(btn => btn.onclick = () => {
     if (btn.dataset.on) { stopSpeak(); btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; return; }
     if (speak(show(b, p.comments[btn.dataset.speak]), () => { btn.textContent = '▶ 論文ラジオ'; delete btn.dataset.on; }, { mask: t => mask(t, b), guard: t => guard(t, b) })) { btn.textContent = '■ 止める'; btn.dataset.on = 1; }
@@ -604,6 +609,28 @@ async function renderPaper(id) {
     kSheet?.close(); kSheet = null;
     if (!val('ask')) setTimeout(() => flyIn('問いを1つ添えておくと、面談で「待つ」ことができます'), 400); // 止めずに、一声だけ
     renderPaper(id).then(() => { view.querySelector('[data-t=kt]').click(); const li = view.querySelector('.karte li:last-child'); li?.scrollIntoView({ block: 'nearest' }); glow(li); });
+  };
+  // 印刷・PDF：この論文の記録を紙に（名前は仮名が基本。本名は学生本人だけ、先生が選んだときだけ）
+  $('#p-print').onclick = async () => {
+    const { askAndPrint } = await import('./print.js');
+    const me = b.entries.filter(e => e.alias === p.alias);
+    askAndPrint({ title: 'この論文の記録を印刷・PDFに', opts: [
+      { k: 'karte', label: 'カルテ（先生が書いた記録）', on: true },
+      { k: 'ai', label: 'トモリ（AI）の下書き：全体を通して', on: false },
+      { k: 'mech', label: '機械チェックの一覧', on: false },
+      { k: 'chap', label: '章の見出しの一覧', on: false }],
+      make: async ({ picks, realName }) => {
+        const nm = t => realName ? unmask(t || '', { entries: me }) : (t || '');
+        const ks = (await db.karteOf(id)).filter(k => !/^状態を「/.test(k.what || ''));
+        const kBlock = ks.filter(isTeacher).map(k => [new Date(k.at).toLocaleDateString('ja-JP'), [nm(k.what).replace(/^（読んで最初に感じたこと）/, '自分の目で読んだ一言：'), k.good && 'よかった点：' + nm(k.good), k.ask && '学生への問い：' + nm(k.ask), k.next && '次にやること：' + nm(k.next), k.grew && 'できるようになったこと：' + nm(k.grew)].filter(Boolean).join('\n')]);
+        return { title: `論文の記録：${nm(p.alias)}`, sub: `${nm(p.title || '論文')}・${p.mode === 'grad' ? '院生' : '卒論'}・${STATUS[p.status] || ''}・${(STAGES[p.stage || 'first'] || '').split('（')[0]}`,
+          blocks: [
+            picks.has('karte') && { h: `カルテ（${kBlock.length}件）`, rows: kBlock.length ? kBlock : [['', 'まだ先生の記録はありません']] },
+            picks.has('ai') && p.comments.all && { h: 'トモリ（AI）の下書き：全体を通して（先生が確かめる前の見立て）', text: nm(p.comments.all).replace(/[#*]/g, '') },
+            picks.has('mech') && { h: `機械チェック（${p.mech.length}件・機械が拾ったものなので、まちがいでないものも混ざります）`, items: p.mech.map(m => `${m.kind}${m.line ? `（${m.line}行目）` : ''}：${m.hint}`) },
+            picks.has('chap') && { h: '章の見出し', items: p.chapters.map(c => nm(c.title)), ordered: true },
+          ] };
+      } });
   };
   const openMemo = async () => {
     const all = (await db.karteOf(id)).filter(k => k.share && isTeacher(k) && !/^状態を「/.test(k.what));
@@ -779,7 +806,7 @@ async function renderBackup() {
     $('#b-space').before(el);
   }
   navigator.storage?.estimate?.().then(e => { if (e?.quota && $('#b-space')) $('#b-space').textContent = `この端末でTomoriが使っている大きさ：およそ ${(e.usage / 1048576).toFixed(1)}MB（使える目安 ${Math.round(e.quota / 1048576).toLocaleString()}MB のうち）`; }).catch(() => {});
-  $('#b-now').onclick = async () => { try { await db.snapshot('手動の控え'); window.__TOMORI_BACKUP_FAIL = false; } catch (e) { sheetAlert('控えがとれませんでした：' + e.message); } renderBackup(); };
+  $('#b-now').onclick = async () => { try { await db.snapshot('手動の控え'); window.__TOMORI_BACKUP_FAIL = false; reward('控えをとりました。これで安心です'); } catch (e) { sheetAlert('控えがとれませんでした：' + e.message); } renderBackup(); };
   $('#b-share').onclick = () => shareBackup().catch(e => e.name !== 'AbortError' && sheetAlert('送れませんでした：' + e.message));
   $('#b-merge').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -1050,6 +1077,13 @@ async function swap(fn) {
   const t = document.startViewTransition(() => fn());
   return t.updateCallbackDone;
 }
+// 場面ごとのトモリの顔（上の帯の小さなトモリ）。夜おそくは、机でねむそうに
+function sceneMood(h) {
+  const o = $('#brand-owl .owl'); if (!o) return;
+  const hr = new Date().getHours(), night = hr >= 22 || hr < 5;
+  const m = /^#(desk)?$/.test(h) ? (night ? 'sleepy' : 'logo') : h.startsWith('#paper/') ? 'idea' : /^#(compare\/|room\/growth|grow)/.test(h) ? 'smile' : h === '#help' ? 'tilt' : 'logo';
+  setMood(o, m);
+}
 async function route0() {
   stopSpeak();
   window.scrollTo(0, 0); // 画面を移ったら、いちばん上から見せる
@@ -1057,6 +1091,7 @@ async function route0() {
   document.querySelectorAll('dialog[open]').forEach(d => { try { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(); } catch {} if (d.isConnected && !d.open && !d.id) d.remove(); });
   const h = location.hash || '#desk';
   $('#back-btn').hidden = h === '#desk';
+  sceneMood(h);
   // 下のタブ（PCでは上）の「いまここ」。論文と稿くらべは机、成長ノートは学生、ほかの部屋は道具
   const tab = h.startsWith('#room/growth') ? '#room/growth' : h.startsWith('#room/') || h === '#rooms' ? '#rooms' : h === '#review' ? '#review' : /^#(desk|paper\/|compare\/)/.test(h) || h === '' ? '#desk' : '';
   document.querySelectorAll('.nav a').forEach(a => { const here = a.getAttribute('href') === tab; a.classList.toggle('on', here); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -1095,7 +1130,7 @@ async function boot() {
   window.addEventListener('hashchange', route);
   document.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest?.('.gc-pt[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } }); // 図の点はキーでも押せる
   document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
-    if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => route()).catch(er => er.name !== 'AbortError' && sheetAlert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
+    if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => { reward('控えを外に置きました。これで安心です'); route(); }).catch(er => er.name !== 'AbortError' && sheetAlert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
   // 「⋯」：控え・設定・アプリを育てる・ヘルプは、下から出る窓にまとめる（上の帯とタブを軽くするため）
   $('#more-btn').onclick = async () => {
@@ -1110,9 +1145,9 @@ async function boot() {
   checkBatches(false);
   if (await db.getKV('setupDone', false)) { const shown = await (await import('./letter.js')).maybeShowLetterFirstTime().catch(() => false); if (!shown) setTimeout(() => maybeAutoHint().catch(() => {}), 1500); }
   // ときどき、レンとリツがのぞきにくる
-  setInterval(() => { if (Math.random() < 0.25 && document.visibilityState === 'visible') peekDogs(); }, 4 * 60 * 1000);
+  // レンとリツは、いつのまにか出てくるのをやめ、ごほうびの場面だけにした（v1.50）
   // しばらく触らないと、トモリが眠そうにする
-  let idle; const wake = () => { clearTimeout(idle); const o = $('#brand-owl .owl'); if (o?.classList.contains('mood-sleepy')) setMood(o, 'logo'); idle = setTimeout(() => setMood($('#brand-owl .owl'), 'sleepy'), 3 * 60 * 1000); };
+  let idle, dozed = false; const wake = () => { clearTimeout(idle); if (dozed) { dozed = false; sceneMood(location.hash || '#desk'); } idle = setTimeout(() => { dozed = true; setMood($('#brand-owl .owl'), 'sleepy'); }, 3 * 60 * 1000); };
   ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, wake)); wake();
   window.__TOMORI_BOOTED = true; // 起動の見張り（guard.js）に、開けたことを知らせる
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

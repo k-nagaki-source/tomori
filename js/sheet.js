@@ -40,9 +40,11 @@ export function sheetConfirm(message, { title = '確かめ', ok = 'はい', canc
   });
 }
 // お知らせの窓（alert の代わり）。閉じたら終わる
-export function sheetAlert(message, { title = 'お知らせ', ok = 'わかりました' } = {}) {
+export function sheetAlert(message, { title = 'お知らせ', ok = 'わかりました', face = '' } = {}) {
   return new Promise(res => {
-    const html = `<p class="sheet-msg">${esc(message).replace(/\n/g, '<br>')}</p><div class="sheet-btns"><button type="button" class="primary" data-ok>${esc(ok)}</button></div>`;
+    // こまったとき・うまくいったときで、トモリの顔を変える（言葉から見分ける）
+    const f = face || (/つまず|できません|止めました|ちがう|失敗|読めません|空です|残っています/.test(message) ? 'worry' : /ました$|ました。|しました/.test(message) ? 'smile' : 'tilt');
+    const html = `<img class="sheet-face" src="img/face-${f}.png" width="56" height="56" alt=""><p class="sheet-msg">${esc(message).replace(/\n/g, '<br>')}</p><div class="sheet-btns"><button type="button" class="primary" data-ok>${esc(ok)}</button></div>`;
     const s = openSheet({ title, html, label: title, onClose: () => res() });
     s.body.querySelector('[data-ok]').onclick = s.close;
     s.body.querySelector('[data-ok]').focus();
