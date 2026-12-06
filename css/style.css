@@ -1083,3 +1083,9 @@ html[data-fx=off] dialog.idle-veil, html[data-fx=quiet] dialog.idle-veil { anima
 .tip-today { background: color-mix(in srgb, var(--lamp, #E08A3C) 8%, var(--paper)); border-radius: var(--r-m); padding: .7em 1em; margin: .3em 0 .8em; display: grid; gap: .15em; }
 .tip-today small { color: #9c5718; } .tip-today b { color: var(--leaf-d); } .tip-today p { margin: 0; color: var(--ink-2); font-size: var(--f-note); }
 .tips-card dl { margin: .4em 0 .2em; } .tips-card dt { font-weight: 600; color: var(--leaf-d); margin-top: .7em; } .tips-card dd { margin: .15em 0 0; color: var(--ink-2); font-size: var(--f-note); line-height: 1.7; }
+/* v1.57 なでるごほうび：♥が3つ・うれしいへそ天 */
+.dw-heart3 { position: absolute; left: 50%; top: 0; color: var(--amber, #E08A3C); font-style: normal; font-size: 16px; pointer-events: none; opacity: 0; animation: dwHeart3 1.5s ease-out both; }
+@keyframes dwHeart3 { 0% { opacity: 0; transform: translate(var(--dx), 6px) scale(.6); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--dx) * 1.8), -46px) scale(1.15); } }
+.dw.joy .btail { animation: dwSweep .3s ease-in-out infinite alternate; }
+.dw.joy .jt, .dw.joy .puff path { animation: none !important; opacity: 0 !important; }
+@media (prefers-reduced-motion: reduce) { .dw-heart3 { animation: none; opacity: 0; } .dw.joy .btail { animation: none; } }

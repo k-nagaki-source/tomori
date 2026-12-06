@@ -213,8 +213,12 @@ function make(cls, label) {
   return d;
 }
 
-// なでる：歩いている犬を押すと、立ち止まって目を細める。5回目は、しっぽが止まらない。
+// なでる：歩いている犬を押すと、立ち止まって目を細める。
+// 5回目ごと：しっぽが止まらなくなり、♥が3つふわっと上がる。10回目ごと：その場でころんと、うれしそうにお腹を見せる（v1.57）
 let pets = 0;
+function hearts(d) {
+  for (let i = 0; i < 3; i++) { const h = document.createElement('i'); h.className = 'dw-heart3'; h.setAttribute('aria-hidden', 'true'); h.textContent = '♥'; h.style.setProperty('--dx', `${(i - 1) * 16}px`); h.style.animationDelay = `${i * 0.16}s`; d.append(h); setTimeout(() => h.remove(), 1900); }
+}
 function pettable(d, anims) {
   d.addEventListener('pointerdown', e => {
     e.preventDefault();
@@ -223,8 +227,16 @@ function pettable(d, anims) {
     const was = d.className;
     d.classList.add('look', 'pet'); feel('pet');
     pets++;
-    if (pets % 5 === 0) d.classList.add('wagwag');
-    setTimeout(() => { d.className = was; anims.forEach(a => a.play()); }, pets % 5 === 0 ? 2000 : 1300);
+    const big = pets % 10 === 0, mid = !big && pets % 5 === 0;
+    if (big) {
+      if (!d.querySelector('.dw-back')) d.insertAdjacentHTML('afterbegin', backSVG(d.classList.contains('ren') ? 'ren' : 'ritsu'));
+      d.classList.add('tt', 'flop', 'joy'); hearts(d);
+      setTimeout(() => { d.classList.remove('flop', 'joy'); d.classList.add('unflop'); }, 2600);
+      setTimeout(() => { d.className = was; anims.forEach(a => a.play()); }, 3050);
+      return;
+    }
+    if (mid) { d.classList.add('wagwag'); hearts(d); }
+    setTimeout(() => { d.className = was; anims.forEach(a => a.play()); }, mid ? 2000 : 1300);
   });
 }
 
