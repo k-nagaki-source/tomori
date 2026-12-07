@@ -1,5 +1,5 @@
 // Tomori 本体：画面の切り替えと、今日の机・論文の部屋・設定・控え・育てる
-import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD } from './config.js';
+import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD, VERSION, CHANGES } from './config.js';
 import * as db from './store.js';
 import { owlSVG, setMood, flyIn, peekDogs, reward, playOpening, carry, cheer, glow } from './owl.js';
 import { walkBy, happyPop, maybeWander } from './dogs.js';
@@ -1281,10 +1281,21 @@ async function route0() {
   return renderDesk();
 }
 
+// 版の番号を押したとき：「この版で変わったこと」（いまの版は大きく、前の2つは小さく）
+function showChanges() {
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const list = CHANGES.slice(0, 3), now = list.find(c => c.v === VERSION) || list[0];
+  const li = c => c.items.map(t => `<li>${esc(t)}</li>`).join('');
+  const html = `<p class="ver-now">この版で変わったこと</p><ul class="ver-list">${now ? li(now) : '<li>記録がありません</li>'}</ul>`
+    + list.filter(c => c !== now).map(c => `<details class="ver-old"><summary>v${esc(c.v)}</summary><ul class="ver-list">${li(c)}</ul></details>`).join('');
+  openSheet({ title: `いまの版 v${VERSION}`, html, label: 'この版で変わったこと' });
+}
+
 // ---------- 起動 ----------
 async function boot() {
   $('#brand-owl').innerHTML = owlSVG({ size: 42 });
   { const { TRIAL } = await import('./config.js'); if (TRIAL) $('#trial-badge').hidden = false; }
+  { const v = $('#app-ver'); if (v) { v.textContent = `v${VERSION}`; v.title = `いまの版：v${VERSION}（押すと変わったことが出ます）`; v.onclick = showChanges; } }
   // 手紙のリンクつきで開いたとき（…/?letter=ドライブのファイルの番号）：その端末の設定に手紙の場所を入れ、アドレスからは消す。
   // 公開するプログラムの中には、手紙の場所を書かない。動画そのものはドライブにあり、見られるのは共有された人だけ。
   { const q = new URLSearchParams(location.search), id = q.get('letter');
@@ -1376,7 +1387,7 @@ async function boot() {
   let idle, dozed = false; const wake = () => { clearTimeout(idle); if (dozed) { dozed = false; sceneMood(location.hash || '#desk'); } idle = setTimeout(() => { dozed = true; setMood($('#brand-owl .owl'), 'sleepy'); }, 3 * 60 * 1000); };
   ['pointerdown', 'keydown'].forEach(ev => addEventListener(ev, wake)); wake();
   window.__TOMORI_BOOTED = true; // 起動の見張り（guard.js）に、開けたことを知らせる
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch(() => {});
   // 端末に「この中身は消さないで」と頼む（ホーム画面から開いたときなどに認められやすい）。はじめての設定が済んでから。
   if (await db.getKV('setupDone', false)) navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {});
 }

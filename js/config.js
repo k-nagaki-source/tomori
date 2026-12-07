@@ -13,6 +13,23 @@ export const DEFAULT_MONTHLY_CAP_YEN = 3000;
 export const DESK_SIZE_TOKENS = 200000; // 書類の山メーターの「机の広さ」。安全側に小さめ
 export const API_BASE = 'https://api.anthropic.com';
 export const API_VERSION = '2023-06-01';
+// 版の番号はここ一か所だけ。上げると、画面上のアプリ名の横の表示と、端末の控え（sw.js の CACHE 名）の両方が変わる
+export const VERSION = '1.69';
+// 版の番号を押すと出る「この版で変わったこと」。版を上げたら、いちばん上に3行ほど足す（古いものは2つ前まで見せる）
+export const CHANGES = [
+  { v: '1.69', items: [
+    'アプリ名の横に、いまの版の番号を小さく出すようにしました',
+    '版の番号を押すと、この版で変わったことが見られます（この窓です）',
+    '版の番号を一か所で決める作りにして、書き換え忘れによる版のずれが起きないようにしました',
+  ] },
+  { v: '1.68', items: [
+    '手紙：「Googleドライブで見る」ボタンを付けました',
+    '手紙：小さい画面でも「閉じる」が見えるようにしました',
+  ] },
+  { v: '1.67', items: [
+    '手紙：リンクを貼るだけで入る窓と、iPhone（iOS 26）向けの案内を足しました',
+  ] },
+];
 export const TRIAL = true;              // お試し版のしるしを画面に出す（本番にするとき false）
 export const BACKUP_KEEP = 10;          // 控えを何世代とっておくか
 
