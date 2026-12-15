@@ -1,7 +1,7 @@
 // ヘルプ：使い方・練習セット・試すことリスト・気づいたことメモ（すべて端末の中だけ）
 import { sheetConfirm, sheetAlert } from './sheet.js';
 import * as db from './store.js';
-import { owlSVG, cheer } from './owl.js';
+import { owlSVG, cheer, flyIn } from './owl.js';
 import { loadPractice, removePractice, practiceLoaded, PLANTED, PRACTICE_FILES } from './practice.js';
 import { loadPractice2, removePractice2, practice2Loaded, PLANTED2, PRACTICE2_FILES } from './practice2.js';
 
@@ -74,7 +74,9 @@ const TIPS = [
     ['紙にするときは仮名のまま', '印刷やWordにするとき、はじめは「学生A」などの仮名です。紙が人の目にふれても安心です。'],
     ['会議で画面を見せるとき', '成長ノートの図は「名前を隠す」にチェックを入れると、名前が消えます。'],
     ['査読を「外す」のは、こわくない', '外したあと10秒は「元に戻す」が出ます。そのあとも「しまった査読」に30日残り、「戻す」で一覧に帰ります。'],
-    ['スマホは「ホーム画面に追加」', 'iPhoneは Safari の共有ボタンから「ホーム画面に追加」して開くと、データが消えにくくなります。2週間に1回は「Googleドライブへ控えを送る」を。']]],
+    ['スマホは「ホーム画面に追加」', 'iPhoneは Safari の共有ボタンから「ホーム画面に追加」して開くと、データが消えにくくなります。くわしくは「⋯ → 📲 アプリとして置く」。2週間に1回は「Googleドライブへ控えを送る」を。'],
+    ['はじめる前の3つの約束', '「⋯ → 🕯 はじめる前の3つの約束」で、Claudeの学習設定・控え・アプリとして置く、の3つが済んでいるか確かめられます。'],
+    ['アイコンを長押し（Android・パソコン）', 'アプリとして置いたTomoriのアイコンを長押し（パソコンは右クリック）すると、「机」「ひらめき帳」「査読」へ直接とべます。iPhoneにはこの仕組みがありません。']]],
   ['🐾 ちょっとした楽しみ', [
     ['レンとリツをなでる', '横切っているときに押すと、立ち止まって目を細めます。何度かなでると……。'],
     ['レンとリツを呼ぶ', '「⋯」の下のほうにある「🐾 レンとリツを呼ぶ」から、横切る・だだこね・顔だけを、いつでも呼べます。'],
@@ -168,6 +170,11 @@ export async function renderHelp(view) {
     <div class="card" id="letter-card" hidden><h3>💌 <span id="letter-title"></span></h3>
       <div class="row"><button type="button" class="primary" id="letter-open">手紙を見る</button></div><p class="note" id="letter-note"></p></div>
 
+    <div class="card tour-card" id="tour-card"><h3>🦉 トモリの案内（画面の上で）</h3>
+      <p class="note">トモリが、画面のボタンを1つずつ照らして、その場所で説明します。とちゅうでいつでも終われます。どの画面でも「⋯ → この画面の案内」から呼べます。</p>
+      <div class="row tour-btns-help">${[['desk', '机'], ['paper', '論文の部屋'], ['review', '査読'], ['rooms', '道具'], ['growth', '学生']].map(([k, t]) => `<button type="button" class="ghost small" data-tour="${k}">${t}の案内</button>`).join('')}</div>
+      <button type="button" class="ghost small" id="tour-reset">はじめての部屋で、また「案内しましょうか」と聞いてもらう</button></div>
+
     <div class="card"><h3>📖 画面ごとの使い方</h3>
       ${GUIDE.map(([h, href, xs]) => `<details><summary><b>${h}</b></summary><ul>${xs.map(x => `<li>${x}</li>`).join('')}</ul><a class="small" href="${href}">${h === '論文の部屋' ? '今日の机から開く' : 'この画面を開く'}</a></details>`).join('')}
       <details><summary><b>ラジオの声を、もっと自然にする</b></summary><ul>
@@ -240,6 +247,8 @@ export async function renderHelp(view) {
     const n = all.filter(([k]) => ticks[k]).length; $('#try-n').textContent = `${n} / ${all.length}`;
     if (n === all.length && c.checked) cheer('ぜんぶ試せました。おつかれさまでした');
   });
+  view.querySelectorAll('[data-tour]').forEach(x => x.onclick = () => import('./tour.js').then(m => m.startTour(x.dataset.tour)));
+  $('#tour-reset').onclick = async () => { const m = await import('./tour.js'); await m.resetTours(); const s = await db.getKV('tourSeen', {}); s.desk = true; await db.setKV('tourSeen', s); flyIn('わかりました。はじめての部屋で、またお声がけします'); };
   $('#try-reset').onclick = async () => { await db.setKV('helpTicks', {}); renderHelp(view); };
   $('#help-notes').oninput = e => db.setKV('helpNotes', e.target.value);
   $('#notes-copy').onclick = () => navigator.clipboard.writeText($('#help-notes').value).catch(() => {});

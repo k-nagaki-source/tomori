@@ -15,6 +15,7 @@ import { renderFactPane } from './factcheck.js';
 import { ymd, datePill, jpDate } from './datepick.js'; // 日付の欄はどこでもカレンダーで選ぶ
 import { openSheet, sheetConfirm, sheetAlert } from './sheet.js';
 import { watchIcons } from './icons.js';
+import { maybeAkariDay, openInstallSheet, openPromises, promisesDone, isApp } from './akari.js'; // 灯がともる日（v2.0）
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1222,7 +1223,7 @@ function downloadText(name, text) {
 let routing = null, routeAgain = false;
 function route() {
   if (routing) { routeAgain = true; return routing; }
-  routing = (async () => { do { routeAgain = false; try { await swap(route0); } catch (e) { console.error('画面を描けませんでした', e); } } while (routeAgain); })().finally(() => { routing = null; });
+  routing = (async () => { do { routeAgain = false; try { await swap(route0); } catch (e) { console.error('画面を描けませんでした', e); } } while (routeAgain); })().finally(() => { routing = null; import('./tour.js').then(m => m.autoTour(location.hash)).catch(() => {}); }); // はじめての画面なら、案内（v1.70）
   return routing;
 }
 // 画面の切りかえ：対応している端末では、新しい画面が少し下からふわっと入る（動きを減らす設定・「なし」では使わない）
@@ -1282,19 +1283,30 @@ async function route0() {
 }
 
 // 版の番号を押したとき：「この版で変わったこと」（いまの版は大きく、前の2つは小さく）
-function showChanges() {
+function showChanges(updated = false) {
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const list = CHANGES.slice(0, 3), now = list.find(c => c.v === VERSION) || list[0];
   const li = c => c.items.map(t => `<li>${esc(t)}</li>`).join('');
   const html = `<p class="ver-now">この版で変わったこと</p><ul class="ver-list">${now ? li(now) : '<li>記録がありません</li>'}</ul>`
     + list.filter(c => c !== now).map(c => `<details class="ver-old"><summary>v${esc(c.v)}</summary><ul class="ver-list">${li(c)}</ul></details>`).join('');
-  openSheet({ title: `いまの版 v${VERSION}`, html, label: 'この版で変わったこと' });
+  const s = openSheet({ title: updated ? `✨ Tomoriが新しくなりました（v${VERSION}）` : `いまの版 v${VERSION}`, html: (updated ? '<p class="sheet-msg">前に開いたときから、新しい版になりました。入っている論文やメモは、そのままです。</p>' : '') + html + (updated ? '<div class="sheet-btns"><button type="button" class="ghost" data-tour>🦉 使い方を見る</button><button type="button" class="primary" data-ok>さっそく使う</button></div>' : ''), label: 'この版で変わったこと' });
+  s.body.querySelector('[data-ok]')?.addEventListener('click', s.close);
+  s.body.querySelector('[data-tour]')?.addEventListener('click', async () => { s.close(); const T = await import('./tour.js'); setTimeout(() => T.startTour(T.tourFor(location.hash) || 'desk'), 260); });
+}
+// 新しい版になってはじめて開いたとき、変わったことを知らせる（その端末で版ごとに1回）。はじめて使う端末では出さない
+async function maybeShowUpdated(skip) {
+  const last = await db.getKV('lastSeenVer', '');
+  await db.setKV('lastSeenVer', VERSION);
+  if (skip || last === VERSION) return false;
+  if (!last && !(await db.getKV('openedOnceBefore', false))) return false;
+  showChanges(true); return true;
 }
 
 // ---------- 起動 ----------
 async function boot() {
+  window.__TOMORI_HOLD_TOUR = true; // 起動時のお知らせが済むまで、画面の案内は待つ
   $('#brand-owl').innerHTML = owlSVG({ size: 42 });
-  { const { TRIAL } = await import('./config.js'); if (TRIAL) $('#trial-badge').hidden = false; }
+  const { TRIAL } = await import('./config.js'); if (TRIAL) $('#trial-badge').hidden = false;
   { const v = $('#app-ver'); if (v) { v.textContent = `v${VERSION}`; v.title = `いまの版：v${VERSION}（押すと変わったことが出ます）`; v.onclick = showChanges; } }
   // 手紙のリンクつきで開いたとき（…/?letter=ドライブのファイルの番号）：その端末の設定に手紙の場所を入れ、アドレスからは消す。
   // 公開するプログラムの中には、手紙の場所を書かない。動画そのものはドライブにあり、見られるのは共有された人だけ。
@@ -1307,6 +1319,7 @@ async function boot() {
   try { watchIcons(document.body); } catch (e) { console.warn('アイコンの置きかえを止めました', e); } // 絵文字→一筆の線（失敗しても、絵文字のまま使える）
   { const l = await db.getKV('labels', null); if (l && l.person === '当事者') await db.setKV('labels', { ...l, person: DEFAULT_LABELS.person }); } // 前の版のはじめの呼び方「当事者」を「協力者」に（すでに付けた仮名はそのまま使える）
   const seen = await db.getKV('openedOnce', false);
+  await db.setKV('openedOnceBefore', seen); // 版のお知らせ用：この起動より前に開いたことがあるか
   const op = await db.getKV('opening', 'short');
   await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short', seen ? await openingScene() : {}); // はじめての日は、いつもの形のまま（手紙のサプライズとぶつけない）
   await db.setKV('lastOpenAt', new Date().toISOString());
@@ -1328,6 +1341,12 @@ async function boot() {
     const sh = openSheet({ title: 'そのほか', html: `<p class="note more-usage">${esc(chip.textContent)}</p><nav class="more-list" aria-label="そのほか">
       ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', 'アプリを育てる', 'ほしい機能を書きとめる'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
     sh.body.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sh.close()));
+    // この画面の案内（v1.70）：いま見ている画面のボタンを、トモリが順に照らして説明する
+    { const T = await import('./tour.js'); const k = T.tourFor(location.hash);
+      const tb = document.createElement('button'); tb.type = 'button'; tb.className = 'more-tour'; tb.id = 'more-tour';
+      tb.innerHTML = `<b>🦉 この画面の案内</b><small>${esc(T.tourName(k))}をもう一度見る</small>`;
+      tb.onclick = () => { sh.close(); setTimeout(() => T.startTour(k || 'desk'), 260); };
+      sh.body.querySelector('.more-list').prepend(tb); } // 小さい画面でも、下までなでずに見える場所に
     // 手紙（ビデオレター）：ここから2手で開ける。リンクが入っていなければ、入れる場所へ案内する
     const lt = document.createElement('button'); lt.type = 'button'; lt.className = 'more-letter'; lt.id = 'more-letter';
     lt.innerHTML = `<b>💌 ${esc((await db.getKV('letterTitle', '')) || '手紙')}</b><small>ビデオレターを見る</small>`;
@@ -1341,6 +1360,14 @@ async function boot() {
     const mm = document.createElement('a'); mm.href = '#room/memo'; mm.className = 'more-letter more-memo'; mm.id = 'more-memo';
     mm.innerHTML = '<b>🗒 ひらめき帳</b><small>思いつき・会議・手書きメモを、声と写真で</small>';
     ic.after(mm); mm.onclick = () => sh.close();
+    // はじめる前の3つの約束・アプリとして置く（v2.0）：ここから2手
+    { const n = await promisesDone();
+      const pr = document.createElement('button'); pr.type = 'button'; pr.className = 'more-letter more-promise'; pr.id = 'more-promise';
+      pr.innerHTML = `<b>🕯 はじめる前の3つの約束 <span class="ak-n">${n} / 3</span></b><small>${n === 3 ? '3つとも済んでいます' : '学習設定・控え・アプリとして置く'}</small>`;
+      mm.after(pr); pr.onclick = () => { sh.close(); setTimeout(() => openPromises(), 260); };
+      const ins = document.createElement('button'); ins.type = 'button'; ins.className = 'more-letter more-install'; ins.id = 'more-install';
+      ins.innerHTML = `<b>📲 アプリとして置く</b><small>${isApp() ? '✓ いまアプリとして開いています' : 'ホーム画面・デスクトップに置く方法'}</small>`;
+      pr.after(ins); ins.onclick = () => { sh.close(); setTimeout(() => openInstallSheet(), 260); }; }
     // 音と振動のスイッチ（ここから2手で切りかえられる。設定の「くわしい設定」の中と同じもの）
     const fs = await db.getKV('feel', {}), box = document.createElement('div');
     box.className = 'more-feel';
@@ -1380,7 +1407,15 @@ async function boot() {
   await route();
   refreshUsage();
   checkBatches(false);
-  if (await db.getKV('setupDone', false)) { const shown = await (await import('./letter.js')).maybeShowLetterFirstTime().catch(() => false); if (!shown) setTimeout(() => maybeAutoHint().catch(() => {}), 1500); }
+  if (await db.getKV('setupDone', false)) { const shown = await (await import('./letter.js')).maybeShowLetterFirstTime().catch(() => false);
+    // 灯がともる日（v2.0）：お試しの札を外した版で、その端末に1回だけ。手紙が出た日は、次に開いたときに回す
+    const lit = !shown && await maybeAkariDay(TRIAL).catch(e => { console.warn('灯がともる日を出せませんでした', e); return false; });
+    // 新しい版のお知らせ：手紙や「灯がともる日」が出た日は重ねない（版の記録だけ進める）
+    const upd = await maybeShowUpdated(shown || lit).catch(() => false);
+    if (!shown && !lit && !upd) setTimeout(() => maybeAutoHint().catch(() => {}), 1500); }
+  // お知らせの窓が閉じてから、はじめての画面の案内を出す（重ならないように）
+  { const T = await import('./tour.js'); const go = () => { window.__TOMORI_HOLD_TOUR = false; T.autoTour(location.hash).catch(() => {}); };
+    const wait = (n = 0) => (document.querySelector('dialog[open]') && n < 600) ? setTimeout(() => wait(n + 1), 1000) : go(); wait(); }
   // ときどき、レンとリツがのぞきにくる
   // レンとリツは、いつのまにか出てくるのをやめ、ごほうびの場面だけにした（v1.50）
   // しばらく触らないと、トモリが眠そうにする
