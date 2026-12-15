@@ -6,6 +6,7 @@
 import { sheetAlert, sheetConfirm, openSheet } from './sheet.js';
 import * as db from './store.js';
 import { flyIn, fx } from './owl.js';
+import { LETTER } from './config.js';
 
 const LOCAL_TEST = 'media-local/tomori_video_letter_app.mp4';
 const LOCAL_POSTER = 'media-local/tomori_video_letter_poster.jpg';
@@ -19,10 +20,10 @@ export function driveId(u) {
 }
 
 export async function letterInfo() {
-  const url = await db.getKV('letterUrl', '');
+  const url = (await db.getKV('letterUrl', '')) || (LETTER?.id ? `https://drive.google.com/file/d/${LETTER.id}/view` : ''); // 端末にリンクがなければ、はじめから入っている手紙（v2.0）
   let local = false;
   if (!driveId(url) && isLocal()) { try { local = (await fetch(LOCAL_TEST, { method: 'HEAD' })).ok; } catch { local = false; } }
-  return { url, id: driveId(url), title: await db.getKV('letterTitle', ''), local, seen: await db.getKV('letterSeen', false) };
+  return { url, id: driveId(url), title: (await db.getKV('letterTitle', '')) || LETTER?.title || '', local, seen: await db.getKV('letterSeen', false) };
 }
 
 // 手紙のリンクから、ドライブの動画の番号を取り出す（Tomoriのリンクの ?letter=… でも、ドライブのリンクでも）
@@ -64,12 +65,17 @@ export async function openLetter() {
       ? `<iframe src="https://drive.google.com/file/d/${i.id}/preview" allow="autoplay; fullscreen" allowfullscreen title="ビデオレター"></iframe>`
       : `<video src="${LOCAL_TEST}" poster="${LOCAL_POSTER}" playsinline controls></video>`}</div>
     <p class="note">${i.id ? '動画のかわりに「ログイン」と出たときは、下の「Googleドライブで見る」を押してください（ブラウザが、アプリの中ではGoogleのログインを使わせないことがあるためです。共有されたGoogleアカウントで見られます）。' : 'このPCの中のテスト用の動画です（公開したアプリには入りません）。'}　音が出ます。</p>
-    <div class="row end">${i.id ? `<a class="btn ghost letter-drive" href="https://drive.google.com/file/d/${i.id}/view" target="_blank" rel="noopener">▶ Googleドライブで見る</a>` : ''}<button type="button" class="primary" data-a="close">閉じる</button></div>`;
+    <div class="row end">${i.id ? `<a class="btn primary letter-drive" href="https://drive.google.com/file/d/${i.id}/view" target="_blank" rel="noopener">▶ Googleドライブで見る</a>` : ''}<button type="button" class="${i.id ? 'ghost' : 'primary'}" data-a="close">閉じる</button></div>`;
   document.body.appendChild(d); d.showModal();
   const close = async () => { d.querySelector('.letter-body').innerHTML = ''; d.close(); d.remove(); await db.setKV('letterSeen', true); };
   d.querySelector('[data-a=close]').onclick = close;
   d.addEventListener('cancel', e => { e.preventDefault(); close(); });
   return true;
+}
+
+// 開いている手紙の窓が閉じるまで待つ（起動時の手紙のあと、灯がともる日へつなぐため）
+export function letterClosed() {
+  return new Promise(res => { const t = setInterval(() => { if (!document.querySelector('dialog.letter')) { clearInterval(t); res(); } }, 500); });
 }
 
 // はじめの設定が済んでいて、手紙が見られる状態で、まだ見ていなければ、1回だけ出す

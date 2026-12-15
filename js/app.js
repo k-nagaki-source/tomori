@@ -127,6 +127,7 @@ async function renderDesk() {
   const s0 = await aiSettings(), mu = await monthUsage();
   const route0 = s0.apiKey ? await db.getKV('aiRoute', 'claude') : 'claude';
   const greet = deskGreeting(papers);
+  const letter = await (await import('./letter.js')).letterInfo().then(i => ({ ok: !!(i.id || i.local), seen: i.seen, title: i.title || '手紙' })).catch(() => ({ ok: false })); // 手紙は机から1手で（v2.0）
   // 同じ人の稿は、いちばん新しい1枚だけを並べる（前の稿は、下にまとめておく）
   const namedP = p => p.alias && !/未登録/.test(p.alias);
   const byAlias = new Map(); for (const p of papers) if (namedP(p)) { if (!byAlias.has(p.alias)) byAlias.set(p.alias, []); byAlias.get(p.alias).push(p); }
@@ -173,6 +174,9 @@ async function renderDesk() {
   <div class="desk-top${hero ? ' has-hero' : ''}">
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
   </div>
+  ${letter.ok ? (letter.seen
+      ? `<div class="letter-chip"><button type="button" class="ghost small" data-act="letter">💌 ${esc(letter.title)}をもう一度見る</button></div>`
+      : `<div class="card letter-card" role="status"><b>💌 ${esc(letter.title)}が届いています</b><p class="note">音が出ます。いつでも、ここからもう一度見られます。</p><div class="row"><button type="button" class="primary" data-act="letter">${esc(letter.title)}を見る</button></div></div>`) : ''}
   ${window.__TOMORI_BACKUP_FAIL ? `<div class="card due-bell" role="alert"><b>今日の自動の控えがとれませんでした</b><p class="note">端末の空きが少ないのかもしれません。データはそのまま使えます。「控え」のページで、いま控えをとれるか確かめてください。</p><a href="#backup" class="small">控えのページへ</a></div>` : ''}
   ${hero ? `<div class="card next-step" role="status"><img src="img/${hero.face}.png" width="64" height="64" alt=""><div><small class="note">次の一手</small><b>${hero.t}</b><p class="note">${hero.n}</p><div class="row"><button type="button" class="primary" data-go="${hero.go}">${hero.b}</button>${hero.alt ? `<button type="button" class="ghost" data-go="${hero.alt}">論文だけ見る</button>` : ''}</div></div></div>` : ''}
   <div class="stats" aria-label="いまの論文の数とAI代">
@@ -1331,6 +1335,7 @@ async function boot() {
   window.addEventListener('hashchange', () => document.querySelectorAll('.owl-flyer, .dog-peek').forEach(x => x.remove())); // 画面を移ったら、吹き出しは持ちこさない
   document.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const g = e.target.closest?.('.gc-pt[data-go]'); if (g) { e.preventDefault(); location.hash = g.dataset.go; } }); // 図の点はキーでも押せる
   document.addEventListener('click', e => { const g = e.target.closest?.('[data-go]'); if (g) location.hash = g.dataset.go;
+    if (e.target.closest?.('[data-act=letter]')) import('./letter.js').then(m => m.openLetter()).then(() => import('./letter.js')).then(m => m.letterClosed()).then(() => { if ((location.hash || '#desk') === '#desk') route(); });
     if (e.target.closest?.('[data-act=ics-all]')) import('./ics.js').then(m => m.openCalendarSheet());
     if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => { reward('控えを外に置きました。これで安心です'); route(); }).catch(er => er.name !== 'AbortError' && sheetAlert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
@@ -1408,13 +1413,18 @@ async function boot() {
   refreshUsage();
   checkBatches(false);
   if (await db.getKV('setupDone', false)) { const shown = await (await import('./letter.js')).maybeShowLetterFirstTime().catch(() => false);
-    // 灯がともる日（v2.0）：お試しの札を外した版で、その端末に1回だけ。手紙が出た日は、次に開いたときに回す
-    const lit = !shown && await maybeAkariDay(TRIAL).catch(e => { console.warn('灯がともる日を出せませんでした', e); return false; });
-    // 新しい版のお知らせ：手紙や「灯がともる日」が出た日は重ねない（版の記録だけ進める）
-    const upd = await maybeShowUpdated(shown || lit).catch(() => false);
-    if (!shown && !lit && !upd) setTimeout(() => maybeAutoHint().catch(() => {}), 1500); }
+    // 起動時のお知らせは順番に：手紙 → 灯がともる日（3つの約束）→ 新しい版 → 机の案内。起動そのものは待たせない（v2.0）
+    (async () => {
+      if (shown) { await (await import('./letter.js')).letterClosed(); if ((location.hash || '#desk') === '#desk') await route(); } // 見たあとは、机の手紙を小さなボタンに
+      // 灯がともる日：お試しの札を外した版で、その端末に1回だけ
+      const lit = await maybeAkariDay(TRIAL).catch(e => { console.warn('灯がともる日を出せませんでした', e); return false; });
+      // 新しい版のお知らせ：「灯がともる日」が出た日は重ねない（版の記録だけ進める）
+      const upd = await maybeShowUpdated(lit).catch(() => false);
+      if (!shown && !lit && !upd) setTimeout(() => maybeAutoHint().catch(() => {}), 1500);
+      releaseTour();
+    })(); } else releaseTour();
   // お知らせの窓が閉じてから、はじめての画面の案内を出す（重ならないように）
-  { const T = await import('./tour.js'); const go = () => { window.__TOMORI_HOLD_TOUR = false; T.autoTour(location.hash).catch(() => {}); };
+  async function releaseTour() { const T = await import('./tour.js'); const go = () => { window.__TOMORI_HOLD_TOUR = false; T.autoTour(location.hash).catch(() => {}); };
     const wait = (n = 0) => (document.querySelector('dialog[open]') && n < 600) ? setTimeout(() => wait(n + 1), 1000) : go(); wait(); }
   // ときどき、レンとリツがのぞきにくる
   // レンとリツは、いつのまにか出てくるのをやめ、ごほうびの場面だけにした（v1.50）

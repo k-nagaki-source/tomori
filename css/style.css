@@ -1288,3 +1288,7 @@ html[data-fx=off] .trial-badge.ak-fall, html[data-fx=off] #brand-owl.ak-lit, htm
 .more-btn.has-new::after { content: ""; position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--akari); box-shadow: 0 0 0 2px var(--kinari); }
 html[data-fx=off] .new-mark { animation: none; }
 @media (prefers-reduced-motion: reduce) { .new-mark { animation: none; } }
+/* 手紙を机から1手で（v2.0） */
+.letter-card { border-left: 4px solid var(--akari); }
+.letter-chip { display: flex; justify-content: flex-end; margin: -.4em 0 .6em; }
+.letter-drive.primary { background: var(--green-d); border-color: var(--green-d); color: var(--kinari); text-decoration: none; }
