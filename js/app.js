@@ -1,5 +1,5 @@
 // Tomori 本体：画面の切り替えと、今日の机・論文の部屋・設定・控え・育てる
-import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD, VERSION, CHANGES } from './config.js';
+import { MODELS, DESK_SIZE_TOKENS, DEFAULT_MONTHLY_CAP_YEN, DEFAULT_YEN_PER_USD, VERSION, CHANGES, HIGHLIGHTS } from './config.js';
 import * as db from './store.js';
 import { owlSVG, setMood, flyIn, peekDogs, reward, playOpening, carry, cheer, glow } from './owl.js';
 import { walkBy, happyPop, maybeWander } from './dogs.js';
@@ -1305,10 +1305,15 @@ function showChanges(updated = false) {
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const list = CHANGES.slice(0, 3), now = list.find(c => c.v === VERSION) || list[0];
   const li = c => c.items.map(t => `<li>${esc(t)}</li>`).join('');
-  const html = `<p class="ver-now">この版で変わったこと</p><ul class="ver-list">${now ? li(now) : '<li>記録がありません</li>'}</ul>`
+  const hl = updated && HIGHLIGHTS?.[VERSION];
+  const html = hl ? `<div class="ver-hello">${owlSVG({ size: 56, mood: 'smile' })}<p>新しく、こんなことができるようになりました。</p></div>
+      <div class="ver-hl">${hl.map((h, i) => `<button type="button" class="ver-hl-item" data-hl="${i}"><span aria-hidden="true">${h.icon}</span><b>${esc(h.t)}</b><small>${esc(h.x)}</small>${h.go ? '<em>開く ›</em>' : ''}</button>`).join('')}</div>
+      <details class="ver-old"><summary>この版で変わったこと（くわしく）</summary><ul class="ver-list">${now ? li(now) : ''}</ul></details>`
+    : `<p class="ver-now">この版で変わったこと</p><ul class="ver-list">${now ? li(now) : '<li>記録がありません</li>'}</ul>`
     + list.filter(c => c !== now).map(c => `<details class="ver-old"><summary>v${esc(c.v)}</summary><ul class="ver-list">${li(c)}</ul></details>`).join('');
   const s = openSheet({ title: updated ? `✨ Tomoriが新しくなりました（v${VERSION}）` : `いまの版 v${VERSION}`, html: (updated ? '<p class="sheet-msg">前に開いたときから、新しい版になりました。入っている論文やメモは、そのままです。</p>' : '') + html + (updated ? '<div class="sheet-btns"><button type="button" class="ghost" data-tour>🦉 使い方を見る</button><button type="button" class="primary" data-ok>さっそく使う</button></div>' : ''), label: 'この版で変わったこと' });
   s.body.querySelector('[data-ok]')?.addEventListener('click', s.close);
+  s.body.querySelectorAll('[data-hl]').forEach(b => b.addEventListener('click', () => { const h = hl[b.dataset.hl]; s.close(); if (h.go) location.hash = h.go; else document.getElementById('navi-fab')?.focus(); }));
   s.body.querySelector('[data-tour]')?.addEventListener('click', async () => { s.close(); const T = await import('./tour.js'); setTimeout(() => T.startTour(T.tourFor(location.hash) || 'desk'), 260); });
 }
 // 新しい版になってはじめて開いたとき、変わったことを知らせる（その端末で版ごとに1回）。はじめて使う端末では出さない

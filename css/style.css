@@ -1415,3 +1415,11 @@ html[data-fx=off] .navi-ring { animation: none; transition: none; }
 .kb-res h4 { margin: .7em 0 .3em; color: var(--green-d); }
 .kb-steps li { margin: .35em 0; }
 .btnlink { display: inline-flex; align-items: center; text-decoration: none; border: 1.5px solid var(--green); border-radius: 10px; padding: .35em .9em; color: var(--green-d); }
+/* 新しい版のお迎え（v2.2） */
+.ver-hello { display: flex; align-items: center; gap: .6em; margin-bottom: .4em; }
+.ver-hello p { margin: 0; font-weight: 600; color: var(--green-d); }
+.ver-hl { display: grid; gap: .5em; margin: .4em 0 .8em; }
+.ver-hl-item { text-align: left; display: grid; grid-template-columns: auto 1fr auto; column-gap: .6em; align-items: center; padding: .6em .8em; }
+.ver-hl-item span { grid-row: span 2; font-size: 1.3em; }
+.ver-hl-item small { grid-column: 2; color: var(--ink-soft, #6b655c); }
+.ver-hl-item em { grid-row: 1 / span 2; grid-column: 3; font-style: normal; color: var(--akari); font-size: .85rem; }
