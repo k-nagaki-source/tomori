@@ -205,6 +205,7 @@ export const VIEW_PRESETS = [
   { id: 'v-person', name: '当事者・協力者の目', look: '語りの扱い方、言葉づかい、協力者の力や工夫が書かれているか、傷つける書き方がないか', strength: 'normal' },
   { id: 'v-practice', name: '臨床・実践の目', look: '現場で何が変わるか、実践への示唆が結果から言える範囲か', strength: 'normal' },
   { id: 'v-stat', name: '統計・量の目', look: '数字の出し方、尺度、分析と結論の対応', strength: 'normal' },
+  { id: 'v-senpai', name: '厳しい先輩の目', look: '隠れた前提、隣の分野からの視点、主張を揺るがす反証の問い、構成の組み直し（理論への貢献・方法の厳密さ・実践へのインパクトの水準で）', strength: 'strict' },
   { id: 'v-newcomer', name: '初めて読む人の目', look: '専門外の人に伝わるか、用語の説明、読む順番', strength: 'gentle' },
 ];
 export const STRENGTHS = { gentle: 'やさしく', normal: 'ふつう', strict: 'きびしく（批判的に）' };

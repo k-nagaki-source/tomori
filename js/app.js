@@ -949,12 +949,14 @@ async function renderBackup() {
     let data; try { data = JSON.parse(await f.text()); } catch { sheetAlert('Tomoriの控えファイルとして読めませんでした'); return; }
     const local = await book();
     let remap = {}, gotNames = 0;
+    let pass0 = '';
     if (data.nameBookLocked) {
       const pass = await askPass({ title: 'もう1台の名前の鍵帳をあける', note: '控えをつくったときの合言葉を入れてください。', okLabel: 'あけて足す', skipLabel: '名前なしで足す' });
       if (pass === null) return;
       if (pass) {
         const other = await unlockBook(data.nameBookLocked, pass);
         if (!other) { sheetAlert('合言葉がちがうため、あけられませんでした。もう一度お試しください。'); return; }
+        pass0 = pass;
         const before = local.entries.length;
         remap = mergeBooks(local, other, await labels());
         gotNames = local.entries.length - before;
@@ -964,6 +966,7 @@ async function renderBackup() {
     if (gotNames || Object.keys(remap).length) await db.setKV('nameBook', local);
     for (const s of Object.keys(data)) if (s !== 'kv' && s !== 'nameBookLocked') data[s] = remapAliases(data[s], remap);
     const n = await db.mergeDump(data);
+    await restoreClassRoster(data, pass0);
     await sheetAlert(`${n}件を足しました。${gotNames ? `名前の鍵帳に${gotNames}人を足しました。` : ''}`); await checkBatches(false); location.hash = '#desk';
   };
   $('#b-import').onchange = async e => {
@@ -974,15 +977,16 @@ async function renderBackup() {
     if (!data || typeof data !== 'object' || !Array.isArray(data.papers)) { sheetAlert('このファイルには論文の控えが見つかりませんでした（何も変えていません）。'); return; }
     const when = (data.kv || []).find(r => r.id === 'lastDailyBackup')?.value || '';
     if (!await sheetConfirm(`この控えファイルの内容で、いまの中身を置き換えますか？\n\n入っているもの：論文 ${data.papers.length}本・カルテ ${(data.karte || []).length}件${when ? `（${when}ごろの控え）` : ''}\n\nいまの状態も控えておくので、あとから戻せます。足したいだけなら「もう1台の控えを足す」を使ってください。`, { ok: '置き換える', cancel: 'やめる' })) return;
-    let nb = null;
+    let nb = null, pass1 = '';
     if (data.nameBookLocked) {
       const pass = await askPass({ title: '名前の鍵帳をあける', note: '控えをつくったときの合言葉を入れてください。', okLabel: 'あける', skipLabel: '鍵帳は戻さない' });
       if (pass === null) return;
-      if (pass) { nb = await unlockBook(data.nameBookLocked, pass); if (!nb) { sheetAlert('合言葉がちがうため、あけられませんでした。'); return; } }
+      if (pass) { nb = await unlockBook(data.nameBookLocked, pass); if (!nb) { sheetAlert('合言葉がちがうため、あけられませんでした。'); return; } pass1 = pass; }
     }
     await db.snapshot('読み込み前の自動控え');
     try { await db.loadDump(data); } catch (er) { sheetAlert(er.message || '読み込めませんでした（何も変えていません）'); return; }
     if (nb) await db.setKV('nameBook', nb);
+    await restoreClassRoster(data, pass1);
     await sheetAlert('読み込みました'); renderBackup();
   };
   view.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => {
@@ -998,6 +1002,15 @@ async function renderBackup() {
   };
 }
 
+// 授業の名簿（本名）を、合言葉の控えから戻す。いまの端末にある授業の名簿は残し、ない授業のぶんだけ足す（v2.1）
+async function restoreClassRoster(data, pass) {
+  if (!data?.classRosterLocked || !pass) return 0;
+  const cr = await unlockBook(data.classRosterLocked, pass); if (!cr) return 0;
+  const cur = await db.getKV('classRoster', {}); let n = 0;
+  for (const [k, v] of Object.entries(cr)) if (!cur[k]) { cur[k] = v; n++; }
+  await db.setKV('classRoster', cur); return n;
+}
+
 // 控えをGoogleドライブへ。スマホは「共有」からドライブを選ぶ。共有できない端末はファイルで保存。
 async function shareBackup() {
   const name = `Tomori控え_${(d => ymd(d).replace(/-/g, '') + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0'))(new Date())}.json`; // 端末の時刻で
@@ -1005,6 +1018,7 @@ async function shareBackup() {
   if (pass === null) return;
   const d = await exportable();
   if (pass) d.nameBookLocked = await lockBook(await book(), pass);
+  if (pass) { const cr = await db.getKV('classRoster', null); if (cr && Object.keys(cr).length) d.classRosterLocked = await lockBook(cr, pass); } // 授業の名簿（本名）も、鍵をかけたときだけ入れる（v2.1）
   const text = JSON.stringify(d);
   const file = new File([text], name, { type: 'application/json' });
   // スマホ（指で操作する端末）は「共有」→ドライブ。PCや共有できない端末はファイルで保存（Googleドライブのフォルダへ保存してください）。
@@ -1018,7 +1032,7 @@ async function shareBackup() {
 
 // 外へ書き出す控え（ドライブへ送る・フォルダへ書き出す）には、名前の鍵帳（本名の対応表）と、査読の部屋のもの（メモ・印・締め切り・自分の言い回し）を入れない。
 // 査読の部屋の「インターネットにも送りません」を守るため。端末の中の毎日の控えには入っている。
-const EXPORT_SKIP = ['nameBook', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewStash', 'practiceStash', 'reviewShelf', 'reviewCur', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId']; // 「この端末の中だけ」と書いたものも外へ出さない
+const EXPORT_SKIP = ['nameBook', 'classRoster', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewStash', 'practiceStash', 'reviewShelf', 'reviewCur', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId']; // 「この端末の中だけ」と書いたものも外へ出さない
 async function exportable() {
   const d = await db.dumpAll();
   d.kv = d.kv.filter(r => !EXPORT_SKIP.includes(r.id) && !String(r.id).startsWith('review')); // 査読の部屋の置き場（review で始まるもの）は、名前を足し忘れても外へ出ないように、頭の文字で止める
@@ -1352,6 +1366,12 @@ async function boot() {
       tb.innerHTML = `<b>🦉 この画面の案内</b><small>${esc(T.tourName(k))}をもう一度見る</small>`;
       tb.onclick = () => { sh.close(); setTimeout(() => T.startTour(k || 'desk'), 260); };
       sh.body.querySelector('.more-list').prepend(tb); } // 小さい画面でも、下までなでずに見える場所に
+    // やりたいことナビ（v2.2）：オン／オフ。オンにすると、すぐに「なにをしますか」を出す
+    { const N = await import('./navi.js'); const on = await N.naviOn();
+      const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'more-tour more-navi'; nb.id = 'more-navi';
+      nb.innerHTML = `<b>🧭 やりたいことナビ <span class="navi-sw ${on ? 'on' : ''}">${on ? 'オン' : 'オフ'}</span></b><small>${on ? '押すとオフ。左下の「やりたいこと」から選べます' : '押すとオン。やりたいことから、次に押す所を1つずつ案内します'}</small>`;
+      nb.onclick = async () => { sh.close(); await N.setNavi(!on); if (!on) setTimeout(() => N.openGoals(), 260); };
+      sh.body.querySelector('#more-tour').after(nb); }
     // 手紙（ビデオレター）：ここから2手で開ける。リンクが入っていなければ、入れる場所へ案内する
     const lt = document.createElement('button'); lt.type = 'button'; lt.className = 'more-letter'; lt.id = 'more-letter';
     lt.innerHTML = `<b>💌 ${esc((await db.getKV('letterTitle', '')) || '手紙')}</b><small>ビデオレターを見る</small>`;
@@ -1410,6 +1430,8 @@ async function boot() {
     box.querySelectorAll('[data-f]').forEach(c => c.onchange = async () => { const f = { ...(await db.getKV('feel', {})), [c.dataset.f]: c.checked }; await db.setKV('feel', f); setFeel(f); if (c.checked) feel(c.dataset.f === 'sound' ? 'done' : 'tap'); });
   };
   await route();
+  import('./navi.js').then(m => m.initNavi()).catch(() => {}); // やりたいことナビ（v2.2）
+  import('./tour.js').then(m => m.watchNew()).catch(() => {}); // NEWの札・道具タブの灯・アイコンの点（v2.2）
   refreshUsage();
   checkBatches(false);
   if (await db.getKV('setupDone', false)) { const shown = await (await import('./letter.js')).maybeShowLetterFirstTime().catch(() => false);

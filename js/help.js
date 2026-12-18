@@ -52,7 +52,7 @@ const sosCard = () => `<div class="card sos-card" id="sos-card"><h3>🆘 困っ�
 
 
 // コツと裏ワザ（v1.56）。どれも、いまのアプリに本当にある動きだけ（画面で押して確かめたもの）
-const TIPS = [
+export const TIPS = [
   ['⏱ 時間を減らす', [
     ['今日の机は「次の一手」だけ見れば大丈夫', 'いま先生の番になっている1つだけを、大きく出しています。迷ったら、そのボタンを押すだけで進みます。'],
     ['次の稿は「書いた人」に同じ名前を', '同じ名前で入れると前の稿とつながり、「🔁 前の稿とくらべる」で直したところが色つきで見えます。前に確かめた文献も引き継ぎます。'],
@@ -85,7 +85,7 @@ const TIPS = [
     ['小さな音と振動', '「⋯」から、押したときの小さな音（ピコッ）と振動をオンにできます。'],
     ['💌 手紙', '「⋯」のいちばん上から、いつでも見られます。']]],
 ];
-const tipToday = () => { const all = TIPS.flatMap(([, xs]) => xs); const d = new Date(); return all[(d.getFullYear() * 400 + d.getMonth() * 31 + d.getDate()) % all.length]; };
+export const tipToday = () => { const all = TIPS.flatMap(([, xs]) => xs); const d = new Date(); return all[(d.getFullYear() * 400 + d.getMonth() * 31 + d.getDate()) % all.length]; };
 export function printTips() {
   return import('./print.js').then(({ printPages }) => printPages({ title: 'Tomori コツと裏ワザ', sub: '知っていると、少し楽になること', blocks: TIPS.map(([h, xs]) => ({ h: h.replace(/^\S+\s/, ''), rows: xs })) }));
 }

@@ -6,7 +6,7 @@ import { lockBook } from './lock.js';
 const DB_NAME = 'tomori';
 const STORES = ['kv', 'papers', 'karte', 'wishes', 'batches'];
 // 外へ出さないもの（app.js の EXPORT_SKIP と同じ。査読の部屋のもの＝review で始まるものも出さない）
-const SKIP = ['nameBook', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId'];
+const SKIP = ['nameBook', 'classRoster', 'apiKey', 'folderHandle', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'ciniiAppId', 'researchmapId'];
 const $ = s => document.querySelector(s);
 const pad = n => String(n).padStart(2, '0');
 const stamp = (d = new Date()) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`;
@@ -57,6 +57,7 @@ async function exportData() {
     data.kv = kv.filter(r => !SKIP.includes(r.id) && !String(r.id).startsWith('review'));
     delete data.backups;
     if (p1 && book) data.nameBookLocked = await lockBook(book, p1);
+    const cr = kv.find(r => r.id === 'classRoster')?.value; if (p1 && cr) data.classRosterLocked = await lockBook(cr, p1); // 授業の名簿（v2.1）
     const text = JSON.stringify(data);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));

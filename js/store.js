@@ -86,7 +86,7 @@ export async function loadDump(data) {
   const curKv = await all('kv');
   const incoming = new Set((data.kv || []).map(r => r.id));
   // 外へ出す控えに入れていない項目（査読の部屋のもの・呼び名・手紙・CiNiiのID・鍵帳）は、読み込む控えに無ければ、いまのものを残す
-  const KEEP_IF_MISSING = ['nameBook', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'letterSeen', 'ciniiAppId', 'researchmapId', 'fx', 'aiRoute', 'voiceName', 'voiceRate', 'voiceLocalOnly', 'voiceOnlineOk', 'feel'];
+  const KEEP_IF_MISSING = ['nameBook', 'classRoster', 'reviewMemo', 'reviewMarks', 'reviewList', 'reviewTicks', 'reviewType', 'myPhrases', 'teacherName', 'letterTitle', 'letterUrl', 'letterSeen', 'ciniiAppId', 'researchmapId', 'fx', 'aiRoute', 'voiceName', 'voiceRate', 'voiceLocalOnly', 'voiceOnlineOk', 'feel'];
   const keep = curKv.filter(r => KEEP_ALWAYS.includes(r.id) || String(r.id).startsWith('usageLog-') || ((KEEP_IF_MISSING.includes(r.id) || String(r.id).startsWith('review')) && !incoming.has(r.id)));
   if (data.kv) data = { ...data, kv: [...data.kv.filter(r => !keep.some(k => k.id === r.id)), ...keep] };
   // 全部の保管場所を1つの書きこみにまとめる。途中でつまずいたら、何も変えずに元のまま（途中まで消えることがない）
@@ -103,7 +103,7 @@ export async function loadDump(data) {
 
 // もう1台（スマホ⇔PC）の控えを「足す」。いまのデータは消さず、同じ論文は新しい方で上書きする。
 // 端末ごとの設定（使用額・はじめての設定など）は持ち込まない。
-const LOCAL_ONLY_KV = ['apiKey', 'nameBook', 'folderHandle', 'setupDone', 'openedOnce', 'lastDailyBackup', 'tokPerChar', 'usage', 'batchReserve', 'opening', 'practiceSet', 'hintAuto'];
+const LOCAL_ONLY_KV = ['apiKey', 'nameBook', 'classRoster', 'folderHandle', 'setupDone', 'openedOnce', 'lastDailyBackup', 'tokPerChar', 'usage', 'batchReserve', 'opening', 'practiceSet', 'hintAuto'];
 export async function mergeDump(data) {
   const db = await open();
   let n = 0;

@@ -393,10 +393,29 @@ function practiceAnswer(jobs, batch) {
     const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));
     return { mode: 'now', results: [{ customId: jobs[0].customId, text: '【練習の見本です。本物のAIの答えではありません】\n\n' + heads.map(sec).join('\n\n') }] };
   }
+  if (jobs[0]?.customId?.startsWith('senpai-')) { // 厳しい先輩の目の見本：見出しは頼んだとおり。中身は練習用の問いの形だけ
+    const S = {
+      '1. 隠れた前提': ['（例）「ノートを書けば調子の波が見える」ことを、だれにとっても同じ働きだと置いていないか。書くことが負担になる人の場合は？', '（例）尺度の点が上がることを「自分の力で暮らしを整えられた」ことと同じに扱っていないか'],
+      '2. 隣の分野からの光': ['（例）認知科学の「メタ認知」の見方から、ノートが何を見えるようにしたのかを言い分けられないか（文献の手がかりは未確認）', '（例）社会学の「関係の中で育つ力」の見方から、看護師との対話そのものの働きを切り分けられないか（未確認）'],
+      '3. 主張を揺るがす問い': ['（例）比べる群がないとき、3か月で自然に上がった分と、ノートの分をどう見分けるか。どんな結果なら「効果がない」と言えるか', '（例）面接の5名は、どう選んだか。うまくいった人の語りに偏っていないか'],
+      '4. 構成の組み直し': ['（例）問い → 「なぜノートなのか」の理論 → 数の変化 → 語りで見えた仕組み → 言えないこと、の順にすると、査読者が最初に抱く疑問に先回りできるのでは'],
+      'いちばん先に考えたい1つ': ['（例）「何と比べて効果があったと言うのか」。ここが決まると、方法と結論の言い方が決まります'],
+    };
+    const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));
+    return { mode: 'now', results: [{ customId: jobs[0].customId, text: '【練習の見本です。本物のAIの答えではありません】\n\n' + heads.map(h => `## ${h}\n` + (S[h] || ['（例）ここに問いが入ります']).map(q => '- ' + q).join('\n')).join('\n\n') }] };
+  }
   if (jobs[0]?.customId?.endsWith('-panel')) { // 3人の目の見本：観点の見出しは、頼んだとおりに並べる
     const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));
     const text = '【練習の見本です。本物のAIの答えではありません】\n\n' + heads.map(h => /^そろって/.test(h) ? `## ${h}\n- （例）「考察」で、結果から言える範囲を超えた書き方がある、と2人が別の理由で挙げています。` : /^意見が割れて/.test(h) ? `## ${h}\n- （例）「決めない日を自分に許す」を、査読者の目は「根拠が少ない」、当事者の目は「大切な発見」と見ています。どちらを取るかは先生が決めます。` : `## ${h}\n- 気になる点：（ここに、この観点から見た気になる点が、箇所と理由つきで入ります）\n- 問い：（ここに、学生に返す問いが1つ入ります）`).join('\n\n');
     return { mode: 'now', results: [{ customId: jobs[0].customId, text }] };
+  }
+  if (jobs[0]?.customId?.startsWith('classmap-')) { // 灯の地図のまとめの見本：同じ観点の言葉を1つにまとめるだけ（v2.1）
+    const secs = jobs[0].user.split(/^## /m).filter(Boolean);
+    return { mode: 'now', results: [{ customId: jobs[0].customId, text: secs.map((sec, i) => `## 観点${i + 1}\n` + ((sec.match(/^(\d+)\. /gm) || []).length ? `- 練習のまとめ：${sec.match(/^(\d+)\. /gm).map(x => parseInt(x)).join(',')}` : '')).join('\n') }] };
+  }
+  if (jobs[0]?.customId?.startsWith('class-')) { // 授業の部屋の印の見本：本文の文を、観点の数だけそのまま写す（v2.1）
+    const n = (jobs[0].system.match(/^\d+\. /gm) || []).length;
+    return { mode: 'now', results: jobs.map(j => { const ss = (j.user.split(/\n\n/).slice(1).join('\n').match(/[^。\n]{8,80}。/g) || []); return { customId: j.customId, text: '【練習の見本です。本物のAIの答えではありません】\n\n' + Array.from({ length: n }, (_, i) => `## 観点${i + 1}\n` + (ss[i * 2] ? `- 「${ss[i * 2]}」` : '- 見当たりません') + `\n見ておきたい点：${['問いがあいまい', '引用の書き方', 'なし', '体験だけで終わる'][(i + j.user.length) % 4]}`).join('\n') }; }) };
   }
   if (jobs[0]?.system?.includes('ふたつめの目')) {
     return { mode: 'now', results: jobs.map(j => ({ customId: j.customId, text: '[確か] 問いと目的が一文にまとまっている ― （練習の見本：ここに本文の言葉が入ります）\n[要確認] 数字に出典がないという指摘 ― 出典を確かめる必要あり（練習の見本）\n[要確認] 「言いすぎ」という指摘 ― 本文のどの文か、先生の目で確かめてください（練習の見本）\n[追加の気づき] 倫理的配慮の記述 ― （練習の見本：見落としていそうな点が1つ入ります）' })) };

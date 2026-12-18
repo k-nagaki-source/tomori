@@ -40,11 +40,26 @@ const TOURS = {
     { el: ['.room-grid'], need: 'el', face: 'idea', t: '道具の部屋', x: '調べものと書きものの道具が並んでいます。「準備中」の部屋は、まだ育てている途中です。' },
     { el: ['.room-card[href$="checkbook"]', '.room-card'], need: 'el', face: 'smile', t: '確かめ帳', x: '一度確かめた文献と数字の出どころを1冊にまとめます。同じものを二度調べなくてすみます。' },
   ] },
+  class: { name: '授業の部屋の案内', steps: [
+    { el: ['.room-class h2'], need: 'el', face: 'smile', t: '授業の部屋', x: '大人数の授業の、名簿・出欠・レポートをまとめる部屋です。学生の名前と学籍番号は、AIに渡す前に自動で「受講生001」などに置きかわります。' },
+    { el: ['.cls-tabs', '#cl-add'], need: 'el', face: 'tilt', t: 'はじめに名簿', x: '授業をつくったら、大学の名簿から学籍番号と氏名をコピーして貼ります。名簿はこの端末の中だけに置きます。' },
+    { el: ['.cls-tabs [data-tab=att]', '.cls-list'], need: 'el', face: 'idea', t: '出欠とレポート', x: '出欠は、いま使っている記録（Googleフォームの回答など）を読みこむだけ。レポートは、トモリが観点ごとに印をつけ、点数は先生がつけます。' },
+  ] },
+  kobo: { name: 'プロンプト工房の案内', steps: [
+    { el: ['.kb-recipes'], need: 'el', face: 'smile', t: 'やりたいことを選ぶ', x: 'ご自分のClaudeに頼みたいことを選びます。レポートの印つけ、全体講評、論文への問いなど。' },
+    { el: ['#kb-make'], need: 'el', face: 'idea', t: '依頼文をつくる', x: '材料を入れて押すと、名前と番号を伏せた依頼文ができます。本名が残っていたら、つくりません。' },
+    { el: ['#kb-proj > summary'], need: 'el', face: 'tilt', t: 'Claudeのプロジェクト', x: 'ここを開くと、Claudeに方針を覚えておいてもらうための「指示」と手順があります。はじめに一度だけ。' },
+  ] },
+  senpai: { name: '厳しい先輩の目の案内', steps: [
+    { el: ['#sp-text'], need: 'el', face: 'smile', t: '研究を貼る', x: '研究テーマ・要旨・下書きを貼ります。名前は鍵帳で伏せます。査読で預かった原稿は貼らないでください。' },
+    { el: ['#sp-try'], need: 'el', face: 'idea', t: 'まず練習で', x: '架空の要旨で、どんな問いが返ってくるかを見られます。料金はかかりません。' },
+    { el: ['#sp-prompt', 'details:has(#sp-prompt) > summary'], need: 'el', face: 'tilt', t: 'ご自分のClaudeでも', x: '同じ考え方のプロンプトを、コピーしてご自分のClaudeで使えます。' },
+  ] },
   growth: { name: '学生の案内', steps: [
     { el: ['.room-growth h2', '.room-growth'], need: 'el', face: 'smile', t: '学生の成長ノート', x: '学生ごとに、指摘と変化を稿の順に並べます。できるようになったことが、線になって見えてきます。学生には見せない、先生だけのノートです。' },
   ] },
 };
-const PAGE = h => /^#(desk)?$/.test(h || '#desk') ? 'desk' : h.startsWith('#paper/') ? 'paper' : h === '#review' ? 'review' : h === '#rooms' ? 'rooms' : h.startsWith('#room/growth') ? 'growth' : '';
+const PAGE = h => /^#(desk)?$/.test(h || '#desk') ? 'desk' : h.startsWith('#paper/') ? 'paper' : h === '#review' ? 'review' : h === '#rooms' ? 'rooms' : h.startsWith('#room/growth') ? 'growth' : h === '#room/class' ? 'class' : h === '#room/kobo' ? 'kobo' : h === '#room/senpai' ? 'senpai' : '';
 export const tourFor = h => PAGE(h || location.hash || '#desk');
 export const tourName = k => TOURS[k]?.name || '机の案内';
 
@@ -218,6 +233,10 @@ const NEW_MARKS = [
   { id: 'tour',    v: '1.70', sel: '#more-tour',    in: 'more', t: '画面の案内' },
   { id: 'promise', v: '2.0',  sel: '#more-promise', in: 'more', t: '3つの約束' },
   { id: 'install', v: '2.0',  sel: '#more-install', in: 'more', t: 'アプリとして置く' },
+  { id: 'navi',    v: '2.2',  sel: '#more-navi',    in: 'more', t: 'やりたいことナビ' },
+  { id: 'kobo',    v: '2.2',  sel: '.room-card[href="#room/kobo"]', in: 'page', t: 'プロンプト工房' },
+  { id: 'senpai',  v: '2.2',  sel: '.room-card[href="#room/senpai"]', in: 'page', t: '厳しい先輩の目' },
+  { id: 'class',   v: '2.1',  sel: '.room-card[href="#room/class"]', in: 'page', t: '授業の部屋' },
 ];
 const NEW_DAYS = 30;
 let newState = null, newWatching = false;
@@ -244,6 +263,17 @@ function paintNew() {
   // 「⋯」の中に、まだ押していない新しいものがあれば、⋯ のボタンにも小さな灯
   const mb = document.getElementById('more-btn');
   if (mb) mb.classList.toggle('has-new', NEW_MARKS.some(m => m.in === 'more' && isNew(m)));
+  // 道具の部屋に新しいものがあれば、下（上）の「道具」タブにも小さな灯
+  const roomNew = NEW_MARKS.some(m => m.in === 'page' && m.sel.includes('#room/') && isNew(m));
+  document.querySelectorAll('.nav a[href="#rooms"]').forEach(a => a.classList.toggle('has-new', roomNew));
+  badge(NEW_MARKS.filter(isNew).length);
+}
+// アプリのアイコンに小さな点（パソコンのChrome・Edgeで、アプリとして置いたとき）。
+// 数字は出さない（急かさないため）。通知の許可は求めない：iPhoneは許可がないと出ないので、そのまま何もしない。
+let badgeOn = null;
+function badge(n) {
+  const on = n > 0; if (on === badgeOn || !('setAppBadge' in navigator)) return; badgeOn = on;
+  (on ? navigator.setAppBadge() : navigator.clearAppBadge()).catch(() => {});
 }
 async function seeNew(id) { await loadNew(); newState[id] = true; await db.setKV('newSeen', newState); paintNew(); }
 export async function watchNew() {

@@ -13,6 +13,9 @@ const SAMPLE = '<span class="sample">見本</span>';
 const proto = text => `<p class="proto">🛠 試作：${text}</p>`;
 
 export const ROOMS = [
+  { id: 'class', icon: '🎓', name: '授業の部屋', stage: '', line: '出欠とレポートを、名前を伏せたまま楽に。点は先生がつける' },
+  { id: 'kobo', icon: '🧰', name: 'プロンプト工房', stage: '', line: 'ご自分のClaudeに貼る依頼文を。名前は伏せて、答えは本名に戻す' },
+  { id: 'senpai', icon: '🔭', name: '厳しい先輩の目', stage: '', line: '論文や構想に、4つの観点で問いを返す。答えは書かない' },
   { id: 'hint', icon: '💡', name: '先回りのヒント', stage: '', line: '世界中のウェブから、いろいろな見方の気づきを出典つきで' },
   { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '', line: '文献が本当にあるか、数字の出どころを確かめる' },
   { id: 'checkbook', icon: '📒', name: '確かめ帳', stage: '', line: '確かめた文献と数字の出典を1冊に。同じものは二度調べない' },
@@ -41,7 +44,7 @@ export async function renderRoom(view, id) {
   if (!r) { location.hash = '#rooms'; return; }
   view.innerHTML = `<section class="narrow room room-${esc(id)}">${id === 'growth' ? '' : '<a href="#rooms" class="back">← 道具の一覧</a>'}<h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
   const body = $('#room-body', view);
-  await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, news, memo: async el => (await import('./memo.js')).renderMemo(el) }[id])(body);
+  await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, news, memo: async el => (await import('./memo.js')).renderMemo(el), class: async el => (await import('./classroom.js')).renderClass(el), senpai: async el => (await import('./senpai.js')).renderSenpai(el), kobo: async el => (await import('./kobo.js')).renderKobo(el) }[id])(body);
 }
 
 // ---------- 先回りのヒント（ウェブ検索つき。答えではなく、気づきと問いを渡す） ----------
