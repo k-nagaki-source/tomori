@@ -1423,3 +1423,10 @@ html[data-fx=off] .navi-ring { animation: none; transition: none; }
 .ver-hl-item span { grid-row: span 2; font-size: 1.3em; }
 .ver-hl-item small { grid-column: 2; color: var(--ink-soft, #6b655c); }
 .ver-hl-item em { grid-row: 1 / span 2; grid-column: 3; font-style: normal; color: var(--akari); font-size: .85rem; }
+
+/* 声の便り（v2.3） */
+.koe-kinds, .koe-sus { display: flex; flex-wrap: wrap; gap: 8px; margin: .4em 0 .8em; }
+.koe-kinds button { min-height: 44px; }
+.koe-kinds button.ghost[aria-pressed="true"], .koe-kinds button.ghost[aria-pressed="true"]:hover { background: #4f5d46; border-color: #4f5d46; color: #fff; }
+#koe-text, #kl-text { width: 100%; box-sizing: border-box; }
+.koe-list { list-style: none; padding-left: 0; } .koe-list li { padding: .7em 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); overflow-wrap: anywhere; }

@@ -1,0 +1,31 @@
+/* 季節の気配（v2.4）。js/season.js がこのファイルを読みこむ。どちらも外してよい（外すと、季節の気配だけが消える）。
+   動かすのは transform と opacity だけ（動きは season.js の中）。押す・選ぶ・読み上げの邪魔をしない。 */
+.sn-ledge { position: relative; }
+.sn-layer { position: absolute; left: 34%; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; user-select: none; }
+.sn-mark { position: absolute; left: 0; bottom: -1px; display: block; line-height: 0; }
+.sn-mark svg { display: block; overflow: visible; }
+.sn-layer.sn-still-fade .sn-mark { animation: sn-fade .6s ease-out backwards; }
+@keyframes sn-fade { from { opacity: 0; } }
+.sn-ring { transform-box: fill-box; transform-origin: center; opacity: 0; }
+
+/* レンとリツ：季節が変わった日と、「済」のあとに机へ戻ったときだけ */
+.sn-dogs { position: fixed; right: 20px; bottom: 0; z-index: 17; height: 130px; display: flex; align-items: flex-end; gap: 2px; overflow: hidden; padding: 0 10px; pointer-events: none; user-select: none; }
+.sn-dog { position: relative; display: block; transform-origin: 50% 100%; }
+.sn-dog img { display: block; width: 100%; height: auto; }
+.sn-dog.ren { width: 88px; z-index: 1; } .sn-dog.ritsu { width: 108px; }
+.sn-dog .sn-on { position: absolute; line-height: 0; transform: translate(-50%, -100%) scale(.62); transform-origin: 50% 100%; }
+.sn-dog .sn-on svg { display: block; overflow: visible; }
+@media (max-width: 820px) { .sn-dogs { right: 50%; margin-right: -80px; height: 92px; bottom: calc(var(--tabbar-h) + 52px + env(safe-area-inset-bottom)); } .sn-dog.ren { width: 62px; } .sn-dog.ritsu { width: 76px; } /* 下のボタンの列の上に立つ（ボタンに隠れず、ボタンも隠さない） */ }
+
+/* 設定の「季節の演出」 */
+.sn-set { margin-top: 1em; padding-top: .8em; border-top: 1px solid var(--hair); }
+.sn-stage { position: relative; height: 176px; margin: .6em 0; border: 1px solid var(--hair); border-radius: var(--r-m); background: var(--kinari); overflow: hidden; }
+.sn-stage .sn-say { position: absolute; left: 14px; top: 44px; display: flex; align-items: center; gap: .6em; }
+.sn-stage .sn-say img { width: 56px; height: 56px; object-fit: contain; }
+.sn-stage .sn-say p { margin: 0; background: var(--paper); border: 1px solid var(--edge); border-radius: 14px; padding: .45em 1em; font-size: .92rem; min-width: 8em; }
+.sn-stage .sn-dogs { position: absolute; right: 6px; margin: 0; bottom: 0; height: 100px; }
+.sn-stage .sn-dog.ren { width: 62px; } .sn-stage .sn-dog.ritsu { width: 78px; }
+.sn-try { display: flex; flex-wrap: wrap; gap: .4em; }
+.sn-try button { min-height: 40px; }
+.sn-try button[aria-pressed=true] { background: var(--leaf-l); font-weight: 700; }
+@media print { .sn-layer, .sn-dogs { display: none !important; } }

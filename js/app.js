@@ -883,29 +883,14 @@ function feltCard(papers, saves = 0) {
 
 async function renderGrow() {
   window.__TOMORI_ROOM = 'grow';
-  const wishes = (await db.all('wishes')).sort((a, b) => b.at.localeCompare(a.at));
-  const vs = await voiceStatus();
-  const KIND = { add: '追加してほしい', remove: '無くしてほしい', fix: '直してほしい' };
+  const K = await import('./koe.js'); // 声の便り（v2.3）
+  await K.tidyVoices();
   view.innerHTML = `<section class="narrow">
     <h2>アプリを育てる</h2>
-    <p class="note">「こういう機能がほしい」を話したり書いたりしてください。アプリを直すClaude（Claude Code など）に渡せる依頼書の形にして、箱にためておきます。</p>
+    ${await K.voicesHtml()}
     ${feltCard(await db.all('papers'), (await db.getKV('bookSaves', [])).length)}
-    <div class="card">
-      <select id="w-kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-      <textarea id="w-text" rows="4" placeholder="例：論文カードを学年ごとに分けたい"></textarea>
-      <div class="row end">${vs.ok ? '<button type="button" id="w-mic">🎙 声で</button>' : ''}<button class="primary" id="w-add" type="button">箱に入れる</button></div>
-    </div>
-    ${Object.entries(KIND).map(([k, v]) => `<h3>${v}</h3><ul class="wishes">${wishes.filter(w => w.kind === k).map(w => `<li>${esc(w.text)} <small>${new Date(w.at).toLocaleDateString('ja-JP')}</small> <button class="ghost small" data-del="${w.id}">取り消す</button></li>`).join('') || '<li class="note">まだありません</li>'}</ul>`).join('')}
-    <button id="w-export" type="button">作り手への依頼書をつくる</button>
   </section>`;
-  if ($('#w-mic')) { let stop; $('#w-mic').onclick = () => { if (stop) { stop(); stop = null; return; } stop = listen($('#w-text')); }; }
-  $('#w-add').onclick = async () => { const t = $('#w-text').value.trim(); if (!t) return; await db.put('wishes', { id: db.uid(), at: new Date().toISOString(), kind: $('#w-kind').value, text: t }); renderGrow(); };
-  view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await db.del('wishes', b.dataset.del); renderGrow(); });
-  $('#w-export').onclick = () => {
-    const text = ['# Tomori 改修の依頼書', `作成：${new Date().toLocaleString('ja-JP')}`, '', 'アプリの作り手へ。同梱の「育て方メモ.md」を先に読み、変更前に必ず控えを取ってから進めてください。わからない点は推測で埋めず、質問してください。', '',
-      ...Object.entries(KIND).flatMap(([k, v]) => { const l = wishes.filter(w => w.kind === k); return l.length ? [`## ${v}`, ...l.map(w => `- ${w.text}`), ''] : []; })].join('\n');
-    downloadText('Tomori_依頼書.md', text);
-  };
+  K.wireVoices(view, () => { if (location.hash === '#grow') renderGrow(); });
 }
 
 // ---------- 控え・修理 ----------
@@ -1134,6 +1119,7 @@ async function renderSettings() {
       <label class="row"><input type="checkbox" id="s-buzz" ${(await db.getKV('feel', {})).buzz ? 'checked' : ''}> 押したときに、スマホが小さくふるえる（Android。iPhoneは iOS の版によって「コツン」と小さく。効くかは実機で未確認）</label>
       <button type="button" class="ghost small" id="s-feel-try">ためしに鳴らす</button>
       <p class="note">はじめはどちらもオフです。音は端末の中で作る小さな音で、どこにも送りません。演出を「なし」にすると、音も振動も止まります。</p>
+      <div id="season-box"></div>
     </div>
     <div class="card" id="voice-card"><h3>声（論文ラジオ・要点ラジオ）</h3>
       <label>読み上げる声<select id="s-voice"></select></label>
@@ -1145,6 +1131,7 @@ async function renderSettings() {
       <p class="note">音声入力：${vs.ok ? '使えます（端末の中で聞き取ります）' : esc(vs.why)}</p></div>
     <div class="row end"><button class="primary" id="s-save" type="button">保存</button></div>
   </section>`;
+  import('./season.js').then(m => m.seasonSettings($('#season-box'))).catch(() => {}); // 季節の演出の入／切と試し見（v2.4）
   { // 声を選ぶ・試し聴き
     // 音と振動は、押したらすぐ効く（保存ボタンを待たない）
     { const apply = async () => { const f = { sound: $('#s-sound').checked, buzz: $('#s-buzz').checked }; setFeel(f); await db.setKV('feel', f); };
@@ -1347,6 +1334,7 @@ async function boot() {
   await playOpening(!seen ? 'full' : op === 'full' ? 'full' : op === 'skip' ? 'skip' : 'short', seen ? await openingScene() : {}); // はじめての日は、いつもの形のまま（手紙のサプライズとぶつけない）
   await db.setKV('lastOpenAt', new Date().toISOString());
   await db.setKV('openedOnce', true);
+  await import('./koe.js').then(m => m.tidyVoices()).catch(e => console.warn('ひとことの伏せ直しができませんでした', e)); // 前の版で書いたひとことの名前を、控えを外へ書き出す前に伏せる
   await db.dailySnapshot().then(made => made && writeToFolder().catch(() => {})).catch(e => { console.warn('毎日の控えがとれませんでした', e); window.__TOMORI_BACKUP_FAIL = true; }); // 控えがとれなくても、アプリは開く（机の上で知らせる）
   if (!(await db.getKV('setupDone', false))) location.hash = '#settings';
   window.addEventListener('hashchange', route);
@@ -1363,7 +1351,7 @@ async function boot() {
     const { openSheet } = await import('./sheet.js');
     const chip = $('#usage-chip');
     const sh = openSheet({ title: 'そのほか', html: `<p class="note more-usage">${esc(chip.textContent)}</p><nav class="more-list" aria-label="そのほか">
-      ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', 'アプリを育てる', 'ほしい機能を書きとめる'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
+      ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', 'アプリを育てる', '残したひとことを、便りにして渡す'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
     sh.body.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sh.close()));
     // この画面の案内（v1.70）：いま見ている画面のボタンを、トモリが順に照らして説明する
     { const T = await import('./tour.js'); const k = T.tourFor(location.hash);
@@ -1398,6 +1386,11 @@ async function boot() {
       const ins = document.createElement('button'); ins.type = 'button'; ins.className = 'more-letter more-install'; ins.id = 'more-install';
       ins.innerHTML = `<b>📲 アプリとして置く</b><small>${isApp() ? '✓ いまアプリとして開いています' : 'ホーム画面・デスクトップに置く方法'}</small>`;
       pr.after(ins); ins.onclick = () => { sh.close(); setTimeout(() => openInstallSheet(), 260); }; }
+    // 声の便り（v2.3）：どの画面からも、ここから2手でひとこと残せる
+    { const kb = document.createElement('button'); kb.type = 'button'; kb.className = 'more-letter more-koe'; kb.id = 'more-koe';
+      kb.innerHTML = '<b>💬 ひとこと残す</b><small>困ったこと・よかったことを、作り手への便りに</small>';
+      sh.body.querySelector('.more-list').prepend(kb); // なでなくても見える、いちばん上に
+      kb.onclick = () => { sh.close(); setTimeout(async () => (await import('./koe.js')).openKoe({ onDone: () => { if (location.hash === '#grow') renderGrow(); } }), 260); }; }
     // 音と振動のスイッチ（ここから2手で切りかえられる。設定の「くわしい設定」の中と同じもの）
     const fs = await db.getKV('feel', {}), box = document.createElement('div');
     box.className = 'more-feel';
@@ -1436,6 +1429,7 @@ async function boot() {
   };
   await route();
   import('./navi.js').then(m => m.initNavi()).catch(() => {}); // やりたいことナビ（v2.2）
+  import('./season.js').then(m => m.startSeason()).catch(() => {}); // 季節の気配（v2.4）。ファイルを外しても、ここで止まらない
   import('./tour.js').then(m => m.watchNew()).catch(() => {}); // NEWの札・道具タブの灯・アイコンの点（v2.2）
   refreshUsage();
   checkBatches(false);
