@@ -9,7 +9,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 
 // いざというときの手引き（v1.55）。画面とおなじ中身を、1枚の紙（印刷・PDF）にもできる
-const SOS = [
+export const SOS = [
   ['📱 端末をなくした', [
     'iPhone・iPad：別の端末で「探す」（icloud.com/find）を開き、なくした端末を「消去」します。Android：「デバイスを探す」（google.com/android/find）で同じようにします。',
     'APIキーを入れていたなら、Anthropic のコンソール（console.anthropic.com）でそのキーを消します。消したキーは、もう使えません。',
@@ -96,7 +96,7 @@ const tipsCard = () => { const t = tipToday(); return `<div class="card tips-car
   <div class="row"><button type="button" class="ghost small" id="tips-print">紙・PDFにする</button></div></div>`; };
 
 // 画面ごとの使い方
-const GUIDE = [
+export const GUIDE = [
   ['今日の机', '#desk', ['論文を入れる：ファイル・貼り付け・写真・声の4つの入れ方があります。', '「今すぐ見る」はその場で、「やっといて」は裏でまとめて（半額）読みます。', '入れる前に「名前の鍵」が出て、本名を「学生A」などに置き換えます。', '査読の締め切りが3日以内になると、上に🔔が出ます。']],
   ['論文の部屋', '#desk', ['机の論文カードを押すと開きます。左が論文、右がコメント下書き・機械チェック・カルテ・調べ物の4つのタブです。', '「▶ 論文ラジオ」「▶ 要点ラジオ」で、コメントを声で聞けます。', 'カルテに書いた言葉から、面談のときに手元で見る「面談メモ（先生用）」を作れます（印刷・PDF）。Tomoriは先生だけの道具で、学生に見せたり渡したりするものではありません。', '同じ人の前の稿があると、「🔁 前の稿とくらべる」で、直したところ・新しく書いたところが色つきで見えます（端末の中だけでくらべます）。', '「調べ物」タブで、文献が本当にあるか・出典を確かめたい数字・関連しそうな論文を確かめられます。気になったものは「問いにする」で、カルテの問いに写せます。', '本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。']],
   ['部屋', '#rooms', ['先回りのヒント：テーマを書くと、ウェブからいろいろな見方の気づきを出典つきで持ってきます（有料・金額を先に表示）。', '調べ物の窓：論文を入れなくても、本文と文献を貼って確かめられます。', '科研費の部屋：材料を書くと、見出しごとのたたき台を作ります。様式（種目・年度）は自分で更新できます。', '成長ノート・用語辞書・尺度づくり・倫理審査と同意・英訳・新着論文の部屋があります（「見本」と出る部屋は、画面と動きだけの試作です）。']],
@@ -161,7 +161,7 @@ export async function renderHelp(view) {
   view.innerHTML = `<section class="narrow help">
     <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>ヘルプ</h2><p class="note">使い方と、練習のための道具です。ここにあるものは、すべて端末の中だけで動きます。</p></div></div>
 
-    <div class="help-search"><input type="search" id="help-q" placeholder="🔍 ヘルプをさがす（例：控え、締め切り、印刷）" aria-label="ヘルプをさがす"><p class="note" id="help-qn" aria-live="polite"></p></div>
+    <div class="card kiku-card"><h3>🔍 トモリに聞く</h3><p class="note">やりたいことや分からないことを、そのままの言葉でどうぞ。端末の中だけでさがします。</p><div id="help-kiku"></div></div>
 
     ${sosCard()}
 
@@ -220,19 +220,7 @@ export async function renderHelp(view) {
 
   const $ = s => view.querySelector(s);
   $('#sos-print').onclick = () => printSos();
-  // ヘルプの検索（v1.63）：言葉を含む項目だけを残して、ひらく。端末の中でさがすだけ
-  { const cards = [...view.querySelectorAll('.help-page > .card, section > .card')].filter(c => !c.closest('.help-search'));
-    $('#help-q').oninput = e => {
-      const words = e.target.value.trim().toLowerCase().split(/\s+/).filter(Boolean); let hit = 0;
-      for (const c of cards) {
-        const ds = [...c.querySelectorAll('details')];
-        if (!words.length) { c.hidden = false; ds.forEach(d => { d.hidden = false; d.open = false; }); continue; }
-        const has = el => words.every(w => el.textContent.toLowerCase().includes(w));
-        if (ds.length) { let any = false; ds.forEach(d => { const m = has(d); d.hidden = !m; d.open = m; if (m) { any = true; hit++; } }); const head = c.querySelector('h3'); c.hidden = !any && !(head && has(head)); if (!any && head && has(head)) { ds.forEach(d => d.hidden = false); hit++; } }
-        else { c.hidden = !has(c); if (!c.hidden) hit++; }
-      }
-      $('#help-qn').textContent = words.length ? (hit ? `${hit}件 見つかりました` : '見つかりませんでした。ちがう言葉でもためしてください（例：「戻す」「消す」「AI」）') : '';
-    }; }
+  import('./kiku.js').then(m => m.mountKiku($('#help-kiku'))); // トモリに聞く（v2.5）。前の「ヘルプをさがす」は、これに置きかえた
   $('#tips-print').onclick = () => printTips();
   import('./letter.js').then(async L => { const i = await L.letterInfo(); $('#letter-card').hidden = false; $('#letter-title').textContent = i.title || '手紙'; $('#letter-note').textContent = i.id ? '' : i.local ? 'いまは、このPCの中のテスト用の動画を流します（公開したアプリには入りません）。' : 'まだリンクが入っていません。押すと、入れる場所へご案内します。'; $('#letter-open').onclick = () => L.openLetter(); });
   $('#pr-load').onclick = async () => { await loadPractice(); ticks.p0 = true; await db.setKV('helpTicks', ticks); location.hash = '#desk'; };

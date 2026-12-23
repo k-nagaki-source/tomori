@@ -1,5 +1,6 @@
 // やりたいことナビ（v2.2、KOJIの案 12-17「プロは難しいことを簡単にする」）
-// ・「⋯ → やりたいことナビ」でオン／オフ。オンのあいだは、左下に「🧭 やりたいこと」が出る。
+// ・入り口は「聞く」ひとつ（v2.5）：スマホは下のタブの真ん中、パソコンは上の帯。前は左下に3つ浮かべていたが、下のカードやボタンに重なるのでやめた。
+//   画面の上に浮かせるボタンは、もう足さない。
 // ・やりたいことを1つ選ぶと、トモリが「次はこれ」と1つずつ照らして案内する。先生が本当に押すと、次へ進む（見本ではなく本物の画面で）。
 // ・画面はふさがない（照らすだけ）。いつでも「やめる」「次へ」。動きを減らす設定では、ゆらさない。
 // ・案内の中身は、このファイルの GOALS だけ。ボタンの名前や場所を変えたら、ここの el（照らす場所）と文も直す。
@@ -83,29 +84,13 @@ export const GOALS = [
     { el: '#b-share', t: '外にも置く', x: '「Googleドライブへ控えを送る」で、端末をなくしても戻せます。今日はここまででも大丈夫です。', end: true }] },
 ];
 
-// ---- オン／オフ ----
-export async function naviOn() { return (await db.getKV('navi', { on: true })).on !== false; }
-export async function setNavi(on) { const v = await db.getKV('navi', { on: true }); v.on = !!on; await db.setKV('navi', v); paintFab(on); if (!on) stop(); }
-
-let fab = null;
-function paintFab(on) {
-  if (!on) { fab?.remove(); fab = null; return; }
-  if (fab) return;
-  // 左下に3つ：使い方のこつ・この画面の案内・やりたいこと（いつでも聞ける、迷わない）
-  fab = document.createElement('div'); fab.className = 'navi-dock'; fab.setAttribute('role', 'group'); fab.setAttribute('aria-label', 'いつでも聞ける');
-  fab.innerHTML = `<button type="button" class="navi-fab navi-sub" id="navi-tips" aria-label="使い方のこつ：知っていると少し楽になること"><span aria-hidden="true">💡</span> <span class="nd-lg">使い方の</span>こつ</button>
-    <button type="button" class="navi-fab navi-sub" id="navi-tour" aria-label="この画面の案内：トモリが画面のボタンを1つずつ照らして説明します"><span aria-hidden="true">🦉</span> <span class="nd-lg">この画面の</span>案内</button>
-    <button type="button" class="navi-fab" id="navi-fab" aria-label="やりたいことナビ：やりたいことを選ぶと、次に押す所を1つずつ案内します"><span aria-hidden="true">🧭</span> やりたいこと</button>`;
-  fab.querySelector('#navi-fab').onclick = () => openGoals();
-  fab.querySelector('#navi-tour').onclick = async () => {
-    stop(); const T = await import('./tour.js'), k = T.tourFor(location.hash);
-    if (k) { T.startTour(k); return; }
-    // この画面にはまだ案内がない：ほかの画面へ勝手に移らず、聞き方を示す
-    const sh = openSheet({ title: '🦉 この画面の案内', html: `<p>この画面の案内は、まだ用意できていません。</p><p class="note">「🧭 やりたいこと」から選ぶと、押す所を1つずつ照らします。</p><div class="row end"><button type="button" class="primary" id="nt-goals">やりたいことを選ぶ</button></div>` });
-    sh.body.querySelector('#nt-goals').onclick = () => { sh.close(); openGoals(); };
-  };
-  fab.querySelector('#navi-tips').onclick = () => openTips();
-  document.body.append(fab);
+// ---- 入り口（index.html の #nav-ask。どの画面でも同じ場所にある） ----
+async function guideHere() { // この画面の案内
+  const T = await import('./tour.js'), k = T.tourFor(location.hash);
+  if (k) { T.startTour(k); return; }
+  // この画面にはまだ案内がない：ほかの画面へ勝手に移らず、聞き方を示す
+  const sh = openSheet({ title: '🦉 この画面の案内', html: `<p>この画面の案内は、まだ用意できていません。</p><p class="note">言葉で聞くか、やりたいことから選ぶと、押す所を照らします。</p><div class="row end"><button type="button" class="primary" id="nt-goals">トモリに聞く</button></div>` });
+  sh.body.querySelector('#nt-goals').onclick = () => { sh.close(); openGoals(); };
 }
 async function openTips() {
   const { TIPS, tipToday } = await import('./help.js'); const t = tipToday();
@@ -115,25 +100,28 @@ async function openTips() {
   return sh;
 }
 export async function initNavi() {
-  paintFab(await naviOn());
+  document.getElementById('nav-ask').onclick = () => { stop(); openGoals(); };
   const s = sessionStorage.getItem('naviRun'); // 画面を読み込み直しても、続きから
-  if (s && await naviOn()) { try { const { id, i } = JSON.parse(s); const g = GOALS.find(x => x.id === id); if (g) run(g, i); } catch {} }
+  if (s) { try { const { id, i } = JSON.parse(s); const g = GOALS.find(x => x.id === id); if (g) run(g, i); } catch {} }
 }
 
 // ---- やりたいことを選ぶ窓 ----
 export async function openGoals() {
   const seen = await db.getKV('naviSeen', {});
   const groups = [...new Set(GOALS.map(g => g.group))];
-  const sh = openSheet({ title: '🧭 なにをしますか', label: 'やりたいことナビ', html: `<p class="note">選ぶと、トモリが「次はこれ」と1つずつ照らします。照らされた所を押すと、次へ進みます。</p>
-    ${groups.map(gr => `<p class="navi-group">${esc(gr)}</p><div class="navi-goals">${GOALS.filter(g => g.group === gr).map(g => `<button type="button" class="navi-goal" data-goal="${g.id}"><span class="ng-ic" aria-hidden="true">${g.icon}</span><b>${esc(g.name)}${g.isNew && !seen[g.id] ? ' <span class="new-mark">NEW</span>' : ''}</b><small>${esc(g.line)}</small></button>`).join('')}</div>`).join('')}
-    <label class="row small navi-off"><input type="checkbox" id="navi-off"> ナビを使わない（あとで「⋯」からオンにできます）</label>` });
+  let kk = null;
+  const sh = openSheet({ title: '🦉 トモリに聞く', label: 'トモリに聞く', onClose: () => kk?.stop(), html: `<div id="goal-kiku"></div><div id="goal-list"><div class="ask-two"><button type="button" class="ghost" id="ask-tour">🦉 この画面の案内</button><button type="button" class="ghost" id="ask-tips">💡 使い方のこつ</button></div>
+    <h4 class="ask-h">🧭 やりたいことから選ぶ</h4><p class="note">トモリが「次はこれ」と、押す所を1つずつ照らします。</p>
+    ${groups.map(gr => `<p class="navi-group">${esc(gr)}</p><div class="navi-goals">${GOALS.filter(g => g.group === gr).map(g => `<button type="button" class="navi-goal" data-goal="${g.id}"><span class="ng-ic" aria-hidden="true">${g.icon}</span><b>${esc(g.name)}${g.isNew && !seen[g.id] ? ' <span class="new-mark">NEW</span>' : ''}</b><small>${esc(g.line)}</small></button>`).join('')}</div>`).join('')}</div>` });
+  import('./kiku.js').then(async m => { kk = await m.mountKiku(sh.body.querySelector('#goal-kiku'), { close: sh.close, onAsk: on => { sh.body.querySelector('#goal-list').hidden = on; } }); }).catch(e => console.warn('聞く欄を出せませんでした', e)); // トモリに聞く（v2.5）。出せなくても、下の一覧は使える
   sh.body.querySelectorAll('[data-goal]').forEach(b => b.onclick = async () => { const g = GOALS.find(x => x.id === b.dataset.goal); seen[g.id] = true; await db.setKV('naviSeen', seen); sh.close(); setTimeout(() => run(g, 0), 240); });
-  sh.body.querySelector('#navi-off').onchange = async e => { if (e.target.checked) { await setNavi(false); sh.close(); } };
+  sh.body.querySelector('#ask-tour').onclick = () => { sh.close(); setTimeout(guideHere, 260); };
+  sh.body.querySelector('#ask-tips').onclick = () => { sh.close(); setTimeout(openTips, 260); };
 }
 
 // ---- 案内の本体 ----
 let cur = null; // { g, i, ring, pop, timer, base, wentTo, clicked, since, el }
-export function stop() { if (!cur) return; clearInterval(cur.timer); cur.ring.remove(); cur.pop.remove(); document.removeEventListener('click', cur.onClick, true); cur = null; sessionStorage.removeItem('naviRun'); document.documentElement.classList.remove('navi-running'); }
+export function stop(id = '') { if (!cur || (id && cur.g.id !== id)) return; clearInterval(cur.timer); cur.ring.remove(); cur.pop.remove(); document.removeEventListener('click', cur.onClick, true); cur = null; sessionStorage.removeItem('naviRun'); document.documentElement.classList.remove('navi-running'); }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.fx === 'off';
 
 export function run(g, i = 0) {
@@ -173,7 +161,7 @@ function tick() {
 function place(el) {
   const { ring, pop, step: s, g, i } = cur;
   const lost = s.el && !el && Date.now() - cur.since > 6000;
-  const html = `<div class="np-hd"><span class="np-owl" aria-hidden="true">🦉</span><span class="np-k">${s.end ? 'できました' : `次はこれ　<small>${esc(g.name)}</small>`}</span><button type="button" class="np-x" data-n="stop" aria-label="案内をやめる">×</button></div>
+  const html = `<div class="np-hd"><span class="np-owl" aria-hidden="true">🦉</span><span class="np-k">${s.k ? esc(s.k) : s.end ? 'できました' : `次はこれ　<small>${esc(g.name)}</small>`}</span><button type="button" class="np-x" data-n="stop" aria-label="案内をやめる">×</button></div>
     <b class="np-t">${esc(s.t)}</b><p class="np-x2">${esc(s.x || '')}${lost ? '<br><small>照らす場所が見あたりません。画面が少しちがうかもしれません。「次へ」で先に進めます。</small>' : ''}</p>
     <div class="np-btns">${s.end ? '<button type="button" class="ghost small" data-n="more">ほかのことをする</button><button type="button" class="primary small" data-n="done">閉じる</button>' : `<button type="button" class="ghost small" data-n="stop">やめる</button><button type="button" class="${s.until ? 'ghost' : 'primary'} small" data-n="next">次へ</button>`}</div>`;
   const key = cur.i + '|' + (lost ? 1 : 0);

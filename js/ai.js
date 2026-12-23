@@ -388,6 +388,7 @@ function practiceAnswer(jobs, batch) {
     const n = (jobs[0].user.match(/^\d+\./gm) || []).length;
     return { mode: 'now', results: [{ customId: jobs[0].customId, text: Array.from({ length: n }, (_, i) => `${i + 1}. （練習の見本）ここに題名の日本語訳が入ります`).join('\n') }] };
   }
+  if (jobs[0]?.customId?.startsWith('help')) return { mode: 'now', results: [{ customId: jobs[0].customId, text: '【練習の見本です。本物のAIの答えではありません】\nここに、使い方の手引きをもとにした答えが入ります。' }] }; // トモリに聞くの見本
   if (jobs[0]?.customId?.startsWith('kaken')) {
     const sec = h => `## ${h}\n- 骨組み：いまの課題 → まだ分かっていないこと → この研究で確かめること\n- 書き出しの例：「地域で暮らす人が、自分の力で暮らしを整えていくためには、」\n- 先生への問い：これまでの研究で、いちばん手ごたえがあった結果は何でしたか？\n- 根拠が要るところ：〔数字：未確認〕対象となる人の数／〔文献：未確認〕先行研究の到達点`;
     const heads = (jobs[0].system.match(/^## .+$/gm) || []).map(x => x.slice(3));

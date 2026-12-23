@@ -1300,7 +1300,7 @@ function showChanges(updated = false) {
     + list.filter(c => c !== now).map(c => `<details class="ver-old"><summary>v${esc(c.v)}</summary><ul class="ver-list">${li(c)}</ul></details>`).join('');
   const s = openSheet({ title: updated ? `✨ Tomoriが新しくなりました（v${VERSION}）` : `いまの版 v${VERSION}`, html: (updated ? '<p class="sheet-msg">前に開いたときから、新しい版になりました。入っている論文やメモは、そのままです。</p>' : '') + html + (updated ? '<div class="sheet-btns"><button type="button" class="ghost" data-tour>🦉 使い方を見る</button><button type="button" class="primary" data-ok>さっそく使う</button></div>' : ''), label: 'この版で変わったこと' });
   s.body.querySelector('[data-ok]')?.addEventListener('click', s.close);
-  s.body.querySelectorAll('[data-hl]').forEach(b => b.addEventListener('click', () => { const h = hl[b.dataset.hl]; s.close(); if (h.go) location.hash = h.go; else document.getElementById('navi-fab')?.focus(); }));
+  s.body.querySelectorAll('[data-hl]').forEach(b => b.addEventListener('click', () => { const h = hl[b.dataset.hl]; s.close(); if (h.go) location.hash = h.go; else setTimeout(() => document.getElementById('nav-ask')?.click(), 260); }));
   s.body.querySelector('[data-tour]')?.addEventListener('click', async () => { s.close(); const T = await import('./tour.js'); setTimeout(() => T.startTour(T.tourFor(location.hash) || 'desk'), 260); });
 }
 // 新しい版になってはじめて開いたとき、変わったことを知らせる（その端末で版ごとに1回）。はじめて使う端末では出さない
@@ -1359,12 +1359,6 @@ async function boot() {
       tb.innerHTML = `<b>🦉 この画面の案内</b><small>${esc(T.tourName(k))}をもう一度見る</small>`;
       tb.onclick = () => { sh.close(); setTimeout(() => T.startTour(k || 'desk'), 260); };
       sh.body.querySelector('.more-list').prepend(tb); } // 小さい画面でも、下までなでずに見える場所に
-    // やりたいことナビ（v2.2）：オン／オフ。オンにすると、すぐに「なにをしますか」を出す
-    { const N = await import('./navi.js'); const on = await N.naviOn();
-      const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'more-tour more-navi'; nb.id = 'more-navi';
-      nb.innerHTML = `<b>🧭 やりたいことナビ <span class="navi-sw ${on ? 'on' : ''}">${on ? 'オン' : 'オフ'}</span></b><small>${on ? '押すとオフ。左下の「やりたいこと」から選べます' : '押すとオン。やりたいことから、次に押す所を1つずつ案内します'}</small>`;
-      nb.onclick = async () => { sh.close(); await N.setNavi(!on); if (!on) setTimeout(() => N.openGoals(), 260); };
-      sh.body.querySelector('#more-tour').after(nb); }
     // 手紙（ビデオレター）：ここから2手で開ける。リンクが入っていなければ、入れる場所へ案内する
     const lt = document.createElement('button'); lt.type = 'button'; lt.className = 'more-letter'; lt.id = 'more-letter';
     lt.innerHTML = `<b>💌 ${esc((await db.getKV('letterTitle', '')) || '手紙')}</b><small>ビデオレターを見る</small>`;

@@ -40,6 +40,20 @@ export function listen(textarea, onState) {
   return () => r.stop();
 }
 
+// ひとことだけ聞き取る（トモリに聞く v2.5）。話しているあいだも文字を返し、話し終わったら done=true。外に送らない決まりは listen と同じ
+export function listenOnce(onText, onState) {
+  const r = new SR();
+  r.lang = 'ja-JP';
+  r.processLocally = true;      // 端末の中で聞き取る（外に送らない）
+  r.interimResults = true;
+  r.continuous = false;
+  r.onresult = e => { const xs = [...e.results]; onText(xs.map(x => x[0].transcript).join('').trim(), xs.every(x => x.isFinal)); };
+  r.onerror = e => onState?.('error', e.error);
+  r.onend = () => onState?.('end');
+  r.start(); onState?.('start');
+  return () => r.stop();
+}
+
 // ---------- 読み上げ ----------
 // ・その端末でいちばん自然な日本語の声を自動で選ぶ（設定で選び直せる・試し聴きできる）。
 // ・「オンラインの声」（Edge の Nanami など）は、読む文がブラウザの会社のサーバーへ送られる。

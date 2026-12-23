@@ -46,7 +46,7 @@ export async function tidyVoices() {
 }
 
 // ひとこと残す窓
-export async function openKoe({ onDone } = {}) {
+export async function openKoe({ onDone, text = '' } = {}) {
   const place = await placeName(), vs = await voiceStatus();
   let kind = 'fix', stop = null;
   const s = openSheet({ title: '💬 ひとこと残す', onClose: () => { stop?.(); }, html: `
@@ -55,7 +55,7 @@ export async function openKoe({ onDone } = {}) {
     <p class="note">「${esc(place)}」で書いたことも、いっしょに残します。名前は伏せて、この端末の中だけに置きます。査読の原稿の中身は書かないでください。</p>
     <div class="row end">${vs.ok ? '<button type="button" class="ghost" id="koe-mic">🎙 声で</button>' : ''}<button type="button" class="primary" id="koe-put">残す</button></div>` });
   const ta = $('#koe-text', s.body);
-  ta.focus();
+  ta.value = text; ta.focus();
   s.body.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { kind = b.dataset.k; s.body.querySelectorAll('[data-k]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
   $('#koe-mic', s.body)?.addEventListener('click', () => { if (stop) { stop(); stop = null; } else stop = listen(ta, st => { if (st !== 'start') stop = null; }); });
   $('#koe-put', s.body).onclick = async () => {
