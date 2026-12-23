@@ -1444,7 +1444,6 @@ html[data-fx=off] .navi-ring { animation: none; transition: none; }
   .nav { grid-template-columns: repeat(5, 1fr); }
   .nav-ask { order: 0; flex-direction: column; justify-content: center; gap: 1px; margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: .72rem; color: var(--akari-d); font-weight: 600; }
 }
-.ask-two { display: grid; grid-template-columns: 1fr 1fr; gap: .5em; margin: .8em 0 .2em; } .ask-two button { min-height: 48px; padding: .3em .4em; }
 .ask-h { margin: 1.2em 0 0; color: var(--green-d); }
 .nav a, .nav-ask { white-space: nowrap; }
 @media (max-width: 1000px) { .na-lg { display: none; } }

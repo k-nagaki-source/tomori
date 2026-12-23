@@ -1,4 +1,4 @@
-// ひらめき帳（v1.65）：思いついたこと・会議のことを、声・写真・文字で、すぐ残す。
+// メモ帳（v1.65）：思いついたこと・会議のことを、声・写真・文字で、すぐ残す。
 // ・録音と写真は、この端末の中の別の置き場（IndexedDB 'tomori-media'）にだけ置く。どこにも送らない。控えのファイルにも入らない（重いので）。
 // ・文字（メモの本文・学生のひもづけ）は KV 'memos' に置く。こちらはいつもの控えに入る。
 // ・声を文字にするのは、端末の中で聞き取れるときだけ（voice.js の決まりと同じ）。iPhoneのSafariは録音だけ。
@@ -118,7 +118,7 @@ export async function renderMemo(el) {
     for (const x of ul.querySelectorAll('[data-m]')) { const b = await getMedia(x.dataset.m).catch(() => null); if (b) { const u = URL.createObjectURL(b); urls.push(u); x.src = u; } else if (x.tagName === 'IMG') x.alt = '写真が見つかりません（別の端末で書いたメモかもしれません）'; }
     ul.querySelectorAll('.memo-item').forEach(li => {
       const id = li.dataset.id;
-      li.querySelector('.memo-text').onchange = async e => { const all = await memos(), m = all.find(x => x.id === id); if (!m) return; m.text = e.target.value; await saveMemos(all); stEl.textContent = '直しました'; };
+      li.querySelector('.memo-text').onchange = async e => { const all = await memos(), m = all.find(x => x.id === id); if (!m) return; m.text = e.target.value; m.up = new Date().toISOString(); await saveMemos(all); stEl.textContent = '直しました'; };
       li.querySelector('[data-del]').onclick = async () => { if (!await sheetConfirm('このメモを消します。録音・写真も消えて、元に戻せません。', { title: 'メモを消す', ok: '消す', cancel: 'やめる' })) return; const all = await memos(), m = all.find(x => x.id === id); if (m?.media) await delMedia(m.media).catch(() => {}); await saveMemos(all.filter(x => x.id !== id)); draw(); };
       const oc = li.querySelector('[data-ocr]');
       if (oc) oc.onclick = async () => {

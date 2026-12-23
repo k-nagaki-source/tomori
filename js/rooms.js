@@ -12,42 +12,52 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const SAMPLE = '<span class="sample">見本</span>';
 const proto = text => `<p class="proto">🛠 試作：${text}</p>`;
 
+// was＝前の名前（v3.0で、名前だけで中身が分かる言葉に直した）。「聞く」は前の名前でもさがせる
 export const ROOMS = [
+  { id: 'kenkyu', icon: '🕯', name: '自分の研究', stage: '', line: 'ご自分の研究を書いて、まとめていく場所。メモや文献も押すだけで入る' },
   { id: 'class', icon: '🎓', name: '授業の部屋', stage: '', line: '出欠とレポートを、名前を伏せたまま楽に。点は先生がつける' },
-  { id: 'kobo', icon: '🧰', name: 'プロンプト工房', stage: '', line: 'ご自分のClaudeに貼る依頼文を。名前は伏せて、答えは本名に戻す' },
-  { id: 'senpai', icon: '🔭', name: '厳しい先輩の目', stage: '', line: '論文や構想に、4つの観点で問いを返す。答えは書かない' },
-  { id: 'hint', icon: '💡', name: '先回りのヒント', stage: '', line: '世界中のウェブから、いろいろな見方の気づきを出典つきで' },
-  { id: 'lookup', icon: '🔎', name: '調べ物の窓', stage: '', line: '文献が本当にあるか、数字の出どころを確かめる' },
-  { id: 'checkbook', icon: '📒', name: '確かめ帳', stage: '', line: '確かめた文献と数字の出典を1冊に。同じものは二度調べない' },
+  { id: 'kobo', icon: '🧰', name: 'Claudeへの頼み文', stage: '', was: 'プロンプト工房', line: 'ご自分のClaudeに貼る依頼文を。名前は伏せて、答えは本名に戻す' },
+  { id: 'senpai', icon: '🔭', name: '厳しい質問をもらう', stage: '', was: '厳しい先輩の目', line: '論文や構想に、4つの観点で問いを返す。答えは書かない' },
+  { id: 'hint', icon: '💡', name: '研究のヒント', stage: '', was: '先回りのヒント', line: '世界中のウェブから、いろいろな見方の気づきを出典つきで' },
+  { id: 'lookup', icon: '🔎', name: '文献・数字の確認', stage: '', was: '調べ物の窓', line: '文献が本当にあるか、数字の出どころを確かめる' },
+  { id: 'checkbook', icon: '📒', name: '文献の記録', stage: '', was: '確かめ帳', line: '確かめた文献と数字の出典を1冊に。同じものは二度調べない' },
+  { id: 'chizu', icon: '🗺', name: '文献の地図', stage: '', line: '確かめた文献の同じ所・食いちがう所・まだ無い所を並べ、問いで返す' },
+  { id: 'yomu', icon: '📚', name: '著名な文献と最新の研究', stage: '', was: '新着論文のお知らせ', line: 'フロイトなどの著名な文献と、その後の最新の研究を、日本語の要約で読む。新しい論文は自動で増える' },
+  { id: 'matome', icon: '🏛', name: '研究のまとめ方', stage: '', line: '「自分の研究」のもとになった、海外の大学の研究者の考えと出典を読む' },
   { id: 'terms', icon: '📖', name: '専門用語辞書', stage: '', line: '論文の中の言葉を長押しで、意味・英語・使い方' },
-  { id: 'memo', icon: '🗒', name: 'ひらめき帳', stage: '', line: '思いつき・会議・手書きメモを、声と写真と文字ですぐ残す' },
+  { id: 'memo', icon: '🗒', name: 'メモ帳', stage: '', was: 'ひらめき帳', line: '思いつき・会議・手書きメモを、声と写真と文字ですぐ残す' },
   { id: 'growth', icon: '🌱', name: '学生の成長ノート', stage: '', line: '学生ごとに、指摘と変化を並べて見る' },
   { id: 'eiyaku', icon: '🌐', name: '英訳の部屋', stage: '準備中', line: '学術英語の下訳と、投稿先のAIルールの確認' },
-  { id: 'kaken', icon: '📝', name: '科研費の部屋', stage: '', line: '申請書の骨組みを、自分の言葉で組み立てる' },
+  { id: 'kaken', icon: '📝', name: '申請書の部屋', stage: '', was: '科研費の部屋', line: '研究費（科研費）に応募する書類を、自分の言葉で組み立てる' },
   { id: 'scale', icon: '📏', name: '尺度づくりの部屋', stage: '', line: '尺度開発の手順を、一歩ずつ記録する' },
   { id: 'ethics', icon: '🤝', name: '倫理審査と同意', stage: '', line: '提出書類の点検（参考の案内文つき）' },
-  { id: 'news', icon: '📬', name: '新着論文のお知らせ', stage: '準備中', line: '週に1回、関心の言葉で新しい論文を日本語で' },
 ];
 
+const card = r => `<a class="room-card" href="#room/${r.id}"><span class="room-ic">${r.icon}</span><b>${r.name}</b><small>${r.line}</small>${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</a>`;
 export async function renderRooms(view) {
-  window.__TOMORI_ROOM = 'rooms';
+  window.__TOMORI_ROOM = 'rooms'; from = '';
+  const TZ = await import('./tsuzuki.js').catch(() => null), band = await TZ?.deskBand().catch(() => '') || '';
   view.innerHTML = `<section class="rooms-hub">
-    <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>部屋</h2>
-      <p class="note">ひとつのアプリの中に、部屋が増えていきます。いまは試作なので、まだ中身が育っていない部屋は「見本」で画面と動きだけ見られます。</p></div></div>
-    <div class="room-grid">${[...ROOMS].sort((a, b) => (a.stage === '準備中') - (b.stage === '準備中')).map(r => `<a class="room-card" href="#room/${r.id}"><span class="room-ic">${r.icon}</span><b>${r.name}</b><small>${r.line}</small>${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</a>`).join('')}</div>
+    <div class="hub-head">${owlSVG({ size: 64, mood: 'tilt' })}<div><h2>道具</h2>
+      <p class="note">やりたいことの名前を押してください。迷ったら「聞く」へ。</p></div></div>
+    ${band}
+    <div class="room-grid">${ROOMS.filter(r => r.id !== 'kenkyu' && r.stage !== '準備中').map(card).join('')}</div>
+    <details class="rooms-soon"><summary>まだ使えないもの（準備中）</summary><div class="room-grid">${ROOMS.filter(r => r.stage === '準備中').map(card).join('')}</div></details>
   </section>`;
 }
 
+let from = ''; // 「自分の研究」から入った部屋は、戻る先も「自分の研究」
 export async function renderRoom(view, id) {
+  if (id === 'kenkyu') from = id;
   window.__TOMORI_ROOM = 'room-' + id;
   const r = ROOMS.find(x => x.id === id);
   if (!r) { location.hash = '#rooms'; return; }
-  view.innerHTML = `<section class="narrow room room-${esc(id)}">${id === 'growth' ? '' : '<a href="#rooms" class="back">← 道具の一覧</a>'}<h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
+  view.innerHTML = `<section class="narrow room room-${esc(id)}">${id === 'growth' ? '' : from && id !== from ? '<a href="#room/kenkyu" class="back">← 自分の研究</a>' : '<a href="#rooms" class="back">← 道具の一覧</a>'}<h2>${r.icon} ${r.name} ${r.stage ? `<em class="stage">${r.stage}</em>` : ''}</h2><div id="room-body"></div></section>`;
   const body = $('#room-body', view);
-  await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, news, memo: async el => (await import('./memo.js')).renderMemo(el), class: async el => (await import('./classroom.js')).renderClass(el), senpai: async el => (await import('./senpai.js')).renderSenpai(el), kobo: async el => (await import('./kobo.js')).renderKobo(el) }[id])(body);
+  await ({ hint, lookup, checkbook, terms, growth, eiyaku, kaken, scale, ethics, memo: async el => (await import('./memo.js')).renderMemo(el), class: async el => (await import('./classroom.js')).renderClass(el), senpai: async el => (await import('./senpai.js')).renderSenpai(el), yomu: async el => (await import('./yoyaku.js')).renderYomu(el), matome: async el => (await import('./matome.js')).renderMatome(el), chizu: async el => (await import('./chizu.js')).renderChizu(el), kobo: async el => (await import('./kobo.js')).renderKobo(el), kenkyu: async el => { await (await import('./tsuzuki.js')).checkWrote(); await (await import('./jibun.js')).renderJibun(el); } }[id])(body);
 }
 
-// ---------- 先回りのヒント（ウェブ検索つき。答えではなく、気づきと問いを渡す） ----------
+// ---------- 研究のヒント（ウェブ検索つき。答えではなく、気づきと問いを渡す） ----------
 const VIEWS = [
   ['tonari', '隣の分野', '心理学・社会学・経済学・デザインなど、ほかの分野での似た取り組みや考え方'],
   ['kaigai', '海外の動き', '海外の研究・実践・ガイドラインの新しい動き'],
@@ -77,7 +87,7 @@ export async function runHint({ theme, viewKeys, silent = false, silentCapYen = 
   const bk = await db.getKV('nameBook', { entries: [] });
   const views = VIEWS.filter(([k]) => viewKeys.includes(k));
   const user = `【テーマ】\n${theme}\n\n【探してほしい見方】\n${views.map(([, n, d]) => `・${n}：${d}`).join('\n')}`;
-  const res = await ask([{ customId: 'hint-1', system: hintSystem(), user }], { title: '先回りのヒント（ウェブ検索つき）', maxTokens: 3000, book: bk, webSearch: Math.min(8, views.length + 2), silent, silentCapYen });
+  const res = await ask([{ customId: 'hint-1', system: hintSystem(), user }], { title: '研究のヒント（ウェブ検索つき）', maxTokens: 3000, book: bk, webSearch: Math.min(8, views.length + 2), silent, silentCapYen });
   if (res?.results?.[0] && !res.results[0].text.trim()) return null;
   if (!res || res.skipped) return res;
   const r = res.results[0];
@@ -166,6 +176,10 @@ async function hint(el) {
     await db.setKV('hintAuto', { ...au, ...(await db.getKV('hintAuto', {})), mode, words, every: Number(el.querySelector('[name=ha-every]:checked').value), capYen: Number($('#ha-cap', el).value) || 0 });
     hint(el);
   };
+  { // 一度書いた問いが、ここにも届く（v2.6）。検索に出すのは、先生が言葉を見て下のボタンを押したときだけ
+    const { toiBar, arrived } = await import('./tsuzuki.js'), f = $('#hi-theme', el), t = f.value.trim() ? '' : await arrived();
+    if (t) f.value = unmask(t, bk);
+    toiBar(f, 'hint', { note: t ? '前に書いた問いが届いています。探しに出す前に、言葉を直せます' : '', store: v => db.setKV('hintSeed', mask(v.trim(), bk)) }); }
   $('#hi-go', el).onclick = async () => {
     const theme = mask($('#hi-theme', el).value.trim(), bk);
     const views = VIEWS.filter(([k]) => el.querySelector(`[data-view="${k}"]`).checked);
@@ -181,7 +195,7 @@ async function hint(el) {
   };
 }
 
-// ---------- 確かめ帳（確かめた文献と数字の出典を1冊に） ----------
+// ---------- 文献の記録（確かめた文献と数字の出典を1冊に） ----------
 async function checkbook(el) {
   const { loadBook, dropEntry, refKey, numKey } = await import('./checkbook.js');
   const { extractRefs, numberClaims } = await import('./factcheck.js');
@@ -200,10 +214,11 @@ async function checkbook(el) {
   let pick = 'all', q = '';
   el.innerHTML = `<p class="note">論文の部屋の「調べ物」で確かめた文献と、先生が書きとめた出典が、ここにたまります。同じ文献がほかの学生や次の稿に出てきたら、調べなおさずに結果が出ます。端末の中だけにしまい、控えファイルに入ります（AIには送りません）。</p>
     ${all.length ? `<div class="card cb-head"><p><b>${cnt(x => x.kind === 'refs')}</b> 件の文献（確認できた ${cnt(F[1][2])}・先生が確かめた ${cnt(F[2][2])}・未確認 ${cnt(F[3][2])}）と、<b>${cnt(F[4][2])}</b> 件の数字の出典</p>
-      ${(await db.getKV('bookSaves', [])).length ? `<p class="note cb-saves">🕰 確かめ帳のおかげで、調べなおさずに済んだ文献：<b>${(await db.getKV('bookSaves', [])).length}件</b>（ほかの論文や次の稿で、同じ文献が出てきた回数）</p>` : ''}
-      <input id="cb-q" type="search" placeholder="さがす（著者・題名・言葉）" aria-label="確かめ帳をさがす">
+      ${(await db.getKV('bookSaves', [])).length ? `<p class="note cb-saves">🕰 文献の記録のおかげで、調べなおさずに済んだ文献：<b>${(await db.getKV('bookSaves', [])).length}件</b>（ほかの論文や次の稿で、同じ文献が出てきた回数）</p>` : ''}
+      <input id="cb-q" type="search" placeholder="さがす（著者・題名・言葉）" aria-label="文献の記録をさがす">
       <div class="chips" role="group" aria-label="しぼりこみ">${F.map(([id, name, f]) => `<button type="button" class="chip" data-f="${id}" aria-pressed="${id === pick}">${name} ${cnt(f)}</button>`).join('')}</div></div>
       <div class="cb-watch"><button type="button" class="ghost small" id="cb-watch">🔎 撤回の見張り（DOIのある文献 ${Object.values(book.refs).filter(e => e.doi).length}件）</button><small class="note">${book.watchAt ? `前に見張った日：${new Date(book.watchAt).toLocaleDateString('ja-JP')}` : 'まだ見張っていません'}。Crossref に DOI だけを送り、撤回・取り下げ・懸念表明の知らせがないかを見ます。「知らせなし」は、撤回されていないことの証明ではありません（Crossref に記録があるものだけが分かります）。</small></div>
+      <p><a href="#room/chizu">🗺 確かめた文献を読みくらべて、地図と問いにする</a></p>
       <ul class="cb-list"></ul>` : `<div class="empty">${owlSVG({ size: 60, mood: 'sleepy' })}<p>まだ空です。論文をひらいて「調べ物」で文献を確かめるか、「✓ 自分で確かめた」「出典を書きとめる」を押すと、ここにたまります。</p></div>`}`;
   if (!all.length) return;
   const draw = () => {
@@ -215,7 +230,7 @@ async function checkbook(el) {
         ${e.how === 'self' || x.kind === 'nums' ? `<div class="fc-doi">${u(e.note) || ''}${safe(e.src) ? `　<a href="${safe(e.src)}" target="_blank" rel="noopener">出どころ</a>` : ''}</div>` : e.doi ? `<div class="fc-doi"><a href="https://doi.org/${esc(e.doi)}" target="_blank" rel="noopener">${esc(e.title).slice(0, 80)}</a> <small>${esc(e.journal)}${e.year ? ' ' + esc(e.year) : ''}</small></div>` : safe(e.url) ? `<div class="fc-doi"><a href="${safe(e.url)}" target="_blank" rel="noopener">${esc(e.title || 'CiNii').slice(0, 80)}</a></div>` : ''}
         <p class="note cb-meta">${new Date(e.at || Date.now()).toLocaleDateString('ja-JP')}${ps.length ? `　使っている論文：${ps.map(p => `<a href="#paper/${p.id}">${u(p.title || '論文')}</a>`).join('・')}` : ''}
           <button type="button" class="ghost small cb-del" data-kind="${x.kind}" data-k="${esc(x.k)}">この記録を消す</button></p></li>`; }).join('') || '<li class="note">当てはまるものはありません。</li>';
-    el.querySelectorAll('.cb-del').forEach(b => b.onclick = async () => { if (!await sheetConfirm('確かめ帳から、この記録を消します。論文の中の印はそのまま残ります。よろしいですか？')) return; await dropEntry(b.dataset.kind, b.dataset.k); checkbook(el); });
+    el.querySelectorAll('.cb-del').forEach(b => b.onclick = async () => { if (!await sheetConfirm('文献の記録から、この記録を消します。論文の中の印はそのまま残ります。よろしいですか？')) return; await dropEntry(b.dataset.kind, b.dataset.k); checkbook(el); });
   };
   $('#cb-q', el).oninput = e => { q = e.target.value; draw(); };
   $('#cb-watch', el).onclick = async () => {
@@ -231,7 +246,7 @@ async function checkbook(el) {
   draw();
 }
 
-// ---------- 調べ物の窓 ----------
+// ---------- 文献・数字の確認 ----------
 async function lookup(el) {
   const { renderFactPane } = await import('./factcheck.js');
   const { citationCheck } = await import('./check.js');
@@ -384,7 +399,7 @@ async function eiyaku(el) {
   $('#ey-go', el).onclick = () => { $('#ey-out', el).innerHTML = `<p class="report">${SAMPLE} The aim of this study is to develop a program that supports self-management among people living in the community.</p><p class="note">用語は辞書の訳にそろえます（self-management）。</p>`; };
 }
 
-// ---------- 科研費の部屋（トモリ（AI）がたたき台を考え、先生が自分の言葉で仕上げる） ----------
+// ---------- 申請書の部屋（トモリ（AI）がたたき台を考え、先生が自分の言葉で仕上げる） ----------
 // 見出しは 令和9(2027)年度 基盤研究(C) 研究計画調書（日本学術振興会・様式S-14）で確かめたもの。年度ごとに公募要領で確認する。
 const KAKEN_FORM = 'https://www.jsps.go.jp/file/storage/kaken_kiban_2026_g_4978/zentai_kiban_c.pdf';
 const KAKEN_DEFAULT_SECTIONS = [
@@ -453,7 +468,7 @@ async function kaken(el) {
   const { KAKEN_VIEWS: KV_ } = await import('./check.js');
   const SECS = form.sections;
   const mdLite = t => esc(t).replace(/〔[^〕]*未確認[^〕]*〕/g, m => `<mark>${m}</mark>`).replace(/^[-・]\s?/gm, '・').replace(/\n/g, '<br>');
-  el.innerHTML = `<p class="note">材料を少し書くと、トモリが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。</p>
+  el.innerHTML = `<p class="note">科研費は、国が研究者に出す研究費です。ここでは、それに応募する申請書を書きます。</p><p class="note">材料を少し書くと、トモリが申請書の<b>たたき台</b>（骨組み・書き出しの例・先生への問い・根拠が要るところ）を見出しごとに考えます。最後は先生の言葉で仕上げる欄に書きます。</p>
     <details class="card kk-form"><summary><b>📄 様式：${esc(form.year)} ${esc(form.kind)}</b> <small class="note">見出し${SECS.length}個・${form.checked ? `${esc(form.checked)}に原本で確認` : '原本での確認はまだ'}</small> <span class="small kk-change">変える</span></summary>
       <p class="note">種目や年度が変わったら、ここで更新します。日本学術振興会の<a href="https://www.jsps.go.jp/j-grantsinaid/" target="_blank" rel="noopener">科研費のページ</a>から、その年の公募要領と研究計画調書（様式）を開いてください。${form.url ? `いまの様式は<a href="${esc(form.url)}" target="_blank" rel="noopener">こちら</a>。` : ''}</p>
       <div class="kf-grid"><label>種目<input id="kf-kind" value="${esc(form.kind)}" placeholder="例：基盤研究(B)（一般）"></label><label>年度<input id="kf-year" value="${esc(form.year)}" placeholder="例：令和10(2028)年度"></label></div>
@@ -533,6 +548,7 @@ async function kaken(el) {
         kaken(el); setTimeout(() => $('#kk-panel', el)?.scrollIntoView({ block: 'start' }), 100);
       } catch (e) { sheetAlert('AIの呼び出しでつまずきました：' + e.message); }
     }; }
+  await (await import('./tsuzuki.js')).setupKaken(el, { d, SECS }); // 自分の研究（v2.6）
   $('#kk-go', el).onclick = async () => {
     if (!Object.values(d.mat).join('').trim()) { sheetAlert('材料を1つ以上書いてください。'); return; }
     const book = await db.getKV('nameBook', { entries: [] });
@@ -593,15 +609,6 @@ async function ethics(el) {
   $('#et-text', el).oninput = e => db.setKV('consentText', e.target.value);
   $('#et-copy', el).onclick = () => navigator.clipboard.writeText($('#et-text', el).value).catch(() => {});
   $('#et-reset', el).onclick = async () => { await db.setKV('consentText', CONSENT_TEXT); ethics(el); };
-}
-
-// ---------- 新着論文のお知らせ ----------
-async function news(el) {
-  const kw = await db.getKV('newsKeywords', 'セルフマネジメント, 精神障害, ウェルビーイング');
-  el.innerHTML = `${proto('いまは見本の一覧です。本物は、週に1回、論文データベースから新しいものを集め、日本語の短い要約をつけます。')}
-    <label>関心の言葉（カンマで区切る）<input id="nw-kw" value="${esc(kw)}"></label>
-    <ul class="news">${[1, 2, 3].map(i => `<li><b>${SAMPLE} 新着論文の題名がここに入ります（${i}）</b><p>日本語の3行要約がここに入ります。何を調べ、何がわかったか、先生の研究とどうつながるか。</p><small class="note">出典リンク：本物ではここに表示／リンクのないものは「未確認」</small></li>`).join('')}</ul>`;
-  $('#nw-kw', el).oninput = e => db.setKV('newsKeywords', e.target.value);
 }
 
 // ---------- 写真・スクショ（端末の中で黒塗り） ----------

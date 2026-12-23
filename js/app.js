@@ -170,10 +170,12 @@ async function renderDesk() {
     const allDone = front.length > 0 && front.every(p => p.status === 'done');
     const kind = allDone && seen.done !== today ? 'done' : (hr >= 22 || hr < 4) && seen.night !== today ? 'night' : '';
     if (kind) { seen[kind] = today; await db.setKV('rewardSeen', seen); setTimeout(() => kind === 'done' ? reward('ぜんぶ済になりました。今日はゆっくり休んでください') : peekDogs('夜おそくまで、おつかれさまです。続きは、また明日でも大丈夫です'), 1200); /* 夜は、横切らずに隣に座るだけ */ } }
+  const TZ = await import('./tsuzuki.js').catch(() => null), tzBand = await TZ?.deskBand().catch(() => '') || ''; // 自分の研究の入口。つまずいても机は出す
   view.innerHTML = `
   <div class="desk-top${hero ? ' has-hero' : ''}">
     <div class="greet">${owlSVG({ size: 64, mood: greet.mood })}<p>${esc(greet.text)}</p></div>
   </div>
+  ${tzBand}
   ${letter.ok ? (letter.seen
       ? `<div class="letter-chip"><button type="button" class="ghost small" data-act="letter">💌 ${esc(letter.title)}をもう一度見る</button></div>`
       : `<div class="card letter-card" role="status"><b>💌 ${esc(letter.title)}が届いています</b><p class="note">音が出ます。いつでも、ここからもう一度見られます。</p><div class="row"><button type="button" class="primary" data-act="letter">${esc(letter.title)}を見る</button></div></div>`) : ''}
@@ -230,7 +232,7 @@ async function renderDesk() {
     </${papers.length ? 'details' : 'div'}>
 
     <div class="cards">
-      <div class="cards-head"><h2>論文</h2><span class="row"><button type="button" class="ghost small" id="check-batches">やっといての結果を受け取る</button>${papers.length ? '<button type="button" class="small desk-add" data-add>＋ 論文を入れる</button>' : ''}</span></div>
+      <div class="cards-head"><h2>論文</h2><span class="row">${s0.apiKey || papers.some(p => p.batchId) ? '<button type="button" class="ghost small" id="check-batches">裏で読んだ結果を受け取る</button>' : ''}${papers.length ? '<button type="button" class="small desk-add" data-add>＋ 論文を入れる</button>' : ''}</span></div>
       ${papers.length ? `<div class="lanes">${LANES.map(st => {
         const list = front.filter(p => p.status === st);
         const cards = list.map(p => `
@@ -263,7 +265,7 @@ async function renderDesk() {
   const once = (btn, fn) => { if (btn) btn.onclick = async () => { if (btn.disabled) return; btn.disabled = true; try { await fn(); } finally { btn.disabled = false; } }; };
   once($('#go-now'), () => intake(false));
   once($('#go-later'), () => intake(true));
-  $('#check-batches').onclick = () => checkBatches(true);
+  $('#check-batches')?.addEventListener('click', () => checkBatches(true)); // APIで裏で読むときだけ出す
   if ($('#desk-pr2')) once($('#desk-pr2'), async () => { const P = await import('./practice2.js'); if (!(await P.loadPractice2())) { await P.removePractice2(); await P.loadPractice2(); } await renderDesk(); window.scrollTo(0, 0); flyIn('練習用の論文を入れました。カードを押して開いてみてください'); });
 }
 
@@ -521,7 +523,7 @@ async function renderPaper(id) {
         <button type="button" id="student-ver">📋 面談メモをつくる（先生用）</button>
       </div>
       <div class="tabpane" data-p="fc" hidden>
-        <div class="row fc-head"><button type="button" class="small" id="to-hint">💡 この論文で先回りのヒント</button><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 成長ノート</a></div>
+        <div class="row fc-head"><button type="button" class="small" id="to-hint">💡 この論文で研究のヒント</button><a class="small" href="#room/terms">📖 用語辞書</a><a class="small" href="#room/growth">🌱 成長ノート</a></div>
         <p class="note">文献や数字の裏取りの手がかりを、端末の中で集めています。確かめられないものは「未確認」と出します。本文の点線の言葉は、長押し（PCはクリック）で意味が出ます。</p>
         <div id="fact"></div>
       </div>
@@ -558,13 +560,13 @@ async function renderPaper(id) {
   const erase = async all => {
     const grp = all ? (await db.all('papers')).filter(x => x.alias === p.alias) : [p];
     const nm = show(b, p.alias);
-    if (!await sheetConfirm(all ? `${nm}の稿 ${grp.length}本と、そのカルテ・ひらめき帳のメモをすべて消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。` : `この稿（${show(b, p.title || '論文')}）と、そのカルテを消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。`, { title: '記録を消す', ok: '消す', cancel: 'やめる' })) return;
+    if (!await sheetConfirm(all ? `${nm}の稿 ${grp.length}本と、そのカルテ・メモ帳のメモをすべて消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。` : `この稿（${show(b, p.title || '論文')}）と、そのカルテを消します。消したあとは、この画面からは戻せません（端末の中の控えには、しばらく残ります）。`, { title: '記録を消す', ok: '消す', cancel: 'やめる' })) return;
     await db.snapshot(all ? `${p.alias}の記録を消す前の自動控え` : '稿を消す前の自動控え').catch(() => {});
     const ids = grp.map(x => x.id);
     for (const k of await db.all('karte')) if (ids.includes(k.paperId)) await db.del('karte', k.id);
     for (const id of ids) { await db.del('papers', id); await db.del('kv', 'kformDraft-' + id).catch(() => {}); }
     if (!/未登録/.test(p.alias || '') && !(await db.all('papers')).some(x => x.alias === p.alias)) { const nb = await db.getKV('nameBook', { entries: [] }); nb.entries = nb.entries.filter(e => e.alias !== p.alias); nb.retired = [...new Set([...(nb.retired || []), p.alias])]; await db.setKV('nameBook', nb); }
-    if (!/未登録/.test(p.alias || '') && !(await db.all('papers')).some(x => x.alias === p.alias)) await (await import('./memo.js')).removeMemosOf(p.alias).catch(() => {}); // ひらめき帳で、この学生にひもづけたメモも（v1.65）
+    if (!/未登録/.test(p.alias || '') && !(await db.all('papers')).some(x => x.alias === p.alias)) await (await import('./memo.js')).removeMemosOf(p.alias).catch(() => {}); // メモ帳で、この学生にひもづけたメモも（v1.65）
     document.querySelectorAll('dialog.sheet[open]').forEach(d => d.dispatchEvent(new Event('cancel', { cancelable: true })));
     location.hash = '#desk'; flyIn(all ? '記録を消しました。ここまで、おつかれさまでした' : 'この稿を消しました');
   };
@@ -842,7 +844,7 @@ async function renderReviewRoom() {
   await renderReview(view);
 }
 
-// ---------- アプリを育てる ----------
+// ---------- 感想・要望 ----------
 // 字数・枚数の規定チェック（v1.63）：本文の字数（文献リストと空白は数えない）を、卒論・院生ごとの規定とくらべる。規定は先生が入れる（大学・年度で違うため、決めつけない）
 const bodyLen = p => (p.chapters || []).filter(c => !isRefHead(c.title)).map(c => c.text || '').join('').replace(/\s/g, '').length;
 function lenCard(p, rule) {
@@ -857,15 +859,15 @@ function lenCard(p, rule) {
     <div class="len-grid"><label>下限（字）<input type="number" inputmode="numeric" min="0" step="100" data-len="min" value="${r.min || ''}"></label><label>上限（字）<input type="number" inputmode="numeric" min="0" step="100" data-len="max" value="${r.max || ''}"></label><label>1枚の字数<input type="number" inputmode="numeric" min="0" step="100" data-len="per" value="${per || ''}" placeholder="例：1200（40字×30行）"></label></div></details>`;
 }
 
-// 「済」にしたとき、1問だけ（v1.55）：Tomoriがあって、この論文は速く済んだか。答えは端末の中だけ。「アプリを育てる」で数を見られる
+// 「済」にしたとき、1問だけ（v1.55）：Tomoriがあって、この論文は速く済んだか。答えは端末の中だけ。「感想・要望」で数を見られる
 const FELT = [['fast', '速く済んだ'], ['same', '同じくらい'], ['slow', 'かえって時間がかかった']];
 async function askFelt(p) {
   if (!document.body.contains(view) || document.querySelector('dialog[open]')) return; // ほかの窓が出ているときは聞かない
   const s = openSheet({ title: 'ひとつだけ', label: 'ひとつだけ', html: `<p>Tomori を使って、この論文は、いつもとくらべてどうでしたか。</p>
     <div class="felt-btns">${FELT.map(([k, l]) => `<button type="button" class="ghost" data-felt="${k}">${l}</button>`).join('')}</div>
-    <p class="note">答えは、この端末の中だけに置きます。「⋯ → アプリを育てる」で、これまでの数が見られます。</p>
+    <p class="note">答えは、この端末の中だけに置きます。「⋯ → 感想・要望」で、これまでの数が見られます。</p>
     <div class="row end"><button type="button" class="ghost small" data-felt-skip>今回はとばす</button></div>` });
-  s.body.querySelectorAll('[data-felt]').forEach(bt => bt.onclick = async () => { const q = await db.get('papers', p.id); if (q) { q.felt = bt.dataset.felt; q.feltAt = new Date().toISOString(); await db.put('papers', q); p.felt = q.felt; } feel('done'); s.close(); flyIn('ありがとうございます。アプリを育てる手がかりにします'); });
+  s.body.querySelectorAll('[data-felt]').forEach(bt => bt.onclick = async () => { const q = await db.get('papers', p.id); if (q) { q.felt = bt.dataset.felt; q.feltAt = new Date().toISOString(); await db.put('papers', q); p.felt = q.felt; } feel('done'); s.close(); flyIn('ありがとうございます。感想・要望手がかりにします'); });
   s.body.querySelector('[data-felt-skip]').onclick = () => { p.felt = 'skip'; db.get('papers', p.id).then(q => q && db.put('papers', { ...q, felt: 'skip' })); s.close(); };
 }
 function feltCard(papers, saves = 0) {
@@ -877,7 +879,7 @@ function feltCard(papers, saves = 0) {
     ${ans.length ? `<div class="felt-bars">${FELT.map(([k, l]) => { const n = ans.filter(p => p.felt === k).length; return `<div class="felt-bar"><span>${l}</span><i style="--w:${Math.round(n / ans.length * 100)}%"></i><b>${n}</b></div>`; }).join('')}</div>`
       : '<p class="note">論文を「済」にしたときに1問だけお聞きします。答えがたまると、ここに出ます。</p>'}
     ${avg !== null ? `<p class="note">受け取りから済まで：平均 ${avg}日（済の論文 ${days.length}本）</p>` : ''}
-    ${saves ? `<p class="note">確かめ帳のおかげで、調べなおさずに済んだ文献：${saves}件</p>` : ''}
+    ${saves ? `<p class="note">文献の記録のおかげで、調べなおさずに済んだ文献：${saves}件</p>` : ''}
     ${prac ? '<p class="note">練習用の論文の答えも入っています。</p>' : ''}</div>`;
 }
 
@@ -886,7 +888,7 @@ async function renderGrow() {
   const K = await import('./koe.js'); // 声の便り（v2.3）
   await K.tidyVoices();
   view.innerHTML = `<section class="narrow">
-    <h2>アプリを育てる</h2>
+    <h2>感想・要望</h2>
     ${await K.voicesHtml()}
     ${feltCard(await db.all('papers'), (await db.getKV('bookSaves', [])).length)}
   </section>`;
@@ -950,9 +952,12 @@ async function renderBackup() {
     await db.snapshot('引き継ぎで足す前の自動控え');
     if (gotNames || Object.keys(remap).length) await db.setKV('nameBook', local);
     for (const s of Object.keys(data)) if (s !== 'kv' && s !== 'nameBookLocked') data[s] = remapAliases(data[s], remap);
-    const n = await db.mergeDump(data);
+    // 自分で書いたものの中の仮名も、この端末の仮名に読みかえる（v2.6）
+    const KV_ALIAS = ['jibun', 'memos', 'kotoba', 'senpai', 'checkBook', 'hintSeed', 'hintLog', 'kakenDraft', 'bunkenMap', 'abst'];
+    if (data.kv) data.kv = data.kv.map(r => KV_ALIAS.includes(r.id) ? { ...r, value: remapAliases(r.value, remap) } : r);
+    const { n, both } = await db.mergeDump(data);
     await restoreClassRoster(data, pass0);
-    await sheetAlert(`${n}件を足しました。${gotNames ? `名前の鍵帳に${gotNames}人を足しました。` : ''}`); await checkBatches(false); location.hash = '#desk';
+    await sheetAlert(`${n}件を足しました。${gotNames ? `名前の鍵帳に${gotNames}人を足しました。` : ''}${both ? `2台でちがう文を書いていたところが${both}か所ありました。どちらも消さず、もう1台の文は「自分の研究」か「メモ帳」に残しました。` : ''}`); await checkBatches(false); location.hash = '#desk';
   };
   $('#b-import').onchange = async e => {
     const f = e.target.files[0]; if (!f) return; e.target.value = '';
@@ -1088,7 +1093,7 @@ async function renderSettings() {
       <label>モデル<select id="s-model">${Object.entries(MODELS).map(([k, v]) => `<option value="${k}" ${k === s.model ? 'selected' : ''}>${v.label}（入力$${v.inUsd}・出力$${v.outUsd}／100万トークン）</option>`).join('')}</select></label>
       <label>月の上限額（円）<input id="s-cap" type="number" min="0" step="100" value="${s.cap ?? DEFAULT_MONTHLY_CAP_YEN}"></label>
       <label>1ドル何円で計算するか<input id="s-yen" type="number" min="50" step="1" value="${s.yen || DEFAULT_YEN_PER_USD}"></label>
-      <p class="note">AIに頼むときは毎回、先に「いくらかかるか」をお見せし、もう一度押すまで送りません。上限額を超えるときは送れないようにしています。（例外は1つだけ：「先回りのヒント」の部屋で、ご自身で「おまかせ」を選んだとき。）</p>
+      <p class="note">AIに頼むときは毎回、先に「いくらかかるか」をお見せし、もう一度押すまで送りません。上限額を超えるときは送れないようにしています。（例外は1つだけ：「研究のヒント」の部屋で、ご自身で「おまかせ」を選んだとき。）</p>
     </div>
     <div class="card" id="idle-card"><h3>🙈 席を離れたとき</h3>
       <p class="note">しばらくさわらないと、画面を生成りの幕で隠します。どこかを押せば、すぐ戻ります（学生の論文やカルテを、ほかの人に見られないように）。</p>
@@ -1346,12 +1351,12 @@ async function boot() {
     if (e.target.closest?.('[data-act=ics-all]')) import('./ics.js').then(m => m.openCalendarSheet());
     if (e.target.closest?.('[data-act=share-backup]')) shareBackup().then(() => { reward('控えを外に置きました。これで安心です'); route(); }).catch(er => er.name !== 'AbortError' && sheetAlert('送れませんでした：' + er.message)); }); // 画面の中の「〇〇へ」ボタン
   $('#back-btn').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#desk'; };
-  // 「⋯」：控え・設定・アプリを育てる・ヘルプは、下から出る窓にまとめる（上の帯とタブを軽くするため）
+  // 「⋯」：控え・設定・感想・要望・ヘルプは、下から出る窓にまとめる（上の帯とタブを軽くするため）
   $('#more-btn').onclick = async () => {
     const { openSheet } = await import('./sheet.js');
     const chip = $('#usage-chip');
     const sh = openSheet({ title: 'そのほか', html: `<p class="note more-usage">${esc(chip.textContent)}</p><nav class="more-list" aria-label="そのほか">
-      ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', 'アプリを育てる', '残したひとことを、便りにして渡す'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
+      ${[['#backup', '控え・修理', 'データの控えをとる・もどす・非常口'], ['#settings', '設定', '名前の鍵・AIのつなぎ方・観点の帳面'], ['#grow', '感想・要望', '残したひとことを、便りにして渡す'], ['#help', 'ヘルプ', '使い方と、困ったとき']].map(([h, t, n]) => `<a href="${h}"><b>${t}</b><small>${n}</small></a>`).join('')}</nav>` });
     sh.body.querySelectorAll('a').forEach(a => a.addEventListener('click', () => sh.close()));
     // この画面の案内（v1.70）：いま見ている画面のボタンを、トモリが順に照らして説明する
     { const T = await import('./tour.js'); const k = T.tourFor(location.hash);
@@ -1368,9 +1373,9 @@ async function boot() {
     const ic = document.createElement('button'); ic.type = 'button'; ic.className = 'more-letter more-ics'; ic.id = 'more-ics';
     ic.innerHTML = '<b>📅 締め切りをカレンダーに</b><small>論文と査読の締め切りを、端末のカレンダーへ</small>';
     lt.after(ic); ic.onclick = async () => { sh.close(); (await import('./ics.js')).openCalendarSheet(); };
-    // ひらめき帳（v1.65）：思いついたらここから2手
+    // メモ帳（v1.65）：思いついたらここから2手
     const mm = document.createElement('a'); mm.href = '#room/memo'; mm.className = 'more-letter more-memo'; mm.id = 'more-memo';
-    mm.innerHTML = '<b>🗒 ひらめき帳</b><small>思いつき・会議・手書きメモを、声と写真で</small>';
+    mm.innerHTML = '<b>🗒 メモ帳</b><small>思いつき・会議・手書きメモを、声と写真で</small>';
     ic.after(mm); mm.onclick = () => sh.close();
     // はじめる前の3つの約束・アプリとして置く（v2.0）：ここから2手
     { const n = await promisesDone();
@@ -1427,6 +1432,7 @@ async function boot() {
   import('./tour.js').then(m => m.watchNew()).catch(() => {}); // NEWの札・道具タブの灯・アイコンの点（v2.2）
   refreshUsage();
   checkBatches(false);
+  if (await db.getKV('setupDone', false)) setTimeout(() => import('./todoki.js').then(m => m.todokiStart()).catch(e => console.warn('文献さがしを休みました', e)), 6000); // 新しい文献を1日1回、裏でさがす（v3.5）
   if (await db.getKV('setupDone', false)) { const shown = await (await import('./letter.js')).maybeShowLetterFirstTime().catch(() => false);
     // 起動時のお知らせは順番に：手紙 → 灯がともる日（3つの約束）→ 新しい版 → 机の案内。起動そのものは待たせない（v2.0）
     (async () => {

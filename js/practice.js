@@ -208,7 +208,11 @@ export async function removePractice() {
   const rest = JSON.stringify([await db.all('papers'), await db.all('karte')]);
   book.entries = book.entries.filter(e => !s.names.includes(e.real) || rest.includes(e.alias)); // 本物の論文で使われている仮名は残す
   await db.setKV('nameBook', book);
-  if (s.kaken) { const kd = await db.getKV('kakenDraft', {}); if ((kd.mat?.theme || '').includes('（練習）') && !Object.values(kd.mine || {}).join('').trim()) await db.setKV('kakenDraft', { ...kd, mat: {}, ai: {} }); }
+  if (s.kaken) { const kd = await db.getKV('kakenDraft', {}); if ((kd.mat?.theme || '').includes('（練習）') && !Object.values(kd.mine || {}).join('').trim()) {
+    // 練習の問いを3つの部屋へ届けていたら、それもいっしょに片づける（v2.6）
+    const kq = await db.getKV('kenkyu', {}), t = kq.toi?.text;
+    if (t && t === (kd.mat?.question || '').trim()) { const sp = await db.getKV('senpai', null); if (sp?.text === t) await db.setKV('senpai', { ...sp, text: '' }); if ((await db.getKV('hintSeed', '')) === t) await db.setKV('hintSeed', ''); delete kq.toi; await db.setKV('kenkyu', kq); }
+    await db.setKV('kakenDraft', { ...kd, mat: {}, ai: {} }); } }
   if (s.seed) await db.setKV('hintSeed', '');
   await db.del('kv', 'practiceSet');
   return true;

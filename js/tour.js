@@ -17,7 +17,7 @@ const TOURS = {
     { el: ['.desk-add', '#input-card'], need: 'el', face: 'tilt', t: '論文を入れる', x: 'Word・貼り付け・写真から入れられます。本名は端末の中だけに置き、AIには「学生A」のような仮名に置きかえてから渡します。' },
     { el: ['.lanes', '.cards'], need: 'el', face: 'smile', t: '論文のカード', x: '「下書き待ち → 下書きあり → 仕上げ待ち → 済」と、進み具合ごとに並びます。カードを押すと、その論文の部屋に入ります。' },
     { el: ['.nav a[href="#room/growth"]'], need: 'el', face: 'smile', t: '学生', x: '学生ごとの成長ノートです。稿を重ねるごとに、何ができるようになったかを並べて見られます。' },
-    { el: ['.nav a[href="#rooms"]'], need: 'el', face: 'idea', t: '道具', x: '文献や数字の出どころを確かめる窓、専門用語辞書、ひらめき帳、科研費や倫理審査の部屋などが入っています。' },
+    { el: ['.nav a[href="#rooms"]'], need: 'el', face: 'idea', t: '道具', x: '文献や数字の出どころを確かめる窓、専門用語辞書、メモ帳、科研費や倫理審査の部屋などが入っています。' },
     { el: ['.nav a[href="#review"]'], need: 'el', face: 'tilt', t: '査読', x: '査読のための部屋です。預かった原稿は著者の秘密なので、この部屋で書いたものはAIにもインターネットにも一切渡しません。' },
     { el: ['#nav-ask'], need: 'el', face: 'smile', t: '聞く', x: 'わからないことや、やりたいことを、言葉や声で聞いてください。答えと、その場所をお見せします。この画面の案内と、使い方のこつも、ここにあります。' },
     { el: ['#usage-chip'], need: 'el', face: 'tilt', t: 'AIの代金', x: 'AIのつなぎ方と、今月AIに使った金額です。APIで聞くときは、送る前に必ず金額をお見せし、月の上限をこえそうならお知らせします。' },
@@ -38,20 +38,20 @@ const TOURS = {
     { el: ['details.rv-tool:has(#rv-checks) > summary', '#rv-checks'], need: 'el', face: 'idea', t: 'チェックで組み立てる', x: '観点ごとに〇・△・×を選んで一言メモすると、決まった言い回しで報告の下書きが並びます。判断は先生ご自身のものです。' },
   ] },
   rooms: { name: '道具の案内', steps: [
-    { el: ['.room-grid'], need: 'el', face: 'idea', t: '道具の部屋', x: '調べものと書きものの道具が並んでいます。「準備中」の部屋は、まだ育てている途中です。' },
-    { el: ['.room-card[href$="checkbook"]', '.room-card'], need: 'el', face: 'smile', t: '確かめ帳', x: '一度確かめた文献と数字の出どころを1冊にまとめます。同じものを二度調べなくてすみます。' },
+    { el: ['.room-grid'], need: 'el', face: 'idea', t: '道具', x: '調べものと書きものの道具が並んでいます。まだ使えないものは、いちばん下に分けてあります。' },
+    { el: ['.room-card[href$="checkbook"]', '.room-card'], need: 'el', face: 'smile', t: '文献の記録', x: '一度確かめた文献と数字の出どころを1冊にまとめます。同じものを二度調べなくてすみます。' },
   ] },
   class: { name: '授業の部屋の案内', steps: [
     { el: ['.room-class h2'], need: 'el', face: 'smile', t: '授業の部屋', x: '大人数の授業の、名簿・出欠・レポートをまとめる部屋です。学生の名前と学籍番号は、AIに渡す前に自動で「受講生001」などに置きかわります。' },
     { el: ['.cls-tabs', '#cl-add'], need: 'el', face: 'tilt', t: 'はじめに名簿', x: '授業をつくったら、大学の名簿から学籍番号と氏名をコピーして貼ります。名簿はこの端末の中だけに置きます。' },
     { el: ['.cls-tabs [data-tab=att]', '.cls-list'], need: 'el', face: 'idea', t: '出欠とレポート', x: '出欠は、いま使っている記録（Googleフォームの回答など）を読みこむだけ。レポートは、トモリが観点ごとに印をつけ、点数は先生がつけます。' },
   ] },
-  kobo: { name: 'プロンプト工房の案内', steps: [
+  kobo: { name: 'Claudeへの頼み文の案内', steps: [
     { el: ['.kb-recipes'], need: 'el', face: 'smile', t: 'やりたいことを選ぶ', x: 'ご自分のClaudeに頼みたいことを選びます。レポートの印つけ、全体講評、論文への問いなど。' },
     { el: ['#kb-make'], need: 'el', face: 'idea', t: '依頼文をつくる', x: '材料を入れて押すと、名前と番号を伏せた依頼文ができます。本名が残っていたら、つくりません。' },
     { el: ['#kb-proj > summary'], need: 'el', face: 'tilt', t: 'Claudeのプロジェクト', x: 'ここを開くと、Claudeに方針を覚えておいてもらうための「指示」と手順があります。はじめに一度だけ。' },
   ] },
-  senpai: { name: '厳しい先輩の目の案内', steps: [
+  senpai: { name: '厳しい質問をもらうの案内', steps: [
     { el: ['#sp-text'], need: 'el', face: 'smile', t: '研究を貼る', x: '研究テーマ・要旨・下書きを貼ります。名前は鍵帳で伏せます。査読で預かった原稿は貼らないでください。' },
     { el: ['#sp-try'], need: 'el', face: 'idea', t: 'まず練習で', x: '架空の要旨で、どんな問いが返ってくるかを見られます。料金はかかりません。' },
     { el: ['#sp-prompt', 'details:has(#sp-prompt) > summary'], need: 'el', face: 'tilt', t: 'ご自分のClaudeでも', x: '同じ考え方のプロンプトを、コピーしてご自分のClaudeで使えます。' },
@@ -234,8 +234,12 @@ const NEW_MARKS = [
   { id: 'tour',    v: '1.70', sel: '#more-tour',    in: 'more', t: '画面の案内' },
   { id: 'promise', v: '2.0',  sel: '#more-promise', in: 'more', t: '3つの約束' },
   { id: 'install', v: '2.0',  sel: '#more-install', in: 'more', t: 'アプリとして置く' },
-  { id: 'kobo',    v: '2.2',  sel: '.room-card[href="#room/kobo"]', in: 'page', t: 'プロンプト工房' },
-  { id: 'senpai',  v: '2.2',  sel: '.room-card[href="#room/senpai"]', in: 'page', t: '厳しい先輩の目' },
+  { id: 'kobo',    v: '2.2',  sel: '.room-card[href="#room/kobo"]', in: 'page', t: 'Claudeへの頼み文' },
+  { id: 'senpai',  v: '2.2',  sel: '.room-card[href="#room/senpai"]', in: 'page', t: '厳しい質問をもらう' },
+  { id: 'chizu',   v: '2.7',  sel: '.room-card[href="#room/chizu"]', in: 'page', t: '文献の地図' },
+  { id: 'yomu',    v: '3.4',  sel: '.room-card[href="#room/yomu"]', in: 'page', t: '著名な文献と最新の研究' },
+  { id: 'matome',  v: '3.3',  sel: '.room-card[href="#room/matome"]', in: 'page', t: '研究のまとめ方' },
+  { id: 'kaken',   v: '2.6',  sel: '.room-card[href="#room/kaken"]', in: 'page', t: '申請書の部屋' },
   { id: 'class',   v: '2.1',  sel: '.room-card[href="#room/class"]', in: 'page', t: '授業の部屋' },
 ];
 const NEW_DAYS = 30;

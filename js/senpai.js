@@ -1,4 +1,4 @@
-// 厳しい先輩の目（v2.2）：看護学×心理学に通じた鋭い読み手が、4つの観点で「問い」を返す。答え・書き換えた文は出さない。
+// 厳しい質問をもらう（v2.2）：看護学×心理学に通じた鋭い読み手が、4つの観点で「問い」を返す。答え・書き換えた文は出さない。
 // ・先生ご自身の論文（構想・要旨・下書き）や、学生の論文を貼って使う。名前は鍵帳で伏せてから送る（ask の見張りが最後の砦）
 // ・査読で預かった原稿は使わない（ask が査読の部屋では止まる。画面にも書く）
 // ・同じ考え方のプロンプトを、先生がご自分のClaudeに貼って使えるようにコピーできる
@@ -6,6 +6,7 @@ import * as db from './store.js';
 import { mask, unmask } from './anon.js';
 import { sheetAlert } from './sheet.js';
 import { flyIn } from './owl.js';
+import { toiBar, arrived, addKotoba } from './tsuzuki.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -73,17 +74,22 @@ const nameBook = () => db.getKV('nameBook', { entries: [] });
 export async function renderSenpai(el) {
   const d = await db.getKV(KEY, { who: 'self', stage: 'abstract', text: '', last: '' });
   const book = await nameBook(), show = t => unmask(t || '', book);
+  const toi = (d.text || '').trim() ? '' : await arrived(); // ほかの部屋で書いた問いが、欄に届く（v2.6）
+  const f = toi ? { who: 'self', stage: 'idea', text: toi } : d, mineLast = d.last && !d.lastPractice && (d.lastWho || d.who) === 'self';
   el.innerHTML = `
     <p class="note">貼った研究に、看護学と心理学に通じた<b>厳しい先輩</b>が4つの観点で問いを返します：①隠れた前提 ②隣の分野からの光 ③主張を揺るがす問い ④構成の組み直し。<b>答えや書き換えた文は出しません。</b>問いで足元を照らします。</p>
     <p class="note">⚠ 査読で預かった原稿は、ここに貼らないでください（AIに渡さない約束です。査読の部屋からは送れないようになっています）。</p>
     <div class="card"><h3>読んでもらう研究</h3>
-      <div class="grid2"><label>だれの研究<select id="sp-who">${Object.entries(WHO).map(([k, v]) => `<option value="${k}" ${d.who === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>いまの段階<select id="sp-stage">${Object.entries(STAGE).map(([k, v]) => `<option value="${k}" ${d.stage === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-      <textarea id="sp-text" rows="8" placeholder="研究テーマ、要旨、下書きを貼ってください。">${esc(show(d.text))}</textarea>
+      <div class="grid2"><label>だれの研究<select id="sp-who">${Object.entries(WHO).map(([k, v]) => `<option value="${k}" ${f.who === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label>いまの段階<select id="sp-stage">${Object.entries(STAGE).map(([k, v]) => `<option value="${k}" ${f.stage === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      <textarea id="sp-text" rows="8" placeholder="研究テーマ、要旨、下書きを貼ってください。">${esc(show(f.text))}</textarea>
       <p class="note">学生や協力者の名前は、名前の鍵帳に入っていれば、送る前に自動で仮名に置きかわります。送る前に中身をのぞけます。</p>
       <div class="row end"><label class="filebtn ghost"><input type="file" id="sp-file" accept=".docx,.txt,.md" hidden>ファイルから</label><button type="button" class="ghost" id="sp-try">練習の見本で試す</button><button type="button" class="primary" id="sp-go">厳しい先輩に読んでもらう</button></div></div>
-    <div class="card" id="sp-out" ${d.last ? '' : 'hidden'}><h3>先輩からの問い</h3><p class="note">答えではなく問いです。どれを採るかは先生が決めてください。文献の手がかりは「未確認」です。使う前に確かめ帳で確かめてください。</p><div class="sp-res">${fmt(show(d.last))}</div>
-      <div class="row end"><button type="button" class="ghost small" id="sp-copyres">問いをコピー</button></div></div>
+    <div class="card" id="sp-out" ${d.last ? '' : 'hidden'}><h3>先輩からの問い</h3><p class="note">答えではなく問いです。どれを採るかは先生が決めてください。文献の手がかりは「未確認」です。使う前に文献の記録で確かめてください。</p><div class="sp-res">${fmt(show(d.last))}</div>
+      <div class="row end"><button type="button" class="ghost small" id="sp-copyres">問いをコピー</button></div>
+      ${mineLast ? `<label>問いへの答えを、思いついたところまで<textarea id="sp-ans" rows="3" placeholder="ここに書いた言葉は、「自分の研究」に日付つきで残ります。申請書にも使えます"></textarea></label>
+      <div class="row end"><span class="note" id="sp-ans-st" role="status">端末の中だけに残ります</span><button type="button" class="small" id="sp-ans-go">残しておく</button></div>` : ''}</div>
+    ${d.log?.length ? `<details class="card"><summary>前にもらった問い <small class="note">${d.log.length}回分</small></summary>${d.log.map(l => `<details><summary>${l.at ? new Date(l.at).toLocaleDateString('ja-JP') : '日付なし'}　${esc(WHO[l.who] || '')}</summary><div class="sp-res">${fmt(show(l.text))}</div></details>`).join('')}</details>` : ''}
     <details class="card"><summary>ご自分のClaudeで使うプロンプト <small class="note">（コピーして貼るだけ）</small></summary>
       <p class="note">同じ考え方のプロンプトです。Claudeに貼り、いちばん下の「（ここに貼る）」に研究を入れてください。貼る前の約束も、いっしょに入っています。</p>
       <textarea id="sp-prompt" rows="10" readonly>${esc(COPY_PROMPT)}</textarea>
@@ -97,14 +103,21 @@ export async function renderSenpai(el) {
   const run = async (text, practice) => {
     const b = await nameBook(), t = mask(text, b), c = cur();
     const { ask } = await import('./ai.js');
-    let res; try { res = await ask([{ customId: (practice ? 'senpai-practice-' : 'senpai-') + Date.now(), system: senpaiSystem(c.who, c.stage), user: senpaiUser(t) }], { title: '厳しい先輩の目', maxTokens: 2500, book: b }); } catch (er) { sheetAlert('頼めませんでした：' + er.message); return; }
+    let res; try { res = await ask([{ customId: (practice ? 'senpai-practice-' : 'senpai-') + Date.now(), system: senpaiSystem(c.who, c.stage), user: senpaiUser(t) }], { title: '厳しい質問をもらう', maxTokens: 2500, book: b }); } catch (er) { sheetAlert('頼めませんでした：' + er.message); return; }
     const out = res?.results?.[0]?.text; if (!out) return;
-    await save({ ...c, text: t, last: out });
+    // 前の問いは消さずに、日付つきで残す（練習の分は残さない）
+    const log = d.last && !d.lastPractice ? [{ at: d.lastAt || '', who: d.lastWho || d.who, stage: d.lastStage || d.stage, text: d.last }, ...(d.log || [])].slice(0, 20) : d.log || [];
+    await save({ ...c, text: t, last: out, lastAt: new Date().toISOString(), lastWho: c.who, lastStage: c.stage, lastPractice: practice, log });
     renderSenpai(el); flyIn('先輩から問いが届きました');
   };
   $('#sp-go', el).onclick = () => { const t = $('#sp-text', el).value.trim(); if (!t) { $('#sp-text', el).focus(); return; } run(t, false); };
   $('#sp-try', el).onclick = () => { $('#sp-text', el).value = PRACTICE; $('#sp-who', el).value = 'grad'; $('#sp-stage', el).value = 'abstract'; run(PRACTICE, true); };
   const copy = async (t, msg) => { try { await navigator.clipboard.writeText(t); flyIn(msg); } catch { sheetAlert('自動でコピーできませんでした。中を選んで、Ctrl+C（Macは ⌘C）でコピーしてください。'); } };
+  { // 問いを、科研費とヒントの部屋へも届ける（ご自身の研究の「テーマ・構想」のときだけ）
+    const bar = toiBar($('#sp-text', el), 'senpai', { note: toi ? '前に書いた問いが届いています。直してもかまいません' : '', store: v => save({ ...cur(), text: mask(v, book) }) });
+    const see = () => { const c = cur(); bar.hidden = !(c.who === 'self' && c.stage === 'idea'); }; see();
+    $('#sp-who', el).addEventListener('change', see); $('#sp-stage', el).addEventListener('change', see); }
+  $('#sp-ans-go', el)?.addEventListener('click', async () => { const a = $('#sp-ans', el), t = a.value.trim(); if (!t) { a.focus(); return; } await addKotoba(t, 'senpai'); a.value = ''; $('#sp-ans-st', el).textContent = '残しました。「自分の研究」に、日付つきで並びます'; });
   $('#sp-pcopy', el).onclick = () => copy(COPY_PROMPT, 'プロンプトをコピーしました。名前は伏せてから貼ってください');
   $('#sp-copyres', el)?.addEventListener('click', () => copy(show(d.last), '問いをコピーしました'));
 }

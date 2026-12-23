@@ -35,7 +35,7 @@ async function build() {
   for (const [, xs] of H.TIPS) for (const [q, a] of xs) list.push({ q, k: '', a, w: .8 });
   const plain = t => t.replace(/<[^>]+>/g, '');
   for (const [h, go, xs] of H.GUIDE) for (const x of xs) { const t = plain(x), i = t.indexOf('：'); list.push({ q: i > 0 && i < 24 ? `${h}：${t.slice(0, i)}` : h + 'の使い方', k: '', a: i > 0 && i < 24 ? t.slice(i + 1) : t, open: go, w: .7 }); }
-  for (const r of R.ROOMS) list.push({ q: r.name, k: '道具 部屋', a: r.line + (r.stage ? `（${r.stage}）` : ''), open: '#room/' + r.id, w: .8 });
+  for (const r of R.ROOMS) list.push({ q: r.name, k: '道具 部屋 ' + (r.was || ''), a: r.line + (r.stage ? `（${r.stage}）` : ''), open: '#room/' + r.id, w: .8 });
   const df = new Map();
   list.forEach((d, i) => { d.i = i; d.nq = norm(d.q); d.nk = norm(d.k).split(' ').filter(Boolean); d.gq = grams(d.q); d.gk = grams(d.k); d.gb = grams([].concat(d.a).join(' '));
     for (const g of new Set([...d.gq, ...d.gk, ...d.gb])) df.set(g, (df.get(g) || 0) + 1); });

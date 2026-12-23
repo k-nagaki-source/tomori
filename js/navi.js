@@ -60,14 +60,14 @@ export const GOALS = [
     { skipIf: '#out-go', el: '[data-tab=out]', t: '「書き出し」タブ', x: '「書き出し」を押してください。', until: '#out-go' },
     { el: '#out-go', t: '表をつくる', x: 'Excelで開けるCSVができます。メモも入れたいときは、上のチェックを。', until: 'click' },
     { el: ['#out-tsv:not([hidden])', '#out-go'], t: 'できました', x: '保存されないときは、出てきた表をコピーしてExcelに貼ってください。本名入りなので、置き場所に気をつけて。', end: true }] },
-  { id: 'kobo', group: '論文', icon: '🧰', name: 'ご自分のClaudeに頼む（プロンプト工房）', line: '依頼文をつくって貼るだけ。料金なし', isNew: '2.2', steps: [
-    { go: '#room/kobo', t: 'プロンプト工房へ', x: '道具の中の「プロンプト工房」へ移ります。', until: '.kb-recipes' },
+  { id: 'kobo', group: '論文', icon: '🧰', name: 'ご自分のClaudeに頼む（Claudeへの頼み文）', line: '依頼文をつくって貼るだけ。料金なし', isNew: '2.2', steps: [
+    { go: '#room/kobo', t: 'Claudeへの頼み文へ', x: '道具の中の「Claudeへの頼み文」へ移ります。', until: '.kb-recipes' },
     { el: '.kb-recipes', t: 'やりたいことを選ぶ', x: 'レポートの印つけ、全体講評、論文への問いなどから選びます。選んだら下の「次へ」。' },
     { el: '#kb-make', t: '依頼文をつくる', x: '材料を入れて押します。名前と番号は、ここで伏せます。', until: () => !document.querySelector('#kb-out')?.hidden },
     { el: '#kb-copy', t: 'コピーして貼る', x: 'コピーして、ご自分のClaudeに貼ります。「Claudeを開く ↗」から開けます。', until: 'click' },
     { el: '#kb-ans', t: '答えを貼り戻す', x: 'Claudeの答えをここに貼ると、仮名が本名に戻ります。先生の目で確かめてから使ってください。', end: true }] },
   { id: 'senpai', group: '論文', icon: '🔭', name: '厳しい先輩に問いをもらう', line: '4つの観点で、答えではなく問いを', isNew: '2.2', steps: [
-    { go: '#room/senpai', t: '厳しい先輩の目へ', x: '道具の中の「厳しい先輩の目」へ移ります。', until: '#sp-text' },
+    { go: '#room/senpai', t: '厳しい質問をもらうへ', x: '道具の中の「厳しい質問をもらう」へ移ります。', until: '#sp-text' },
     { el: '.card:has(#sp-text)', t: '研究を貼る', x: '研究テーマ・要旨・下書きを貼り、だれの研究か・いまの段階を選びます。名前は鍵帳で自動に伏せます。査読の原稿は貼らないでください。まず動きを見るなら「練習の見本で試す」。' + '下の「次へ」で進みます。' },
     { el: ['#sp-go', '#sp-try'], t: '読んでもらう', x: '「厳しい先輩に読んでもらう」を押します。送る前に中身をのぞけます。', until: 'dialog.cost-dialog[open], #sp-out:not([hidden])' },
     { skipIf: () => !document.querySelector('dialog.cost-dialog[open]'), el: 'dialog.cost-dialog[open] .row.end', t: '送る', x: 'Claudeで聞くときは、窓の1→4の順に。練習なら「練習の見本で試す」。', until: () => !document.querySelector('dialog.cost-dialog[open]') },
@@ -92,12 +92,10 @@ async function guideHere() { // この画面の案内
   const sh = openSheet({ title: '🦉 この画面の案内', html: `<p>この画面の案内は、まだ用意できていません。</p><p class="note">言葉で聞くか、やりたいことから選ぶと、押す所を照らします。</p><div class="row end"><button type="button" class="primary" id="nt-goals">トモリに聞く</button></div>` });
   sh.body.querySelector('#nt-goals').onclick = () => { sh.close(); openGoals(); };
 }
-async function openTips() {
+async function tipsHtml() { // 使い方のこつ（「聞く」の窓のいちばん下に、そのまま出す）
   const { TIPS, tipToday } = await import('./help.js'); const t = tipToday();
-  const sh = openSheet({ title: '💡 使い方のこつ', html: `<div class="tip-today"><small>きょうのひとつ</small><b>${esc(t[0])}</b><p>${esc(t[1])}</p></div>
-    ${TIPS.map(([h, xs]) => `<details><summary><b>${h}</b> <small class="note">${xs.length}</small></summary><dl>${xs.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>`).join('')}
-    <p class="note">ヘルプ（⋯ → ヘルプ）には、画面ごとの使い方と練習の道具もあります。</p>` });
-  return sh;
+  return `<div class="tip-today"><small>きょうのひとつ</small><b>${esc(t[0])}</b><p>${esc(t[1])}</p></div>
+    ${TIPS.map(([h, xs]) => `<details><summary><b>${h}</b> <small class="note">${xs.length}</small></summary><dl>${xs.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>`).join('')}`;
 }
 export async function initNavi() {
   document.getElementById('nav-ask').onclick = () => { stop(); openGoals(); };
@@ -105,18 +103,19 @@ export async function initNavi() {
   if (s) { try { const { id, i } = JSON.parse(s); const g = GOALS.find(x => x.id === id); if (g) run(g, i); } catch {} }
 }
 
-// ---- やりたいことを選ぶ窓 ----
+// ---- 「聞く」の窓：聞く欄 → やりたいこと → 使い方のこつ を1枚に（v2.5.2、別の窓へ分けない） ----
 export async function openGoals() {
   const seen = await db.getKV('naviSeen', {});
   const groups = [...new Set(GOALS.map(g => g.group))];
   let kk = null;
-  const sh = openSheet({ title: '🦉 トモリに聞く', label: 'トモリに聞く', onClose: () => kk?.stop(), html: `<div id="goal-kiku"></div><div id="goal-list"><div class="ask-two"><button type="button" class="ghost" id="ask-tour">🦉 この画面の案内</button><button type="button" class="ghost" id="ask-tips">💡 使い方のこつ</button></div>
-    <h4 class="ask-h">🧭 やりたいことから選ぶ</h4><p class="note">トモリが「次はこれ」と、押す所を1つずつ照らします。</p>
-    ${groups.map(gr => `<p class="navi-group">${esc(gr)}</p><div class="navi-goals">${GOALS.filter(g => g.group === gr).map(g => `<button type="button" class="navi-goal" data-goal="${g.id}"><span class="ng-ic" aria-hidden="true">${g.icon}</span><b>${esc(g.name)}${g.isNew && !seen[g.id] ? ' <span class="new-mark">NEW</span>' : ''}</b><small>${esc(g.line)}</small></button>`).join('')}</div>`).join('')}</div>` });
+  const sh = openSheet({ title: '🦉 トモリに聞く', label: 'トモリに聞く', onClose: () => kk?.stop(), html: `<div id="goal-kiku"></div><div id="goal-list"><h4 class="ask-h">🧭 何をやりたいですか？</h4><p class="note">選ぶと、押す所を1つずつ照らします。</p>
+    <div class="navi-goals"><button type="button" class="navi-goal" id="ask-tour"><span class="ng-ic" aria-hidden="true">🦉</span><b>この画面の使い方を知る</b><small>いま開いている画面を案内します</small></button></div>
+    ${groups.map(gr => `<p class="navi-group">${esc(gr)}</p><div class="navi-goals">${GOALS.filter(g => g.group === gr).map(g => `<button type="button" class="navi-goal" data-goal="${g.id}"><span class="ng-ic" aria-hidden="true">${g.icon}</span><b>${esc(g.name)}${g.isNew && !seen[g.id] ? ' <span class="new-mark">NEW</span>' : ''}</b><small>${esc(g.line)}</small></button>`).join('')}</div>`).join('')}
+    <h4 class="ask-h">💡 使い方のこつ</h4><div id="ask-tips"></div></div>` });
+  tipsHtml().then(h => { sh.body.querySelector('#ask-tips').innerHTML = h; }).catch(e => console.warn('こつを出せませんでした', e));
   import('./kiku.js').then(async m => { kk = await m.mountKiku(sh.body.querySelector('#goal-kiku'), { close: sh.close, onAsk: on => { sh.body.querySelector('#goal-list').hidden = on; } }); }).catch(e => console.warn('聞く欄を出せませんでした', e)); // トモリに聞く（v2.5）。出せなくても、下の一覧は使える
   sh.body.querySelectorAll('[data-goal]').forEach(b => b.onclick = async () => { const g = GOALS.find(x => x.id === b.dataset.goal); seen[g.id] = true; await db.setKV('naviSeen', seen); sh.close(); setTimeout(() => run(g, 0), 240); });
   sh.body.querySelector('#ask-tour').onclick = () => { sh.close(); setTimeout(guideHere, 260); };
-  sh.body.querySelector('#ask-tips').onclick = () => { sh.close(); setTimeout(openTips, 260); };
 }
 
 // ---- 案内の本体 ----

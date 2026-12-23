@@ -1,4 +1,4 @@
-// 確かめ帳：文献や数字を「確かめた結果」を、論文をこえて1冊にためる。
+// 文献の記録：文献や数字を「確かめた結果」を、論文をこえて1冊にためる。
 // 同じ文献がほかの学生・次の稿に出てきたら、もう調べなくてよい。データベースに載らない本や報告書は、先生が現物で確かめた印を残せる。
 // しまう場所は端末の中（KV 'checkBook'）。控えファイルに入る。AIには送らない。行や書きとめは名前の鍵を通した形でしまう。
 import * as db from './store.js';
@@ -30,7 +30,7 @@ export async function putNum(text, v, paperId) {
 }
 export async function dropEntry(kind, k) { const b = await loadBook(); delete b[kind][k]; await saveBook(b); }
 
-// 撤回の見張り（v1.62）：確かめ帳の DOI つきの文献について、Crossref に「撤回・取り下げ・懸念表明」の知らせがないかを見る。
+// 撤回の見張り（v1.62）：文献の記録の DOI つきの文献について、Crossref に「撤回・取り下げ・懸念表明」の知らせがないかを見る。
 // 送るのは DOI だけ（論文の中身・名前は送らない）。Crossref の記録にあるものしか分からない：「知らせなし」は「撤回されていない」の証明ではない。
 // 見る所（Crossref の説明による）：撤回の知らせの記録の update-to（type: retraction など、source: publisher / retraction-watch）。
 // 元の論文の記録の update-to / updated-by にも同じ形で入ることがある（どちらに入るかは、ここから実際に確かめられていない＝未確認）。

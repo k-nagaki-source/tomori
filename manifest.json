@@ -42,8 +42,8 @@
       ]
     },
     {
-      "name": "ひらめき帳",
-      "short_name": "ひらめき帳",
+      "name": "メモ帳",
+      "short_name": "メモ帳",
       "url": "./index.html#room/memo",
       "icons": [
         {

@@ -30,7 +30,7 @@ async function placeName(h = location.hash || '#desk') {
   if (h.startsWith('#paper/')) return '論文の部屋';
   if (h.startsWith('#compare/')) return '稿くらべ';
   if (h.startsWith('#room/')) { const { ROOMS } = await import('./rooms.js'); return ROOMS.find(r => r.id === h.slice(6).split('/')[0])?.name || '道具'; }
-  return { '#desk': '今日の机', '#review': '査読の部屋', '#rooms': '道具の一覧', '#grow': 'アプリを育てる', '#help': 'ヘルプ', '#backup': '控え・修理', '#settings': '設定' }[h] || '今日の机';
+  return { '#desk': '今日の机', '#review': '査読の部屋', '#rooms': '道具', '#grow': '感想・要望', '#help': 'ヘルプ', '#backup': '控え・修理', '#settings': '設定' }[h] || '今日の机';
 }
 
 // 前の版で書いたものを、いまの形にそろえる（伏せて置き直す。ヘルプのメモは、声の便りの1件にする）
@@ -62,7 +62,7 @@ export async function openKoe({ onDone, text = '' } = {}) {
     const t = ta.value.trim(); if (!t) { ta.focus(); return; }
     try { await db.put('wishes', { id: db.uid(), at: new Date().toISOString(), kind, text: mask(t, await everyBook()), place, ver: VERSION }); }
     catch (e) { sheetAlert('残せませんでした：' + e.message); return; } // 書いた文は窓に残っている
-    s.close(); flyIn('残しました。「⋯ → アプリを育てる」から便りにできます'); onDone?.();
+    s.close(); flyIn('残しました。「⋯ → 感想・要望」から便りにできます'); onDone?.();
   };
 }
 
@@ -76,7 +76,7 @@ async function letterText(list, book) {
     const l = list.filter(w => w.kind === k);
     if (l.length) lines.push(`## ${v}`, ...l.map(w => `- ${w.text.replace(/\n+/g, '\n  ')}${w.place || w.ver ? `（${[w.place, w.ver && 'v' + w.ver].filter(Boolean).join('・')}）` : ''}`), '');
   }
-  if (n || saves) lines.push('## 手ごたえ', ...(n ? [`- 論文1本ごとの答え：${felt.map(([l, c]) => `${l} ${c}`).join('、')}`] : []), ...(saves ? [`- 確かめ帳で、調べなおさずに済んだ文献：${saves}件`] : []), '');
+  if (n || saves) lines.push('## 手ごたえ', ...(n ? [`- 論文1本ごとの答え：${felt.map(([l, c]) => `${l} ${c}`).join('、')}`] : []), ...(saves ? [`- 文献の記録で、調べなおさずに済んだ文献：${saves}件`] : []), '');
   lines.push('（作り手へ：わからない点は推測で埋めず、質問してください。変更の前に控えをとってください）');
   return mask(lines.join('\n'), book);
 }
@@ -111,7 +111,7 @@ export async function openLetterOut({ onDone } = {}) {
   $('#kl-mark', s.body).onclick = async () => { const at = new Date().toISOString(); for (const w of list) { const q = await db.get('wishes', w.id); if (q) await db.put('wishes', { ...q, sentAt: at }); } s.close(); flyIn('ありがとうございます。声が、次の版の灯になります'); onDone?.(); };
 }
 
-// 「アプリを育てる」の中の一覧
+// 「感想・要望」の中の一覧
 export async function voicesHtml() {
   const nb = await nameBook(), ws = (await db.all('wishes')).sort((a, b) => b.at.localeCompare(a.at)), left = ws.filter(w => !w.sentAt).length;
   return `<div class="card koe-card"><p>気づいたことを、ひとことずつ。たまったら1通の便りにして、ご自分で作り手に渡せます。</p>

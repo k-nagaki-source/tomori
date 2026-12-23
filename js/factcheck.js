@@ -1,4 +1,4 @@
-// 裏取りの手がかり（調べ物の窓）
+// 裏取りの手がかり（文献・数字の確認）
 // ・端末の中だけ：文献リストの取り出し、出典のない数字の文さがし、調べ先リンクづくり（0円・どこにも送らない）
 // ・押したときだけ外へ：文献リストの「1行」を、公開の論文データベース Crossref に照らす（AIではない・無料）。
 //   関連論文さがしは、章の言葉（4つほど）だけを OpenAlex に送る（AIではない・無料・鍵なしは1日の回数に上限）。
@@ -185,13 +185,13 @@ async function verifyOnce(line) {
   } catch { return { status: 'unk', why: 'つながりませんでした（オフラインなど）' }; }
 }
 
-// 論文の部屋の「調べ物の窓」に出す
+// 論文の部屋の「文献・数字の確認」に出す
 // 確かめた結果の印（保存してあるものも、同じ形で描く）
 function refMark(v) {
   if (!v) return { cls: '', text: '—', tip: '' };
-  if (v.watch?.hits?.length) return { cls: 'year', text: `⚠ ${v.watch.hits[0].kind}の知らせ（確かめ帳）`, tip: 'Crossref に、この文献の撤回などの知らせがあります。確かめ帳の「撤回の見張り」で見つけたものです。原本で確かめてください' };
-  if (v.how === 'self') return { cls: 'ok', text: '先生が確かめた' + (v.fromBook ? '（確かめ帳）' : ''), tip: '先生が現物やウェブで確かめて、確かめ帳に書きとめたものです' };
-  if (v.fromBook && v.status === 'ok') return { cls: 'ok', text: '確認できた（確かめ帳）', tip: 'ほかの論文や前の稿で、同じ文献を確かめた結果です。巻号・ページは目で確かめてください' };
+  if (v.watch?.hits?.length) return { cls: 'year', text: `⚠ ${v.watch.hits[0].kind}の知らせ（文献の記録）`, tip: 'Crossref に、この文献の撤回などの知らせがあります。文献の記録の「撤回の見張り」で見つけたものです。原本で確かめてください' };
+  if (v.how === 'self') return { cls: 'ok', text: '先生が確かめた' + (v.fromBook ? '（文献の記録）' : ''), tip: '先生が現物やウェブで確かめて、文献の記録に書きとめたものです' };
+  if (v.fromBook && v.status === 'ok') return { cls: 'ok', text: '確認できた（文献の記録）', tip: 'ほかの論文や前の稿で、同じ文献を確かめた結果です。巻号・ページは目で確かめてください' };
   if (v.why) return { cls: 'net', text: 'つながらず', tip: 'データベースにつながりませんでした。見つからなかったのではありません。もう一度確かめられます' };
   if (v.status === 'ok') return { cls: 'ok', text: v.carried ? '確認できた（前の稿で）' : '確認できた', tip: (v.carried ? '前の稿で確かめた結果を引き継いでいます（文献の行が同じだったため）。本文での使い方が合っているかは、この稿で見てください。' : '') + '題名・1人目の著者・年が、データベースと合いました。巻号・ページは目で確かめてください' };
   if (v.status === 'year') return { cls: 'year', text: v.carried ? '年がちがう？（前の稿で）' : '年がちがう？', tip: v.carried ? '前の稿で確かめた結果を引き継いでいます' : '' };
@@ -234,19 +234,19 @@ export function renderFactPane(el, p, show, opts = {}) {
   const body = p.chapters.filter(c => !REF_HEAD.test(c.title) && c.text.trim().length > 40);
   const sty = styleCheck(refs, p.chapters.filter(c => !REF_HEAD.test(c.title)).map(c => c.text).join('\n'));
   const chk = { ...(p.refChk || {}) }; // 確かめた結果（文献の行がキー。行が変われば、もう一度確かめる）
-  // 確かめ帳にある文献は、調べなおさずに結果を出す（この論文にまだ結果がないときだけ。先生が確かめた印は、機械の「未確認」より先に出す）
+  // 文献の記録にある文献は、調べなおさずに結果を出す（この論文にまだ結果がないときだけ。先生が確かめた印は、機械の「未確認」より先に出す）
   const saved = [];
   if (opts.book) for (const r of refs) { const e = findRef(opts.book, r); if (e && (!chk[r] || chk[r].why || (e.how === 'self' && chk[r].status !== 'ok'))) { chk[r] = { ...e, fromBook: true }; if (!(e.papers || []).includes(p.id)) saved.push(p.id + '|' + r.slice(0, 80)); } }
-  if (saved.length) import('./store.js').then(async ({ getKV, setKV }) => { const old = await getKV('bookSaves', []); const set = new Set(old); saved.forEach(k => set.add(k)); if (set.size !== old.length) await setKV('bookSaves', [...set].slice(-2000)); }).catch(() => {}); // 確かめ帳のおかげで、調べなおさずに済んだ文献（論文×文献で1回だけ数える）
+  if (saved.length) import('./store.js').then(async ({ getKV, setKV }) => { const old = await getKV('bookSaves', []); const set = new Set(old); saved.forEach(k => set.add(k)); if (set.size !== old.length) await setKV('bookSaves', [...set].slice(-2000)); }).catch(() => {}); // 文献の記録のおかげで、調べなおさずに済んだ文献（論文×文献で1回だけ数える）
   const selfBtn = (r, i) => opts.book && !(chk[r] && chk[r].status === 'ok' && chk[r].how !== 'self') ? `<button type="button" class="ghost small fc-self" data-i="${i}">${chk[r]?.how === 'self' ? '書きとめを直す' : '✓ 自分で確かめた'}</button>` : '';
-  const selfForm = (kind, i, v = {}) => `<form class="fc-selfform" data-kind="${kind}" data-i="${i}"><label>${kind === 'ref' ? 'どう確かめたか' : 'どこの数字か（出典）'}<input name="note" value="${esc(v.note || '')}" placeholder="${kind === 'ref' ? '例：図書館で本を見た／学生に奥付を見せてもらった' : '例：厚生労働省 患者調査 令和2年'}"></label><label>リンク（あれば）<input name="src" type="url" inputmode="url" value="${esc(v.src || '')}" placeholder="https://"></label><div class="row end"><button type="button" class="ghost small" data-x>やめる</button><button class="primary small">確かめ帳に書きとめる</button></div></form>`;
+  const selfForm = (kind, i, v = {}) => `<form class="fc-selfform" data-kind="${kind}" data-i="${i}"><label>${kind === 'ref' ? 'どう確かめたか' : 'どこの数字か（出典）'}<input name="note" value="${esc(v.note || '')}" placeholder="${kind === 'ref' ? '例：図書館で本を見た／学生に奥付を見せてもらった' : '例：厚生労働省 患者調査 令和2年'}"></label><label>リンク（あれば）<input name="src" type="url" inputmode="url" value="${esc(v.src || '')}" placeholder="https://"></label><div class="row end"><button type="button" class="ghost small" data-x>やめる</button><button class="primary small">文献の記録に書きとめる</button></div></form>`;
   const ask = (label, text) => opts.toAsk ? `<button type="button" class="ghost small fc-ask" data-ask="${esc(text)}">${label}</button>` : '';
   const short = (t, n = 36) => { const x = show(t).replace(/\s+/g, ' ').trim(); return x.length > n ? x.slice(0, n) + '…' : x; };
   const nextStep = r => `<div class="fc-next">つぎの一手：①下のリンクで題名を探す ②なければ、学生に現物（表紙・奥付・URL）を見せてもらう。本・報告書・ウェブ資料は、データベースに載らないことが多いです。 ${ask('問いにする', `文献「${short(refQuery(r) || r)}」は、どこで読みましたか。現物（表紙や奥付）を見せてもらえますか。`)}</div>`;
   const topLine = () => { const st = refs.map(r => chk[r]); const u = st.filter(v => v && !v.why && v.status === 'unk').length, net = st.filter(v => v && v.why).length, not = st.filter(v => !v).length;
     return `一緒に確かめること：${not === refs.length && refs.length ? `文献 ${refs.length}件（まだ確かめていません）` : `文献 ${u}件${not ? `（ほかに、まだ確かめていない ${not}件）` : ''}`}${net ? `（つながらず ${net}件）` : ''}・数字 ${nums.length}件・本文と文献の食い違い ${cites.length}件`; };
   el.innerHTML = `
-    <p class="fc-top" role="status">${topLine()}</p>${opts.book ? `<p class="small fc-booklink"><a href="#room/checkbook">📒 確かめ帳をひらく</a> <span class="note">（確かめた結果は、ほかの論文や次の稿でも使えます）</span></p>` : ''}
+    <p class="fc-top" role="status">${topLine()}</p>${opts.book ? `<p class="small fc-booklink"><a href="#room/checkbook">📒 文献の記録をひらく</a> <span class="note">（確かめた結果は、ほかの論文や次の稿でも使えます）</span></p>` : ''}
     <details class="fc" open><summary><b>📚 文献リスト ${refs.length}件</b></summary>
       ${refs.length ? `${opts.save && refs.some(r => !isJaRef(r) && !p.refJa?.[r]) ? `<div class="card fc-ja-bar"><div class="row"><button type="button" class="small" id="fc-ja-all">英語の題名を日本語に（${refs.filter(r => !isJaRef(r) && !p.refJa?.[r]).length}件）</button></div><p class="note">次の画面で「Claudeで聞く（0円）」か「APIで聞く（有料）」を選べます。APIのときは、送る前に金額をお見せします。訳は「AIの訳・目安」として、英語の下に並べます。</p>${opts.apiKey ? `<label class="row note"><input type="checkbox" id="fc-ja-auto" ${opts.autoJa ? 'checked' : ''}> 次から、論文をひらいたらAPIで自動で訳す（1回 多くて${opts.autoJaCap}円まで。今月の上限の中で。こえるときは訳しません）</label>` : ''}</div>` : ''}<div class="row"><button type="button" class="primary small" id="fc-run">${refs.some(r => !chk[r] || chk[r].why) ? (refs.some(r => chk[r] && !chk[r].why) ? '残りを確かめる' : '文献をまとめて確かめる') : 'もう一度ぜんぶ確かめる'}</button></div>
       <p class="note">文献の行だけを、公開の論文データベース（Crossref${opts.ciniiId ? '。見つからない日本語の文献は、題名だけを CiNii にも' : ''}）に送って照らします。AIではなく0円で、本文は送りません。</p>
@@ -258,7 +258,7 @@ export function renderFactPane(el, p, show, opts = {}) {
     </details>
     <details class="fc"><summary><b>🔢 出典を確かめたい数字 ${nums.length}件</b></summary>
       ${nums.length ? `<p class="note">出典がついていないかもしれない文です（機械が拾ったので、学生自身の結果が混じることがあります。そのときは「これは学生自身の結果」で外せます）。リンクを押すと、「手がかり」の言葉がその検索サイトに送られます。</p>
-      <ul class="fc-list">${nums.map((n, i) => { const s = show(n.text); const k = safeWords(n.text); const nb = opts.book && findNum(opts.book, n.text); return `<li>${nb ? `<span class="fc-st ok" title="確かめ帳に出典を書きとめてあります">出典あり（確かめ帳）</span> ` : ''}${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small>${nb ? `<div class="fc-doi">${esc(show(nb.note || ''))}${nb.src ? `　<a href="${safeHref(nb.src)}" target="_blank" rel="noopener">出どころ</a>` : ''}</div>` : ''}<div class="fc-links">${opts.guard && opts.guard(k).length ? '<small class="note">名前らしい言葉が入っているので、調べ先のリンクは出していません。</small>' : linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div><div class="row">${ask('問いにする', `「${short(n.text, 40)}」の数字とは、どこで出会いましたか。`)}${opts.save ? `<button type="button" class="ghost small fc-mine" data-n="${i}">これは学生自身の結果</button>` : ''}${opts.book ? `<button type="button" class="ghost small fc-numsrc" data-n="${i}">${nb ? '出典を直す' : '出典を書きとめる'}</button>` : ''}</div><div class="fc-selfbox"></div></li>`; }).join('')}</ul>${numsAll.more ? `<p class="note">ほかに${numsAll.more}件あります（はじめの20件だけ出しています）。</p>` : ''}` : '<p class="note">見つかりませんでした。</p>'}
+      <ul class="fc-list">${nums.map((n, i) => { const s = show(n.text); const k = safeWords(n.text); const nb = opts.book && findNum(opts.book, n.text); return `<li>${nb ? `<span class="fc-st ok" title="文献の記録に出典を書きとめてあります">出典あり（文献の記録）</span> ` : ''}${esc(s.length > 90 ? s.slice(0, 90) + '…' : s)}<br><small class="note">${esc(n.chapter)}　手がかり：${esc(k)}</small>${nb ? `<div class="fc-doi">${esc(show(nb.note || ''))}${nb.src ? `　<a href="${safeHref(nb.src)}" target="_blank" rel="noopener">出どころ</a>` : ''}</div>` : ''}<div class="fc-links">${opts.guard && opts.guard(k).length ? '<small class="note">名前らしい言葉が入っているので、調べ先のリンクは出していません。</small>' : linkRow(k, ['estat', 'gov', 'cinii', 'scholar'])}</div><div class="row">${ask('問いにする', `「${short(n.text, 40)}」の数字とは、どこで出会いましたか。`)}${opts.save ? `<button type="button" class="ghost small fc-mine" data-n="${i}">これは学生自身の結果</button>` : ''}${opts.book ? `<button type="button" class="ghost small fc-numsrc" data-n="${i}">${nb ? '出典を直す' : '出典を書きとめる'}</button>` : ''}</div><div class="fc-selfbox"></div></li>`; }).join('')}</ul>${numsAll.more ? `<p class="note">ほかに${numsAll.more}件あります（はじめの20件だけ出しています）。</p>` : ''}` : '<p class="note">見つかりませんでした。</p>'}
     </details>
     <details class="fc"><summary><b>🔗 本文と文献リストの食い違い ${cites.length}件</b></summary>
       ${cites.length ? `<p class="note">入れ忘れか、読んだけれど使わなかったのか。本人に聞いてみると早いところです。</p><ul class="fc-list">${cites.map(c => `<li>${esc(c.hint)}<br><small>${esc(show(c.snippet || ''))}</small> ${c.snippet ? ask('問いにする', `「${short(c.snippet, 30)}」は、文献リストへの入れ忘れでしょうか。それとも、読んだけれど本文では使わなかったのでしょうか。`) : ''}</li>`).join('')}</ul>` : '<p class="note">見つかりませんでした（端末の中で照らしています）。</p>'}
@@ -274,7 +274,7 @@ export function renderFactPane(el, p, show, opts = {}) {
   // 「探す言葉」を直すと、下のリンクも同じ言葉になる
   el.querySelectorAll('.fc-rel li[data-ch]').forEach(li => { const kw = li.querySelector('.fc-kw'), box = li.querySelector('.fc-links'); const draw = () => { box.innerHTML = !kw.value.trim() ? '' : opts.guard && opts.guard(kw.value).length ? '<small class="note">名前らしい言葉が入っているので、リンクは出していません。</small>' : linkRow(kw.value.trim(), ['cinii', 'jstage']); }; kw.addEventListener('input', draw); draw(); });
   el.querySelectorAll('.fc-ask').forEach(b => b.onclick = () => opts.toAsk(b.dataset.ask));
-  // 確かめ帳に書きとめる（文献：自分で確かめた／数字：出典）
+  // 文献の記録に書きとめる（文献：自分で確かめた／数字：出典）
   const rerender = () => { const open = [...el.querySelectorAll('details.fc')].map(d => d.open); renderFactPane(el, p, show, opts); el.querySelectorAll('details.fc').forEach((d, i) => d.open = open[i]); };
   const openForm = (btn, kind, i, v) => {
     const box = btn.closest('li').querySelector('.fc-selfbox'); box.innerHTML = selfForm(kind, i, v);
@@ -289,7 +289,7 @@ export function renderFactPane(el, p, show, opts = {}) {
       if (kind === 'ref') { const r = refs[i]; const v = { status: 'ok', how: 'self', note: m, src, at: new Date().toISOString() }; await putRef(r, v, p.id); (p.refChk ||= {})[r] = v; chk[r] = v; if (opts.save && p.id) await opts.save(p); }
       else { await putNum(nums[i].text, { note: m, src }, p.id); }
       Object.assign(opts.book, await loadBook());
-      import('./owl.js').then(o => o.flyIn('確かめ帳に書きとめました。ほかの論文でも、この結果が出ます'));
+      import('./owl.js').then(o => o.flyIn('文献の記録に書きとめました。ほかの論文でも、この結果が出ます'));
       rerender();
     };
   };
@@ -337,7 +337,7 @@ export function renderFactPane(el, p, show, opts = {}) {
       res.innerHTML = refDetail(keep) + (!keep.why && keep.status === 'unk' ? nextStep(r) : '');
       res.querySelectorAll('.fc-ask').forEach(b => b.onclick = () => opts.toAsk(b.dataset.ask));
       if (opts.save && !keep.why) await opts.save(p); // つながらなかったものは残さない（次にまた確かめる）
-      if (opts.book && !keep.why) await putRef(r, keep, p.id); // 確かめ帳にも（ほかの論文・次の稿で使う）
+      if (opts.book && !keep.why) await putRef(r, keep, p.id); // 文献の記録にも（ほかの論文・次の稿で使う）
       fail = keep.why ? fail + 1 : 0;
       if (fail >= 2) { stopped = true; break; } // 2件つづけてつながらなければ、いったん止める（混んでいる・オフライン）
       await new Promise(r => setTimeout(r, 400)); // 相手のサーバーにやさしく
