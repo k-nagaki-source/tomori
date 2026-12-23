@@ -2,7 +2,8 @@
 // ・さがすのは端末の中だけ。聞いた言葉は、どこにも送らず、残しもしない。料金もかからない。査読の部屋でも使える。
 // ・答えのもと：kiku-data.js の1問1答＋ヘルプのコツ・手引き・画面ごとの使い方＋道具の一覧（足せば、自動でさがせるようになる）。
 // ・足りないときだけ、先生が押せば AI にも聞ける。出口は ai.js の ask() ひとつのまま（名前を伏せ、金額を見せ、もう一度押すまで送らない）。
-// ・声は voice.js の決まりどおり、端末の中で聞き取れるときだけ。できない端末では、キーボードのマイクを案内する。
+// ・声は、端末の中で聞き取れるならそれを使う。できない端末では、はじめに1回だけ注意を見せてから、ブラウザの聞き取り（声が外へ送られる）を使う。
+//   査読の部屋では、外へ送る聞き取りは使わない。聞き取りの仕組みがない端末では、キーボードのマイクを案内する。
 import * as db from './store.js';
 import { sheetAlert } from './sheet.js';
 import { QA, SAME } from './kiku-data.js';
@@ -108,8 +109,9 @@ export async function mountKiku(host, { close = null, onAsk = null } = {}) {
     <div class="kk-ex">${EX.find(([re]) => re.test(h))[1].map(x => `<button type="button" class="ghost small" data-ex>${esc(x)}</button>`).join('')}</div>
     <div class="kk-out" aria-live="polite" hidden></div>`;
   const $ = s => host.querySelector(s), inp = $('.kk-q'), out = $('.kk-out'), st = $('.kk-st'), mic = $('.kk-mic');
-  let vs = { ok: false }, stopMic = null, turn = 0, t = 0;
+  let vs = { ok: false }, okOnline = false, stopMic = null, turn = 0, t = 0;
   V.voiceStatus().then(v => { vs = v; }).catch(() => {});
+  db.getKV('kikuOnlineOk', false).then(v => { okOnline = v; }).catch(() => {});
   const localVoice = () => { try { return V.pickVoice({ localOnly: true, name: V.voicePref().name }); } catch { return null; } };
   const leave = f => { stopMic?.(); V.stopSpeak(); if (close) { close(); setTimeout(f, 280); } else f(); };
 
@@ -141,26 +143,34 @@ export async function mountKiku(host, { close = null, onAsk = null } = {}) {
 
   // 声で聞く：話し終わると、そのまま答えが出る
   const micOff = () => { stopMic = null; mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.setAttribute('aria-label', '声で聞く'); };
-  const micOn = () => {
-    V.stopSpeak(); inp.value = ''; show(); st.textContent = '聞いています。やりたいことを話してください。';
+  const micOn = (online = false) => {
+    V.stopSpeak(); inp.value = ''; show(); st.textContent = '聞いています。やりたいことを話してください。' + (online ? '学生の名前は話さないでください。' : '');
+    let failed = '';
     mic.classList.add('on'); mic.setAttribute('aria-pressed', 'true'); mic.setAttribute('aria-label', '聞くのを止める');
     try {
       stopMic = V.listenOnce((text, done) => { inp.value = text; if (done) { st.textContent = ''; show(); } }, (state, why) => {
-        if (state === 'error') st.textContent = why === 'not-allowed' ? 'マイクが許可されていません。ブラウザの設定で許可するか、文字で聞いてください。' : why === 'no-speech' ? '声が聞こえませんでした。もう一度押して話してください。' : '聞き取れませんでした。もう一度押すか、文字で聞いてください。';
-        if (state === 'end') { micOff(); if (/^聞いています/.test(st.textContent)) st.textContent = inp.value ? '' : '声が聞こえませんでした。もう一度押して話してください。'; if (inp.value) show(); }
-      });
+        if (state === 'error' && online && /service-not-allowed|language-not-supported|network/.test(why)) { failed = why; st.textContent = (why === 'network' ? '通信がつながらず、聞き取れませんでした。' : 'このブラウザでは、マイクのボタンを使えませんでした。') + keyHint(); }
+        else if (state === 'error') st.textContent = why === 'not-allowed' ? 'マイクが許可されていません。ブラウザの設定で許可するか、文字で聞いてください。' : why === 'no-speech' ? '声が聞こえませんでした。もう一度押して話してください。' : '聞き取れませんでした。もう一度押すか、文字で聞いてください。';
+        if (state === 'end') { micOff(); if (failed) return; if (/^聞いています/.test(st.textContent)) st.textContent = inp.value ? '' : '声が聞こえませんでした。もう一度押して話してください。'; if (inp.value) show(); }
+      }, { online });
     } catch { micOff(); st.textContent = 'マイクを始められませんでした。文字で聞いてください。'; }
   };
-  mic.onclick = async () => {
+  const keyHint = () => {
+    const ua = navigator.userAgent, phone = /iPhone|iPad|iPod|Android/.test(ua) || navigator.maxTouchPoints > 1 && /Mac/.test(ua), win = /Windows/.test(ua);
+    return (phone ? 'キーボードの 🎤 を押すと、声で入れられます。' : win ? 'Windowsキーを押しながら H で、声で入れられます。' : 'この端末では、文字で聞いてください。') + (phone || win ? '声は端末の会社へ送られることがあるので、学生の名前は話さないでください。' : '');
+  };
+  const install = async () => { st.textContent = '入れています。しばらくお待ちください…'; let ok = false; try { ok = await V.installVoice(); } catch {} vs = await V.voiceStatus().catch(() => vs); st.textContent = ok && vs.ok ? '入りました。🎙 を押して話してください。' : '入れられませんでした。🎙 をもう一度押すか、文字で聞いてください。'; };
+  mic.onclick = () => {
     if (stopMic) { stopMic(); return; }
     if (vs.ok) return micOn();
-    if (vs.canInstall) {
-      st.innerHTML = '声を外に送らず、この端末の中だけで聞き取るために、日本語の聞き取りデータ（約60MB）を入れます。 <button type="button" class="small" data-inst>入れる</button>';
-      st.querySelector('[data-inst]').onclick = async () => { st.textContent = '入れています。しばらくお待ちください…'; let ok = false; try { ok = await V.installVoice(); } catch {} vs = await V.voiceStatus().catch(() => vs); st.textContent = ok && vs.ok ? '入りました。🎙 を押して話してください。' : '入れられませんでした。文字で聞いてください。'; };
-      return;
-    }
-    const ua = navigator.userAgent; inp.focus();
-    st.textContent = (/iPhone|iPad|iPod|Android/.test(ua) || navigator.maxTouchPoints > 1 && /Mac/.test(ua) ? 'キーボードの 🎤 を押すと、声で入れられます。' : /Windows/.test(ua) ? 'Windowsキーを押しながら H で、声で入れられます。' : 'この端末では、文字で聞いてください。') + (/Windows|iPhone|iPad|iPod|Android|Mac/.test(ua) ? '声は端末の会社へ送られることがあるので、学生の名前は話さないでください。' : '');
+    if (window.__TOMORI_ROOM === 'review') { inp.focus(); st.textContent = '査読の部屋では、声を外へ送らないよう、マイクをお休みしています。文字で聞いてください。'; return; }
+    if (!V.canHearOnline()) { inp.focus(); st.textContent = keyHint(); return; }
+    if (okOnline) return micOn(true);
+    // はじめの1回だけ：声が外へ送られることを伝えてから
+    st.innerHTML = `<span class="kk-warn">話した声は、文字にするために、このブラウザの会社（ChromeならGoogle）へ送られます。使い方の質問だけを話し、学生の名前や論文の中身は話さないでください。この注意は、はじめの1回だけ出ます。</span><span class="row"><button type="button" class="primary small" data-okon>わかりました。話す</button>${vs.canInstall ? '<button type="button" class="ghost small" data-inst>外に送らない聞き取りを入れる（約60MB）</button>' : ''}<button type="button" class="ghost small" data-no>文字で聞く</button></span>`;
+    st.querySelector('[data-okon]').onclick = () => { okOnline = true; db.setKV('kikuOnlineOk', true).catch(() => {}); micOn(true); };
+    st.querySelector('[data-no]').onclick = () => { st.textContent = ''; inp.focus(); };
+    st.querySelector('[data-inst]')?.addEventListener('click', install);
   };
   return { stop: () => { stopMic?.(); V.stopSpeak(); turn++; } };
 }

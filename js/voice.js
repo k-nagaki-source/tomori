@@ -1,4 +1,4 @@
-// 声の入力と読み上げ。声の入力は「端末の中だけで動くとき」だけ使う。読み上げの決まりは下の「読み上げ」に。
+// 声の入力と読み上げ。声の入力は「端末の中だけで動くとき」だけ使う（ただ1つの例外：「トモリに聞く」の listenOnce。作り手の決定 2026-12-23）。読み上げの決まりは下の「読み上げ」に。
 // Chrome の標準の音声入力は、そのままだと音声が外のサーバーへ送られる（MDN公式）。
 // そのため processLocally（端末の中で聞き取る）が使える端末でだけ、マイクのボタンを出す。
 
@@ -40,11 +40,15 @@ export function listen(textarea, onState) {
   return () => r.stop();
 }
 
-// ひとことだけ聞き取る（トモリに聞く v2.5）。話しているあいだも文字を返し、話し終わったら done=true。外に送らない決まりは listen と同じ
-export function listenOnce(onText, onState) {
+// ひとことだけ聞き取る（トモリに聞く v2.5）。話しているあいだも文字を返し、話し終わったら done=true。
+// 端末の中で聞き取れないときだけ、online で呼ぶと、ブラウザの会社の聞き取りを使う（声が外へ送られる）。使い方の質問をする欄だけで、
+// 先生が注意を読んで「わかりました」を押したあとに使う。論文・カルテ・メモの声の入力（listen）と、査読の部屋では使わない
+export const canHearOnline = () => !!SR;
+export function listenOnce(onText, onState, { online = false } = {}) {
+  if (online && window.__TOMORI_ROOM === 'review') throw new Error('査読の部屋では、声を外へ送りません');
   const r = new SR();
   r.lang = 'ja-JP';
-  r.processLocally = true;      // 端末の中で聞き取る（外に送らない）
+  if (!online) r.processLocally = true; // 端末の中で聞き取る（外に送らない）
   r.interimResults = true;
   r.continuous = false;
   r.onresult = e => { const xs = [...e.results]; onText(xs.map(x => x[0].transcript).join('').trim(), xs.every(x => x.isFinal)); };

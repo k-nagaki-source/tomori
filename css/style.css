@@ -1449,3 +1449,4 @@ html[data-fx=off] .navi-ring { animation: none; transition: none; }
 .nav a, .nav-ask { white-space: nowrap; }
 @media (max-width: 1000px) { .na-lg { display: none; } }
 @media (min-width: 821px) and (max-width: 1000px) { .nav a svg { display: none; } .nav a { padding: .35em .7em; } } /* 幅のせまいブラウザでは、上の帯の言葉が折れないように */
+.kk-warn { display: block; color: var(--sumi); line-height: 1.7; } .kk-st .row { margin-top: .5em; gap: .4em; flex-wrap: wrap; }
